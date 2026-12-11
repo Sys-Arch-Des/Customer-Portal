@@ -23,4 +23,25 @@ ssh azureuser@machine4 'cd /opt/machine4 && docker compose up -d'
 
 - 01:00 VN: `self-deallocate.timer` and `self-deallocate.sh` in this folder (installed as `/usr/local/bin/self-deallocate` and in `/etc/systemd/system/`).
   Skip a night: `sudo touch /etc/machine4/keep-running`.
-- 08:00 VN: `.github/workflows/machine4-start.yml`. Needs the repo secret `AZURE_CREDENTIALS` (see the workflow header).
+- 08:00 VN: `.github/workflows/machine4-start.yml` (also Actions → "Start Machine 4" → Run workflow).
+  Authenticates with GitHub OIDC to the managed identity `id-machine4-start`, using the custom role below, assigned at the `rs-sq7-machine4` resource scope.
+  Works from `main` only.
+
+### Azure permissions for the start workflow
+
+The [custom role definition](machine4-start-role.json) allows starting the VM and reading its properties and instance status. The workflow submits the start request asynchronously and polls instance status directly.
+
+Use the resource group as the role definition's assignable scope. Assign the role to `id-machine4-start` at the VM resource scope. Check that assignment before removing the identity's previous `Virtual Machine Contributor` assignment at the same VM scope.
+
+```bash
+group_scope=$(az group show -n rg-roomscanner-sq7 --query id -o tsv)
+vm_scope=$(az vm show -g rg-roomscanner-sq7 -n rs-sq7-machine4 --query id -o tsv)
+identity_principal=$(az identity show -g rg-roomscanner-sq7 -n id-machine4-start --query principalId -o tsv)
+jq --arg scope "$group_scope" '.AssignableScopes = [$scope]' deploy/machine4/machine4-start-role.json > /tmp/machine4-start-role.json
+az role definition create --role-definition /tmp/machine4-start-role.json
+az role assignment create --assignee-object-id "$identity_principal" --assignee-principal-type ServicePrincipal \
+  --role "RoomScanner Machine 4 Start" --scope "$vm_scope"
+az role assignment list --assignee "$identity_principal" --scope "$vm_scope" --include-inherited -o table
+```
+
+After merge, run **Start Machine 4** from `main` and confirm the workflow reports `PowerState/running`.
