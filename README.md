@@ -18,7 +18,7 @@ Board: [Customer Portal - Team 14](https://github.com/orgs/Sys-Arch-Des/projects
 
 ```
 backend/            Maven multi-module (Spring Boot 3.5.16, Spring Cloud 2025.0.3, Java 21)
-  cp-messaging/       shared Kafka envelope, reply and retry policy (contract §1.3, D1)
+  cp-messaging/       shared Kafka library: envelope, request/reply with retries, outbox, inbox (contract §1.3, D1)
   discovery-server/   Netflix Eureka with basic auth (BE-U06)
   api-gateway/        Spring Cloud Gateway: routes, rate limit, login circuit breaker, 503 fallback
   *-service/          seven CP microservices, each with controller / service / repository layers
