@@ -18,6 +18,28 @@ The Reviews module demonstrates `ui → hook → service → shared/http`. Servi
 
 The Vite development server and production Nginx container keep browser API calls same-origin: `/api/` and `/ws` are forwarded to the `api-gateway` Compose service, while `/` falls back to the SPA entry point.
 
+## C4 component view
+
+```mermaid
+C4Component
+    title Customer Portal SPA components
+    Person(customer, "Customer", "Uses the portal in a browser")
+    Container_Boundary(spa, "Customer Portal SPA") {
+        Component(pages, "Pages", "React", "Routes and page composition")
+        Component(features, "Feature modules", "React", "UI, hooks and service operations")
+        Component(headless, "Headless controls", "React hooks", "Reusable behavior and accessibility")
+        Component(session, "Session provider/store", "React and sessionStorage", "Keeps access JWE in memory and refresh token in sessionStorage")
+        Component(http, "Shared HTTP client", "TypeScript fetch wrapper", "GET, POST, PUT, PATCH and DELETE")
+    }
+    System_Ext(gateway, "API Gateway", "Customer Portal backend API")
+    Rel(customer, pages, "Uses", "HTTPS")
+    Rel(pages, features, "Composes feature UI")
+    Rel(features, headless, "Uses behavior")
+    Rel(features, http, "Calls API through services")
+    Rel(session, http, "Provides in-memory access JWE")
+    Rel(http, gateway, "Calls /api through the Nginx proxy", "HTTPS")
+```
+
 ## Session and transport rules
 
 - The refresh token is stored only by `state/session/sessionStore.ts` in `sessionStorage`.
