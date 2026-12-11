@@ -24,5 +24,5 @@ ssh azureuser@machine4 'cd /opt/machine4 && docker compose up -d'
 - 01:00 VN: `self-deallocate.timer` and `self-deallocate.sh` in this folder (installed as `/usr/local/bin/self-deallocate` and in `/etc/systemd/system/`).
   Skip a night: `sudo touch /etc/machine4/keep-running`.
 - 08:00 VN: `.github/workflows/machine4-start.yml` (also Actions → "Start Machine 4" → Run workflow).
-  Authenticates with GitHub OIDC to the managed identity `id-machine4-start`, which may only start and stop this VM.
+  Authenticates with GitHub OIDC to the managed identity `id-machine4-start`, which holds Virtual Machine Contributor on this VM only (no other resource in the subscription).
   Works from `main` only.
