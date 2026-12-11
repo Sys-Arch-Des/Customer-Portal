@@ -122,7 +122,18 @@ if [ -n "$("${COMPOSE[@]}" --profile apps ps -a -q booking-service 2>/dev/null)"
     health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)"
     if [ "$health" = "healthy" ]; then pass "$service is healthy"; else fail "$service is ${health:-not created}"; fi
   done
-  registry="$(curl -fsS -u "$EUREKA_USER:$EUREKA_PASSWORD" -H 'Accept: application/json' "$EUREKA_URL/eureka/apps")"
+  # Eureka refreshes its read cache every 30 s, so a service that just became healthy may not be listed yet.
+  registered=0
+  for _ in $(seq 1 30); do
+    registry="$(curl -fsS -u "$EUREKA_USER:$EUREKA_PASSWORD" -H 'Accept: application/json' "$EUREKA_URL/eureka/apps")"
+    registered="$(python3 -c '
+import json, sys
+apps = json.load(sys.stdin)["applications"]["application"]
+print(sum(1 for a in apps if a["name"].endswith("-SERVICE")))
+' <<< "$registry" 2>/dev/null || echo 0)"
+    [ "$registered" -ge 7 ] && break
+    sleep 3
+  done
   while read -r app port role password db; do
     port_seen="$(python3 -c '
 import json, sys
