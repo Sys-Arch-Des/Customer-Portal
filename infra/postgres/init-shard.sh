@@ -7,9 +7,12 @@ set -eu
 : "${SHARD_ROLE:?SHARD_ROLE is required}"
 : "${SHARD_ROLE_PASSWORD:?set the service database password in .env}"
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "${POSTGRES_DB:-$POSTGRES_USER}" \
-  -v shard_db="$SHARD_DB" -v shard_role="$SHARD_ROLE" -v shard_pw="$SHARD_ROLE_PASSWORD" <<'SQL'
+# \getenv keeps the password off the command line; :"var" quotes an identifier, :'var' a literal.
+psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "${POSTGRES_DB:-$POSTGRES_USER}" <<'SQL'
+\getenv shard_db SHARD_DB
+\getenv shard_role SHARD_ROLE
+\getenv shard_pw SHARD_ROLE_PASSWORD
 CREATE ROLE :"shard_role" LOGIN PASSWORD :'shard_pw';
 CREATE DATABASE :"shard_db" OWNER :"shard_role";
-REVOKE CONNECT, TEMPORARY ON DATABASE :"shard_db" FROM PUBLIC;
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres, :"shard_db" FROM PUBLIC;
 SQL

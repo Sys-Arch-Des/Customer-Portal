@@ -32,7 +32,8 @@ class PaymentApplicationTests {
     @Container
     static final PostgreSQLContainer<?> SHARED_CLUSTER = new PostgreSQLContainer<>("postgres:17-alpine")
             .withCopyFileToContainer(
-                    MountableFile.forHostPath(Path.of("../../infra/postgres/init-shared.sh"), 0755),
+                    MountableFile.forHostPath(Path.of(System.getProperty("cp.infra.dir", "../../infra"),
+                            "postgres", "init-shared.sh"), 0755),
                     "/docker-entrypoint-initdb.d/01-init-shared.sh")
             .withEnv(Map.of(
                     "IDENTITY_DB_PASSWORD", "identity-test-password",

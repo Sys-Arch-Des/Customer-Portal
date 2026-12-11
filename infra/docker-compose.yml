@@ -3,11 +3,12 @@
 #   docker compose -f infra/docker-compose.yml --env-file .env --profile apps up -d --build   # plus the seven services and the SPA
 #   infra/smoke-test.sh                                                                       # checks the running stack
 # Deployment uses one compose file per machine (M2-47); this file runs everything on one laptop.
-# Host ports follow the squad plan. Override a *_HOST_PORT in .env only if the port is taken on your laptop.
+# Host ports follow the squad plan and bind to 127.0.0.1 only (Redis has no password). Override a *_HOST_PORT
+# in .env only if the port is taken on your laptop.
 name: roomscanner-cp
 
 x-postgres-health: &postgres-health
-  test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+  test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]  # TCP: the init-time server listens on the socket only
   interval: 5s
   timeout: 3s
   retries: 20
@@ -43,7 +44,7 @@ services:
       BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?set BOOKING_DB_PASSWORD in .env}
       PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:?set PAYMENT_DB_PASSWORD in .env}
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?set NOTIFICATION_DB_PASSWORD in .env}
-    ports: ["${POSTGRES_SHARED_HOST_PORT:-5432}:5432"]
+    ports: ["127.0.0.1:${POSTGRES_SHARED_HOST_PORT:-5432}:5432"]
     healthcheck: *postgres-health
     volumes:
       - postgres_shared_data:/var/lib/postgresql/data
@@ -56,7 +57,7 @@ services:
       SHARD_DB: identity_shard_vn
       SHARD_ROLE: identity_service
       SHARD_ROLE_PASSWORD: ${IDENTITY_DB_PASSWORD:?set IDENTITY_DB_PASSWORD in .env}
-    ports: ["${IDENTITY_SHARD_VN_HOST_PORT:-5433}:5432"]
+    ports: ["127.0.0.1:${IDENTITY_SHARD_VN_HOST_PORT:-5433}:5432"]
     healthcheck: *postgres-health
     volumes:
       - identity-shard-vn_data:/var/lib/postgresql/data
@@ -69,7 +70,7 @@ services:
       SHARD_DB: identity_shard_th
       SHARD_ROLE: identity_service
       SHARD_ROLE_PASSWORD: ${IDENTITY_DB_PASSWORD:?set IDENTITY_DB_PASSWORD in .env}
-    ports: ["${IDENTITY_SHARD_TH_HOST_PORT:-5434}:5432"]
+    ports: ["127.0.0.1:${IDENTITY_SHARD_TH_HOST_PORT:-5434}:5432"]
     healthcheck: *postgres-health
     volumes:
       - identity-shard-th_data:/var/lib/postgresql/data
@@ -82,7 +83,7 @@ services:
       SHARD_DB: review_shard_1
       SHARD_ROLE: rating_service
       SHARD_ROLE_PASSWORD: ${RATING_DB_PASSWORD:?set RATING_DB_PASSWORD in .env}
-    ports: ["${REVIEW_SHARD_1_HOST_PORT:-5435}:5432"]
+    ports: ["127.0.0.1:${REVIEW_SHARD_1_HOST_PORT:-5435}:5432"]
     healthcheck: *postgres-health
     volumes:
       - review-shard-1_data:/var/lib/postgresql/data
@@ -95,7 +96,7 @@ services:
       SHARD_DB: review_shard_2
       SHARD_ROLE: rating_service
       SHARD_ROLE_PASSWORD: ${RATING_DB_PASSWORD:?set RATING_DB_PASSWORD in .env}
-    ports: ["${REVIEW_SHARD_2_HOST_PORT:-5436}:5432"]
+    ports: ["127.0.0.1:${REVIEW_SHARD_2_HOST_PORT:-5436}:5432"]
     healthcheck: *postgres-health
     volumes:
       - review-shard-2_data:/var/lib/postgresql/data
@@ -105,32 +106,32 @@ services:
   revocation-redis:  # dedicated JWE revocation store (CP-LOGIN-M04), must persist
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
-    ports: ["${REVOCATION_REDIS_HOST_PORT:-6379}:6379"]
+    ports: ["127.0.0.1:${REVOCATION_REDIS_HOST_PORT:-6379}:6379"]
     healthcheck: *redis-health
     volumes: [revocation-redis_data:/data]
 
   ratelimit-redis:  # gateway token buckets (BE-U04)
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
-    ports: ["${RATELIMIT_REDIS_HOST_PORT:-6380}:6379"]
+    ports: ["127.0.0.1:${RATELIMIT_REDIS_HOST_PORT:-6380}:6379"]
     healthcheck: *redis-health
 
   routing-redis:  # email -> shard cache (CP-LOGIN-U04)
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
-    ports: ["${ROUTING_REDIS_HOST_PORT:-6381}:6379"]
+    ports: ["127.0.0.1:${ROUTING_REDIS_HOST_PORT:-6381}:6379"]
     healthcheck: *redis-health
 
   rating-cache-redis:  # rating statistics cache (BE-M08)
     image: redis:7-alpine
     command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
-    ports: ["${RATING_CACHE_REDIS_HOST_PORT:-6382}:6379"]
+    ports: ["127.0.0.1:${RATING_CACHE_REDIS_HOST_PORT:-6382}:6379"]
     healthcheck: *redis-health
 
   # ------------------------------------------------------------ Kafka (Machine 4 in deployment)
   kafka:  # single KRaft broker (no ZooKeeper), as on Machine 4
     image: apache/kafka:4.1.1
-    ports: ["${KAFKA_HOST_PORT:-9094}:9094"]
+    ports: ["127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"]
     environment:
       CLUSTER_ID: ${KAFKA_CLUSTER_ID:-cp-local-cluster-0001}
       KAFKA_NODE_ID: 1
@@ -145,6 +146,7 @@ services:
       KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
       KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"   # local only; Machine 4 has this off
+      KAFKA_LOG_DIRS: /var/lib/kafka/data        # the image default is /tmp, which the volume would not keep
     healthcheck:
       test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null 2>&1"]
       interval: 10s
@@ -159,7 +161,7 @@ services:
     environment:
       EUREKA_USER: ${EUREKA_USER:?set EUREKA_USER in .env}
       EUREKA_PASSWORD: ${EUREKA_PASSWORD:?set EUREKA_PASSWORD in .env}
-    ports: ["${EUREKA_HOST_PORT:-8761}:8761"]
+    ports: ["127.0.0.1:${EUREKA_HOST_PORT:-8761}:8761"]
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8761/actuator/health"]
@@ -172,7 +174,7 @@ services:
       RATELIMIT_REDIS_PORT: 6379
       REVOCATION_REDIS_HOST: revocation-redis
       REVOCATION_REDIS_PORT: 6379
-    ports: ["${GATEWAY_HOST_PORT:-8080}:8080"]
+    ports: ["127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"]
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health"]
@@ -298,7 +300,7 @@ services:
   frontend:
     profiles: [apps]
     build: { context: ../frontend }
-    ports: ["${FRONTEND_HOST_PORT:-5173}:80"]
+    ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-5173}:80"]
     depends_on: [api-gateway]
 
 volumes:

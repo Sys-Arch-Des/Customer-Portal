@@ -8,10 +8,17 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${ENV_FILE:-$ROOT/.env}"
 [ -f "$ENV_FILE" ] || { echo "missing $ENV_FILE (cp .env.example .env)"; exit 2; }
-set -a
-# shellcheck disable=SC1090
-. "$ENV_FILE"
-set +a
+# Read .env as data (KEY=value lines), not as a shell script, and refuse passwords Compose would mangle.
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in ''|'#'*) continue ;; esac
+  key="${line%%=*}"; value="${line#*=}"
+  case "$key" in *[!A-Za-z0-9_]*|'') echo "invalid line in $ENV_FILE: $key"; exit 2 ;; esac
+  case "$key" in
+    *PASSWORD) case "$value" in *[!A-Za-z0-9_-]*|'')
+      echo "$key must use only letters, digits, _ and - (see .env.example)"; exit 2 ;; esac ;;
+  esac
+  export "$key=$value"
+done < "$ENV_FILE"
 
 COMPOSE=(docker compose -f "$ROOT/infra/docker-compose.yml" --env-file "$ENV_FILE")
 EUREKA_URL="http://localhost:${EUREKA_HOST_PORT:-8761}"
@@ -56,23 +63,35 @@ databases="$(psql_as postgres-shared postgres "$POSTGRES_PASSWORD" postgres 'SEL
 for db in identity_directory review_directory membership_db booking_db payment_db notification_db; do
   grep -qx "$db" <<< "$databases" && pass "shared cluster has $db" || fail "shared cluster is missing $db"
 done
-check "identity_service owns identity_shard_vn" psql_as identity-shard-vn identity_service "$IDENTITY_DB_PASSWORD" identity_shard_vn 'SELECT 1'
-check "identity_service owns identity_shard_th" psql_as identity-shard-th identity_service "$IDENTITY_DB_PASSWORD" identity_shard_th 'SELECT 1'
-check "rating_service owns review_shard_1" psql_as review-shard-1 rating_service "$RATING_DB_PASSWORD" review_shard_1 'SELECT 1'
-check "rating_service owns review_shard_2" psql_as review-shard-2 rating_service "$RATING_DB_PASSWORD" review_shard_2 'SELECT 1'
+OWNS="SELECT pg_get_userbyid(datdba) = current_user FROM pg_database WHERE datname = current_database()"
+owns() {  # service role password database
+  [ "$(psql_as "$1" "$2" "$3" "$4" "$OWNS" 2>/dev/null)" = "t" ] && pass "$2 owns $4" || fail "$2 does not own $4"
+}
+# Prints PASS only when PostgreSQL refuses the role at the database level, not on any other error.
+refused() {  # service role password database
+  local output
+  output="$(psql_as "$1" "$2" "$3" "$4" 'SELECT 1' 2>&1)"
+  if grep -q 'permission denied for database' <<< "$output"; then
+    pass "$2 is refused by $4"
+  else
+    fail "$2 must get 'permission denied for database' on $4"
+  fi
+}
+owns identity-shard-vn identity_service "$IDENTITY_DB_PASSWORD" identity_shard_vn
+owns identity-shard-th identity_service "$IDENTITY_DB_PASSWORD" identity_shard_th
+owns review-shard-1 rating_service "$RATING_DB_PASSWORD" review_shard_1
+owns review-shard-2 rating_service "$RATING_DB_PASSWORD" review_shard_2
+refused identity-shard-vn identity_service "$IDENTITY_DB_PASSWORD" postgres
 
 while read -r role password db other; do
-  check "$role connects to $db" psql_as postgres-shared "$role" "$password" "$db" 'SELECT 1'
-  if psql_as postgres-shared "$role" "$password" "$other" 'SELECT 1' > /dev/null 2>&1; then
-    fail "$role must not connect to $other"
-  else
-    pass "$role is refused by $other"
-  fi
+  owns postgres-shared "$role" "$password" "$db"
+  refused postgres-shared "$role" "$password" "$other"
 done <<EOF
 identity_service $IDENTITY_DB_PASSWORD identity_directory booking_db
 rating_service $RATING_DB_PASSWORD review_directory identity_directory
 membership_event_service $MEMBERSHIP_DB_PASSWORD membership_db identity_directory
 booking_service $BOOKING_DB_PASSWORD booking_db payment_db
+booking_service $BOOKING_DB_PASSWORD booking_db postgres
 payment_service $PAYMENT_DB_PASSWORD payment_db booking_db
 notification_service $NOTIFICATION_DB_PASSWORD notification_db identity_directory
 EOF
@@ -94,8 +113,15 @@ consumed="$("${COMPOSE[@]}" exec -T kafka /opt/kafka/bin/kafka-console-consumer.
 grep -qx "$smoke_value" <<< "$consumed" && pass "message produced and consumed on cp.smoke-test" \
   || fail "message not consumed from cp.smoke-test"
 
-if [ -n "$("${COMPOSE[@]}" --profile apps ps -q booking-service 2>/dev/null)" ]; then
+# -a also lists exited containers, so a service that crashed is reported instead of silently skipped.
+if [ -n "$("${COMPOSE[@]}" --profile apps ps -a -q booking-service 2>/dev/null)" ]; then
   echo "== Services (profile apps)"
+  for service in identity-service search-catalogue-service rating-service membership-event-service \
+                 booking-service payment-service notification-service; do
+    id="$("${COMPOSE[@]}" --profile apps ps -a -q "$service" 2>/dev/null)"
+    health="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null)"
+    if [ "$health" = "healthy" ]; then pass "$service is healthy"; else fail "$service is ${health:-not created}"; fi
+  done
   registry="$(curl -fsS -u "$EUREKA_USER:$EUREKA_PASSWORD" -H 'Accept: application/json' "$EUREKA_URL/eureka/apps")"
   while read -r app port role password db; do
     port_seen="$(python3 -c '
