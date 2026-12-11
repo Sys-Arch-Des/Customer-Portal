@@ -36,3 +36,36 @@ jobs:
       - run: npm run lint --if-present
       - run: npm run build
       - run: npm test
+
+  # Builds every container image and runs the whole stack on the runner (TW-U01, M2-04 / M2-05 DoD).
+  images:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: infra/docker-compose.yml
+      COMPOSE_PROFILES: apps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create a throwaway .env
+        run: |
+          umask 077
+          {
+            echo "EUREKA_USER=eureka"
+            for key in POSTGRES_PASSWORD EUREKA_PASSWORD IDENTITY_DB_PASSWORD RATING_DB_PASSWORD \
+                       MEMBERSHIP_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
+              echo "$key=$(openssl rand -hex 24)"
+            done
+          } > .env
+      - name: Build images
+        run: docker compose --env-file .env build
+      - name: Start the stack
+        run: docker compose --env-file .env up -d --wait --wait-timeout 300
+      - name: Smoke test
+        run: infra/smoke-test.sh
+      - name: Container logs
+        if: failure()
+        run: docker compose --env-file .env logs --no-color --tail 200
+      - name: Stop the stack
+        if: always()
+        run: docker compose --env-file .env down -v
+
