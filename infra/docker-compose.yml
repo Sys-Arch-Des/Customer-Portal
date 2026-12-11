@@ -20,6 +20,7 @@ x-redis-health: &redis-health
   retries: 20
 
 # Each container receives only the variables it needs (no env_file), so the Gateway never sees a DB password.
+# A task that adds a secret to .env must map it into the service's environment: block below, or it stays empty.
 x-eureka-env: &eureka-env
   EUREKA_USER: ${EUREKA_USER:?set EUREKA_USER in .env}
   EUREKA_PASSWORD: ${EUREKA_PASSWORD:?set EUREKA_PASSWORD in .env}

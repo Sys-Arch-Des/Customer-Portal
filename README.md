@@ -74,7 +74,9 @@ export BOOKING_DB_PORT=${POSTGRES_SHARED_HOST_PORT:-5432} EUREKA_PORT=${EUREKA_H
 cd backend && mvn -q -DskipTests package && java -jar booking-service/target/booking-service-*.jar
 ```
 
-Use the matching `<SERVICE>_DB_PORT` for other services; Identity and Rating also take `*_REDIS_PORT`.
+Use the matching `<SERVICE>_DB_PORT` for other services; Identity and Rating also take `*_REDIS_PORT`. Their shard
+DSNs default to `localhost:5433`–`5436`; if you moved a shard's host port, export its DSN too, for example
+`IDENTITY_SHARD_1_DSN=jdbc:postgresql://localhost:${IDENTITY_SHARD_VN_HOST_PORT:-5433}/identity_shard_vn`.
 
 - Each service connects with its own role (`booking_service` → `booking_db` only). The roles and databases are
   created by `infra/postgres/init-*.sh` from the passwords in `.env`, **only on an empty volume**. After you
