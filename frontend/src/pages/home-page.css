@@ -58,3 +58,15 @@
 .home-page__link:hover {
   background: #104b3a;
 }
+
+.home-page__auth-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 24px;
+}
+
+.home-page__auth-links a {
+  color: #17654f;
+  font-weight: 700;
+}

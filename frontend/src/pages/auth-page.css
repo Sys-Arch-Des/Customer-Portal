@@ -1,0 +1,20 @@
+.auth-page {
+  display: flex;
+  min-height: 70vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 40px;
+  padding-bottom: 40px;
+}
+
+.auth-page__footer {
+  margin: 18px 0 0;
+  color: #61738a;
+  text-align: center;
+}
+
+.auth-page__footer a {
+  color: #17654f;
+  font-weight: 700;
+}

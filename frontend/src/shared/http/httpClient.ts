@@ -28,6 +28,8 @@ export interface HttpRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   idempotencyKey?: string;
+  /** Use for public auth endpoints whose credentials are carried in the request body. */
+  skipAuthorization?: boolean;
 }
 
 const SENSITIVE_QUERY_KEY = /token|password|secret|authorization|credential|jwe|jwt|api[-_]?key/i;
@@ -60,7 +62,7 @@ async function request<T>(method: Method, path: string, options: HttpRequestOpti
     ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     ...options.headers,
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token && !options.skipAuthorization) headers.Authorization = `Bearer ${token}`;
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
   const baseUrl = API_BASE_URL.replace(/\/+$/, '');

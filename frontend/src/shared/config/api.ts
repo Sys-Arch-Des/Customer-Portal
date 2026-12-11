@@ -3,6 +3,8 @@ export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export const API = {
   auth: {
+    register: '/api/v1/auth/register',
+    activate: '/api/v1/auth/activate',
     login: '/api/v1/auth/login',
     refresh: '/api/v1/auth/refresh',
     logout: '/api/v1/auth/logout',
