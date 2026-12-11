@@ -85,6 +85,17 @@ public class CpMessagingProperties {
         /** Reply timeout per attempt (D1: 5 s). */
         private Duration replyTimeout = Duration.ofSeconds(5);
 
+        /** Longest a first send waits at startup for the reply listener to be assigned and positioned. */
+        private Duration readyTimeout = Duration.ofSeconds(10);
+
+        public Duration getReadyTimeout() {
+            return readyTimeout;
+        }
+
+        public void setReadyTimeout(Duration readyTimeout) {
+            this.readyTimeout = readyTimeout;
+        }
+
         public int getMaxResends() {
             return maxResends;
         }

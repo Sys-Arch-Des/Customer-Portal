@@ -45,6 +45,9 @@ switch (outcome) {
 - Each instance reads its reply topics in its own consumer group, from the latest offset, and keeps only the
   replies it waits for. A reply that arrives while nobody waits is dropped; the request ends `Unknown` and is
   reconciled (for PP-04, with PP-06b). A reply whose payload has neither or both of `data` and `error` is ignored.
+- At startup the first send waits until the reply listener has its partitions and has fixed its position
+  (`ReplyListener.ready()`, at most `retry.ready-timeout`, 10 s). A reply to an earlier send could otherwise be
+  skipped, because the listener starts at the latest offset.
 - Sends and the completion of the returned future run on virtual threads, so blocking work in a continuation does
   not hold up the reply listener or the timer. The producer waits at most `producer-max-block` (5 s) for metadata.
 
@@ -95,6 +98,7 @@ handlers must still be idempotent on the business ID, as the contract requires.
 | `migrate-schema` | `true` | Create the outbox and inbox tables (own Flyway history). |
 | `retry.max-resends` | `3` | D1. |
 | `retry.reply-timeout` | `5s` | D1. |
+| `retry.ready-timeout` | `10s` | Longest a first send waits for the reply listener at startup. |
 | `outbox.relay-enabled` | `true` | |
 | `outbox.poll-interval` | `500ms` | |
 | `outbox.batch-size` | `100` | |

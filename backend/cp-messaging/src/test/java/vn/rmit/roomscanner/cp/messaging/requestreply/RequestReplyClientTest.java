@@ -202,6 +202,40 @@ class RequestReplyClientTest {
         assertThat(sent).hasSize(4);
     }
 
+    @Test
+    void firstSendWaitsUntilTheReplyListenerIsReady() throws Exception {
+        CompletableFuture<Void> listenerReady = new CompletableFuture<>();
+        replyWhen = envelope -> true;
+        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, FAST, listenerReady,
+                Duration.ofSeconds(10));
+
+        CompletableFuture<RequestOutcome<BookingDecision>> pending = gated.request(
+                KafkaOperations.PP_04_CREATE_BOOKING, "ord-1", new CreateBooking("ord-1"), BookingDecision.class);
+        Thread.sleep(200); // longer than two reply timeouts
+
+        assertThat(sent).as("nothing is sent while the listener is not ready").isEmpty();
+        listenerReady.complete(null);
+        RequestOutcome<BookingDecision> outcome = pending.get(5, TimeUnit.SECONDS);
+        gated.close();
+
+        assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
+        assertThat(outcome.attemptsSent()).isEqualTo(1);
+    }
+
+    @Test
+    void firstSendGoesOutAfterTheReadyTimeoutIfTheListenerNeverGetsReady() throws Exception {
+        replyWhen = envelope -> true;
+        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, FAST, new CompletableFuture<>(),
+                Duration.ofMillis(150));
+
+        RequestOutcome<BookingDecision> outcome = gated.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1",
+                new CreateBooking("ord-1"), BookingDecision.class).get(5, TimeUnit.SECONDS);
+        gated.close();
+
+        assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
+        assertThat(sent).hasSize(1);
+    }
+
     private RequestOutcome<BookingDecision> send() throws Exception {
         return client.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1", new CreateBooking("ord-1"),
                 BookingDecision.class).get(5, TimeUnit.SECONDS);

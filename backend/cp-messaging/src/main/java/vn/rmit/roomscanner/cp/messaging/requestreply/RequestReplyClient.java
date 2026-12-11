@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.messaging.requestreply;
 
+import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -34,6 +35,10 @@ import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
  *       happens to requests still waiting when the client shuts down.</li>
  * </ul>
  *
+ * <p>Startup: the first send of a request waits until the reply listener is assigned and positioned
+ * ({@link ReplyListener#ready()}), at most {@code readyTimeout}. Otherwise a fast reply could be published before
+ * the listener reads the topic and the request would end as UNKNOWN for no reason.
+ *
  * <p>Threads: sends and the completion of the returned future run on virtual threads, so a slow broker, or a
  * caller that does blocking work in a continuation, never delays the reply timer or the reply listener.
  *
@@ -50,14 +55,28 @@ public final class RequestReplyClient implements AutoCloseable {
     private final RetryPolicy policy;
     private final ScheduledExecutorService timer;
     private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
+    private final CompletableFuture<?> replyListenerReady;
+    private final Duration readyTimeout;
     private volatile boolean closed;
 
+    /** Client whose replies are already being read (tests, or a listener started elsewhere). */
     public RequestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
                               RetryPolicy policy) {
+        this(sender, correlator, codec, policy, CompletableFuture.completedFuture(null), Duration.ZERO);
+    }
+
+    /**
+     * @param replyListenerReady completes when the reply listener reads new replies ({@link ReplyListener#ready()})
+     * @param readyTimeout       longest a first send waits for it; after that it is sent anyway, with a warning
+     */
+    public RequestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
+                              RetryPolicy policy, CompletableFuture<?> replyListenerReady, Duration readyTimeout) {
         this.sender = sender;
         this.correlator = correlator;
         this.codec = codec;
         this.policy = policy;
+        this.replyListenerReady = Objects.requireNonNull(replyListenerReady, "replyListenerReady");
+        this.readyTimeout = Objects.requireNonNull(readyTimeout, "readyTimeout");
         this.timer = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "cp-messaging-reply-timer");
             thread.setDaemon(true);
@@ -111,8 +130,31 @@ public final class RequestReplyClient implements AutoCloseable {
                 request.fail(e);
             }
         });
-        publish(request, KafkaEnvelope.request(operation.requestType(), correlationId, codec.toTree(payload)));
+        KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
+                codec.toTree(payload));
+        afterReplyListenerReady(operation, () -> publish(request, first));
         return request.outcome;
+    }
+
+    /** Runs {@code send} once the reply listener is ready, or after {@code readyTimeout} at the latest. */
+    private void afterReplyListenerReady(KafkaOperation operation, Runnable send) {
+        if (replyListenerReady.isDone()) {
+            send.run();
+            return;
+        }
+        CompletableFuture<Void> gate = new CompletableFuture<>();
+        replyListenerReady.whenComplete((ok, error) -> gate.complete(null));
+        try {
+            timer.schedule(() -> {
+                if (gate.complete(null)) {
+                    log.warn("{} sent before the reply listener was ready (waited {} ms); a fast reply may be missed",
+                            operation.id(), readyTimeout.toMillis());
+                }
+            }, readyTimeout.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            gate.complete(null); // shutting down: publish() settles the request as UNKNOWN
+        }
+        gate.thenRun(send);
     }
 
     private <T> void publish(Attempt<T> request, KafkaEnvelope<JsonNode> envelope) {

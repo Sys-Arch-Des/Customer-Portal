@@ -11,9 +11,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 
 import javax.sql.DataSource;
@@ -52,6 +55,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxRelay;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
+import vn.rmit.roomscanner.cp.messaging.requestreply.EnvelopeSender;
+import vn.rmit.roomscanner.cp.messaging.requestreply.ReplyCorrelator;
 import vn.rmit.roomscanner.cp.messaging.requestreply.ReplyListener;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestOutcome;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
@@ -129,20 +134,20 @@ class MessagingIntegrationTests {
     @Autowired
     private OutboxRelay relay;
     @Autowired
+    private EnvelopeSender sender;
+    @Autowired
     private DataSource dataSource;
 
     /** Stands in for PP: records every request and replies only when {@link #answer} says so. */
     private KafkaMessageListenerContainer<String, String> responder;
     private final List<KafkaEnvelope<JsonNode>> requestsSeenByPp = new CopyOnWriteArrayList<>();
+    private final Map<String, Instant> requestArrivedAtPp = new ConcurrentHashMap<>();
     private volatile Predicate<KafkaEnvelope<JsonNode>> answer = request -> true;
     private volatile boolean answerWithError;
     private volatile String currentKey;
 
-    private static volatile boolean replyListenerWarm;
-
     @BeforeEach
     void startResponder() throws Exception {
-        waitUntil(replyListener::isAssigned, "reply listener assignment");
         ContainerProperties properties = new ContainerProperties(REQUEST_TOPIC);
         properties.setGroupId("it-pp-responder-" + UUID.randomUUID());
         Properties overrides = new Properties();
@@ -152,6 +157,7 @@ class MessagingIntegrationTests {
             if (!record.key().equals(currentKey)) {
                 return; // a request from an earlier test
             }
+            requestArrivedAtPp.putIfAbsent(record.key(), Instant.now());
             KafkaEnvelope<JsonNode> request = codec.decode(record.value());
             requestsSeenByPp.add(request);
             if (!answer.test(request)) {
@@ -166,19 +172,45 @@ class MessagingIntegrationTests {
         responder.start();
         waitUntil(() -> responder.getAssignedPartitions() != null && !responder.getAssignedPartitions().isEmpty(),
                 "responder assignment");
-        if (!replyListenerWarm) {
-            // The reply consumer starts at "latest": one full round trip proves it reads replies before a test.
-            currentKey = "warm-up";
-            assertThat(client.request(QUOTE, "warm-up", new QuoteRequest("warm-up", "room-0"), Quote.class)
-                    .get(15, TimeUnit.SECONDS)).isInstanceOf(RequestOutcome.Success.class);
-            requestsSeenByPp.clear();
-            replyListenerWarm = true;
-        }
     }
 
     @AfterEach
     void stopResponder() {
         responder.stop();
+    }
+
+    @Test
+    void firstRequestFromAFreshInstanceWaitsForItsReplyListener() throws Exception {
+        // A new service instance: its own reply group, a listener that is still joining, and a request sent at once.
+        ReplyCorrelator freshCorrelator = new ReplyCorrelator(codec);
+        ReplyListener freshListener = new ReplyListener(consumerFactory, List.of(REPLY_TOPIC),
+                "it-fresh-instance-" + UUID.randomUUID(), freshCorrelator);
+        RequestReplyClient freshClient = new RequestReplyClient(sender, freshCorrelator, codec,
+                new RetryPolicy(3, Duration.ofSeconds(5)), freshListener.ready(), Duration.ofSeconds(20));
+        AtomicReference<Instant> listenerReadyAt = new AtomicReference<>();
+        freshListener.ready().thenRun(() -> listenerReadyAt.set(Instant.now()));
+        try {
+            currentKey = "qr-fresh";
+            // A real broker delays the first group join (group.initial.rebalance.delay.ms is 3 s by default, as on
+            // Machine 4). Simulate that slow join: the request is made now, the listener joins 1.5 s later. Without
+            // the gate PP would answer attempt 1 before the listener reads the topic, and that reply would be lost.
+            CompletableFuture<RequestOutcome<Quote>> pending = freshClient.request(QUOTE, "qr-fresh",
+                    new QuoteRequest("qr-fresh", "room-9"), Quote.class);
+            Thread.sleep(1_500);
+            freshListener.start();
+
+            RequestOutcome<Quote> outcome = pending.get(30, TimeUnit.SECONDS);
+
+            assertThat(freshListener.isAssigned()).isTrue();
+            assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
+            assertThat(outcome.attemptsSent()).as("the first reply must not be lost to the startup race").isEqualTo(1);
+            assertThat(requestArrivedAtPp.get("qr-fresh"))
+                    .as("PP must receive the first attempt only after the reply listener is positioned")
+                    .isAfterOrEqualTo(listenerReadyAt.get());
+        } finally {
+            freshClient.close();
+            freshListener.stop();
+        }
     }
 
     @Test

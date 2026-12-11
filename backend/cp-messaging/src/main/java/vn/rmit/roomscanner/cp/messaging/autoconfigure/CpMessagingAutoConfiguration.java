@@ -58,10 +58,11 @@ public class CpMessagingAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     RequestReplyClient requestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
-                                          CpMessagingProperties properties) {
+                                          CpMessagingProperties properties, ReplyListener replyListener) {
         RetryPolicy policy = new RetryPolicy(properties.getRetry().getMaxResends(),
                 properties.getRetry().getReplyTimeout());
-        return new RequestReplyClient(sender, correlator, codec, policy);
+        return new RequestReplyClient(sender, correlator, codec, policy, replyListener.ready(),
+                properties.getRetry().getReadyTimeout());
     }
 
     @Bean
