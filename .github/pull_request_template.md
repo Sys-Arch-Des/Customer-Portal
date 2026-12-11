@@ -1,37 +1,30 @@
-## What this PR does
+<!-- Base branch: main (protected: 1 approval + CI backend & frontend). Title: <type>(<scope>): <summary> (M2-NN) -->
 
-Closes #<issue>
+## Issue
 
-<!-- One or two sentences: what changed and why. Link the contract section, ERD page or C4 diagram if relevant. -->
+- **Task:** `M2-NN`
+- **Link:** Closes #<!-- issue --> <!-- use "Refs #" for a partial PR -->
 
-## How to test
+## Summary
 
-<!-- Commands, requests or screens a reviewer can use to check the change. -->
+- <!-- What changed -->
+- <!-- Why, and any API contract, ERD (migration), C4 or UI impact -->
+
+## Verification
+
+- **Backend:** <!-- `cd backend && mvn -B verify` -> Pass / N/A -->
+- **Frontend:** <!-- `cd frontend && npm run build && npm test` -> Pass / N/A -->
+- **Evidence (acceptance criteria):** <!-- test names, request/response, logs or screenshots -->
 
 ## Definition of done
-- [ ] Acceptance criteria demonstrated; evidence (screenshot, log or test name) linked in the issue
+
+- [ ] Acceptance criteria demonstrated; evidence linked in the issue
 - [ ] Unit and integration tests added and passing in CI
-- [ ] Reviewed by the named reviewer; each comment and how it was addressed recorded in the issue (TW-M02)
-- [ ] Integration: verified in the integrated environment with the services and partner topics it uses; smoke suite has no regression
+- [ ] Reviewed by the named reviewer; each P0–P2 comment and how it was addressed recorded in the issue (TW-M02)
+- [ ] Integration: verified with the services and partner topics it uses; smoke suite has no regression
 - [ ] Deployment: container image builds and runs on its target machine; smoke test passes (TW-U01)
 - [ ] API contract, ERD or C4 updated if an interface, table or component changed
-- [ ] Board moved through Sprint Backlog → In progress → In review → Integration → Deploy → Done with no stage skipped
+- [ ] No secrets, `.env`, keys or connection strings with passwords committed
+- [ ] Board card moved through Sprint Backlog → In progress → In review → Integration → Deploy → Done
 
-## Review severity
-
-Reviewers start each comment with a level. The author fixes or answers every P0–P2 comment before merge and records how in the issue (TW-M02).
-
-| Level | Meaning | Merge |
-|---|---|---|
-| **P0** | Blocker: wrong money or booking outcome, data loss, security hole, broken build or contract | Must fix before merge |
-| **P1** | Major: requirement or acceptance criterion not met, missing test for a key path, wrong error handling | Must fix before merge |
-| **P2** | Minor: unclear code, small edge case, naming, missing doc | Fix now or open a follow-up issue and link it |
-| **P3** | Nit or suggestion: style, optional improvement | Author decides |
-
-Example: `P1: HTTP-19 accepts a repeated Idempotency-Key with a different body; it should return 409.`
-
-## Review record
-<!-- Filled by the author after review: list each P0–P2 comment and how it was addressed. -->
-| Comment | Level | How it was addressed |
-|---|---|---|
-| | | |
+<!-- Reviewers: label findings P0–P3, see .github/templates/pr-code-review.md and pr-review-actions.md -->
