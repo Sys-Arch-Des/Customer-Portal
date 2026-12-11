@@ -11,6 +11,7 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -19,9 +20,15 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
+import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
+import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
+import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
+import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
+
 /**
  * M2-05: the service starts against the shared cluster built by {@code infra/postgres/init-shared.sh},
- * connects with its own role and connection string, and Flyway applies its migrations on start.
+ * connects with its own role and connection string, and Flyway applies its migrations on start (M2-05).
+ * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
 @SpringBootTest(properties = "eureka.client.enabled=false")
@@ -52,6 +59,9 @@ class NotificationApplicationTests {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private ApplicationContext context;
+
     @Test
     void connectsToItsOwnDatabaseWithItsOwnRole() {
         assertThat(jdbc.queryForObject("SELECT current_user", String.class)).isEqualTo("notification_service");
@@ -63,6 +73,18 @@ class NotificationApplicationTests {
         Integer applied = jdbc.queryForObject(
                 "SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success", Integer.class);
         assertThat(applied).isEqualTo(1);
+    }
+
+    @Test
+    void sharedMessagingLibraryIsWiredWithItsOutboxAndInboxTables() {
+        assertThat(context.getBean(RequestReplyClient.class).policy()).isEqualTo(RetryPolicy.DEFAULT);
+        assertThat(context.getBean(OutboxWriter.class)).isNotNull();
+        assertThat(context.getBean(InboxDeduplicator.class)).isNotNull();
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM flyway_schema_history WHERE version = '1.0.1' AND success", Integer.class))
+                .isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
+                .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
 
     @Test

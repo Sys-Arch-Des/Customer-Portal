@@ -1,0 +1,48 @@
+package vn.rmit.roomscanner.cp.messaging.outbox;
+
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
+
+/**
+ * Transactional outbox: stores a message in {@code outbox_event} inside the caller's transaction. The message is
+ * published by {@link OutboxRelay} only after that transaction commits, and never if it rolls back.
+ *
+ * <pre>{@code
+ * @Transactional
+ * public void recordOutcome(...) {
+ *     orders.save(order);                                              // business change
+ *     outbox.enqueue(CP_05.topic(), bookingId, KafkaEnvelope.event(...)); // same transaction
+ * }
+ * }</pre>
+ */
+public final class OutboxWriter {
+
+    private static final String INSERT = """
+            INSERT INTO outbox_event (message_id, topic, message_key, message_type, envelope)
+            VALUES (?, ?, ?, ?, ?::jsonb)
+            """;
+
+    private final JdbcTemplate jdbc;
+    private final EnvelopeCodec codec;
+
+    public OutboxWriter(JdbcTemplate jdbc, EnvelopeCodec codec) {
+        this.jdbc = jdbc;
+        this.codec = codec;
+    }
+
+    /**
+     * @param key Kafka record key: the business ID, so messages about one order stay in order on one partition
+     * @throws IllegalStateException if no transaction is active, because the message would not be atomic with
+     *                               the business change
+     */
+    public void enqueue(String topic, String key, KafkaEnvelope<?> envelope) {
+        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException(
+                    "OutboxWriter.enqueue must run inside the transaction that makes the business change");
+        }
+        jdbc.update(INSERT, envelope.messageId(), topic, key, envelope.type(), codec.encode(envelope));
+    }
+}
