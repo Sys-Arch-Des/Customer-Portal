@@ -2,15 +2,17 @@ package vn.rmit.roomscanner.cp.messaging.autoconfigure;
 
 import java.util.UUID;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.kafka.KafkaAutoConfiguration;
+import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.ssl.SslBundles;
 import org.springframework.context.annotation.Bean;
-import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
@@ -24,9 +26,16 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 /** Request/reply beans for every service that has spring-kafka (all CP services). */
 @AutoConfiguration(after = KafkaAutoConfiguration.class)
 @ConditionalOnClass(KafkaTemplate.class)
-@ConditionalOnBean(KafkaTemplate.class)
+@ConditionalOnBean(KafkaProperties.class)
 @EnableConfigurationProperties(CpMessagingProperties.class)
 public class CpMessagingAutoConfiguration {
+
+    @Bean
+    @ConditionalOnMissingBean
+    CpKafkaClients cpKafkaClients(KafkaProperties kafka, ObjectProvider<SslBundles> sslBundles,
+                                  CpMessagingProperties properties) {
+        return new CpKafkaClients(kafka, sslBundles.getIfAvailable(), properties.getProducerMaxBlock());
+    }
 
     @Bean
     @ConditionalOnMissingBean
@@ -36,8 +45,8 @@ public class CpMessagingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    EnvelopeSender envelopeSender(KafkaTemplate<String, String> kafkaTemplate, EnvelopeCodec codec) {
-        return new KafkaEnvelopeSender(kafkaTemplate, codec);
+    EnvelopeSender envelopeSender(CpKafkaClients kafka, EnvelopeCodec codec) {
+        return new KafkaEnvelopeSender(kafka.template(), codec);
     }
 
     @Bean
@@ -57,12 +66,14 @@ public class CpMessagingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    ReplyListener cpReplyListener(ConsumerFactory<String, String> consumerFactory, ReplyCorrelator correlator,
-                                  CpMessagingProperties properties,
-                                  @Value("${spring.application.name:cp-service}") String applicationName) {
-        String groupId = properties.getReplyConsumerGroup() != null
-                ? properties.getReplyConsumerGroup()
-                : applicationName + ".replies." + UUID.randomUUID();
-        return new ReplyListener(consumerFactory, properties.getReplyTopics(), groupId, correlator);
+    ReplyListener cpReplyListener(CpKafkaClients kafka, ReplyCorrelator correlator, CpMessagingProperties properties,
+                                  @Value("${spring.application.name:cp-service}") String applicationName,
+                                  @Value("${INSTANCE:}") String instance) {
+        String groupId = properties.getReplyConsumerGroup();
+        if (groupId == null) {
+            // One group per instance: stable when INSTANCE is set (Compose/Eureka instance number), random otherwise.
+            groupId = applicationName + ".replies." + (instance.isBlank() ? UUID.randomUUID() : instance);
+        }
+        return new ReplyListener(kafka.consumerFactory(), properties.getReplyTopics(), groupId, correlator);
     }
 }

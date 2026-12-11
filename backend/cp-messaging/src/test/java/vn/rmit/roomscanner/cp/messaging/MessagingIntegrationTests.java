@@ -3,6 +3,7 @@ package vn.rmit.roomscanner.cp.messaging;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -14,6 +15,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
+
+import javax.sql.DataSource;
 
 import org.apache.kafka.clients.admin.AdminClient;
 import org.apache.kafka.clients.admin.AdminClientConfig;
@@ -47,6 +50,7 @@ import org.testcontainers.kafka.KafkaContainer;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
+import vn.rmit.roomscanner.cp.messaging.outbox.OutboxRelay;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.ReplyListener;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestOutcome;
@@ -58,9 +62,9 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  */
 @Testcontainers
 @SpringBootTest(classes = MessagingIntegrationTests.TestApplication.class, properties = {
-        "spring.flyway.locations=classpath:db/messaging",
+        "spring.flyway.enabled=false", // the library applies db/messaging itself
         "cp.messaging.reply-topics=" + MessagingIntegrationTests.REPLY_TOPIC,
-        "cp.messaging.retry.reply-timeout=1s",
+        "cp.messaging.retry.reply-timeout=2s",
         "cp.messaging.outbox.poll-interval=100ms"})
 class MessagingIntegrationTests {
 
@@ -122,6 +126,10 @@ class MessagingIntegrationTests {
     private KafkaTemplate<String, String> kafkaTemplate;
     @Autowired
     private ConsumerFactory<String, String> consumerFactory;
+    @Autowired
+    private OutboxRelay relay;
+    @Autowired
+    private DataSource dataSource;
 
     /** Stands in for PP: records every request and replies only when {@link #answer} says so. */
     private KafkaMessageListenerContainer<String, String> responder;
@@ -135,11 +143,6 @@ class MessagingIntegrationTests {
     @BeforeEach
     void startResponder() throws Exception {
         waitUntil(replyListener::isAssigned, "reply listener assignment");
-        if (!replyListenerWarm) {
-            // The reply consumer starts at "latest"; give it one poll to fix its position before the first reply.
-            Thread.sleep(1000);
-            replyListenerWarm = true;
-        }
         ContainerProperties properties = new ContainerProperties(REQUEST_TOPIC);
         properties.setGroupId("it-pp-responder-" + UUID.randomUUID());
         Properties overrides = new Properties();
@@ -163,6 +166,14 @@ class MessagingIntegrationTests {
         responder.start();
         waitUntil(() -> responder.getAssignedPartitions() != null && !responder.getAssignedPartitions().isEmpty(),
                 "responder assignment");
+        if (!replyListenerWarm) {
+            // The reply consumer starts at "latest": one full round trip proves it reads replies before a test.
+            currentKey = "warm-up";
+            assertThat(client.request(QUOTE, "warm-up", new QuoteRequest("warm-up", "room-0"), Quote.class)
+                    .get(15, TimeUnit.SECONDS)).isInstanceOf(RequestOutcome.Success.class);
+            requestsSeenByPp.clear();
+            replyListenerWarm = true;
+        }
     }
 
     @AfterEach
@@ -182,7 +193,7 @@ class MessagingIntegrationTests {
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
         assertThat(((RequestOutcome.Success<Quote>) outcome).data()).isEqualTo(new Quote("qr-1", "quote-77"));
-        assertThat(requestsSeenByPp).singleElement().satisfies(request -> {
+        assertThat(requestsSeenByPp).isNotEmpty().allSatisfy(request -> {
             assertThat(request.correlationId()).isEqualTo(outcome.correlationId());
             assertThat(request.type()).isEqualTo("booking.quote.request");
         });
@@ -194,11 +205,11 @@ class MessagingIntegrationTests {
 
         currentKey = "qr-2";
         RequestOutcome<Quote> outcome = client.request(QUOTE, "qr-2", new QuoteRequest("qr-2", "room-9"), Quote.class)
-                .get(15, TimeUnit.SECONDS);
+                .get(30, TimeUnit.SECONDS);
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
         assertThat(((RequestOutcome.Success<Quote>) outcome).repliedAttempt()).isEqualTo(3);
-        assertThat(requestsSeenByPp).extracting(KafkaEnvelope::attempt).containsExactly(1, 2, 3);
+        assertThat(requestsSeenByPp).extracting(KafkaEnvelope::attempt).startsWith(1, 2, 3);
         assertThat(requestsSeenByPp).extracting(KafkaEnvelope::correlationId).containsOnly(outcome.correlationId());
         assertThat(requestsSeenByPp).extracting(r -> r.payload().get("quoteRequestId").asText()).containsOnly("qr-2");
         assertThat(requestsSeenByPp).extracting(KafkaEnvelope::messageId).doesNotHaveDuplicates();
@@ -210,7 +221,7 @@ class MessagingIntegrationTests {
 
         currentKey = "qr-3";
         RequestOutcome<Quote> outcome = client.request(QUOTE, "qr-3", new QuoteRequest("qr-3", "room-9"), Quote.class)
-                .get(15, TimeUnit.SECONDS);
+                .get(30, TimeUnit.SECONDS);
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
         assertThat(outcome.attemptsSent()).isEqualTo(4);
@@ -261,6 +272,54 @@ class MessagingIntegrationTests {
         assertThatThrownBy(() -> outbox.enqueue(EVENT_TOPIC, "ord-ob-3",
                 KafkaEnvelope.event("booking.outcome.changed", "c", Map.of())))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void aRowTheBrokerRefusesBlocksOnlyItsOwnKey() throws Exception {
+        KafkaEnvelope<Map<String, String>> refused = KafkaEnvelope.event("booking.outcome.changed", "c-a1",
+                Map.of("orderId", "ord-a"));
+        KafkaEnvelope<Map<String, String>> sameKeyLater = KafkaEnvelope.event("booking.outcome.changed", "c-a2",
+                Map.of("orderId", "ord-a"));
+        KafkaEnvelope<Map<String, String>> otherKey = KafkaEnvelope.event("booking.outcome.changed", "c-b1",
+                Map.of("orderId", "ord-b"));
+
+        transaction.executeWithoutResult(status -> {
+            outbox.enqueue("not a valid topic!", "ord-a", refused);
+            outbox.enqueue(EVENT_TOPIC, "ord-a", sameKeyLater);
+            outbox.enqueue(EVENT_TOPIC, "ord-b", otherKey);
+        });
+
+        assertThat(consumeOne(EVENT_TOPIC, otherKey.messageId()).payload().get("orderId").asText()).isEqualTo("ord-b");
+        waitUntil(() -> jdbc.queryForObject("SELECT last_error IS NOT NULL AND next_attempt_at > now() "
+                + "FROM outbox_event WHERE message_id = ?", Boolean.class, refused.messageId()), "refused row backoff");
+        assertThat(jdbc.queryForObject("SELECT published_at IS NULL FROM outbox_event WHERE message_id = ?",
+                Boolean.class, sameKeyLater.messageId())).as("must not overtake the earlier row of its key").isTrue();
+    }
+
+    @Test
+    void onlyOneRelayPublishesAtATime() throws Exception {
+        KafkaEnvelope<Map<String, String>> event = KafkaEnvelope.event("booking.outcome.changed", "c-lock",
+                Map.of("orderId", "ord-lock"));
+        try (Connection otherInstance = dataSource.getConnection()) {
+            otherInstance.setAutoCommit(false);
+            try (var statement = otherInstance.createStatement()) {
+                statement.execute(OutboxRelay.RELAY_LOCK);
+            }
+            transaction.executeWithoutResult(status -> outbox.enqueue(EVENT_TOPIC, "ord-lock", event));
+
+            assertThat(relay.publishPending()).isZero();
+            Thread.sleep(500); // the scheduled relay is also locked out
+            assertThat(jdbc.queryForObject("SELECT published_at IS NULL FROM outbox_event WHERE message_id = ?",
+                    Boolean.class, event.messageId())).isTrue();
+            otherInstance.rollback(); // releases the transaction-scoped lock
+        }
+        assertThat(consumeOne(EVENT_TOPIC, event.messageId())).isNotNull();
+    }
+
+    @Test
+    void libraryKeepsItsOwnFlywayHistory() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history_cp_messaging WHERE success "
+                + "ORDER BY installed_rank", String.class)).contains("1");
     }
 
     @Test

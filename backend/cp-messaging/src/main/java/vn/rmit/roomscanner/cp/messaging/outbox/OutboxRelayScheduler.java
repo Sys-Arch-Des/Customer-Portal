@@ -45,7 +45,8 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
                     return;
                 }
             }
-        } catch (RuntimeException e) {
+        } catch (Throwable e) {
+            // Never let an exception escape: it would silently cancel the fixed-delay schedule.
             log.warn("Outbox relay run failed, will retry: {}", e.toString());
         }
     }
@@ -53,7 +54,16 @@ public final class OutboxRelayScheduler implements SmartLifecycle {
     @Override
     public synchronized void stop() {
         if (executor != null) {
-            executor.shutdownNow();
+            executor.shutdown();
+            try {
+                // Let a running batch finish confirming, so acknowledged rows are marked published.
+                if (!executor.awaitTermination(15, TimeUnit.SECONDS)) {
+                    executor.shutdownNow();
+                }
+            } catch (InterruptedException e) {
+                executor.shutdownNow();
+                Thread.currentThread().interrupt();
+            }
             executor = null;
         }
     }

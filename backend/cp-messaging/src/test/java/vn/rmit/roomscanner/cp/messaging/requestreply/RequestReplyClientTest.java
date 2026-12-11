@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.messaging.requestreply;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
@@ -137,6 +138,65 @@ class RequestReplyClientTest {
         RequestOutcome<BookingDecision> outcome = failing.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1",
                 new CreateBooking("ord-1"), BookingDecision.class).get(5, TimeUnit.SECONDS);
         failing.close();
+
+        assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
+        assertThat(sent).hasSize(4);
+    }
+
+    @Test
+    void aBlockingBrokerDoesNotDelayTheReplyTimer() throws Exception {
+        RequestReplyClient slowBroker = new RequestReplyClient((topic, key, envelope) -> {
+            sent.add(new Sent(topic, key, envelope));
+            try {
+                Thread.sleep(1_000); // KafkaProducer.send blocking on metadata
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return CompletableFuture.completedFuture(null);
+        }, correlator, codec, FAST);
+        long started = System.nanoTime();
+
+        RequestOutcome<BookingDecision> outcome = slowBroker.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1",
+                new CreateBooking("ord-1"), BookingDecision.class).get(5, TimeUnit.SECONDS);
+        slowBroker.close();
+
+        assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
+        assertThat(outcome.attemptsSent()).isEqualTo(4);
+        assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(900));
+    }
+
+    @Test
+    void closeSettlesWaitingRequestsAsUnknownAndRefusesNewOnes() throws Exception {
+        RequestReplyClient slow = new RequestReplyClient(sender, correlator, codec,
+                new RetryPolicy(3, Duration.ofSeconds(30)));
+        CompletableFuture<RequestOutcome<BookingDecision>> waiting = slow.request(
+                KafkaOperations.PP_04_CREATE_BOOKING, "ord-1", new CreateBooking("ord-1"), BookingDecision.class);
+
+        slow.close();
+
+        assertThat(waiting.get(2, TimeUnit.SECONDS)).isInstanceOf(RequestOutcome.Unknown.class);
+        assertThat(correlator.outstandingRequests()).isZero();
+        assertThatThrownBy(() -> slow.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-2",
+                new CreateBooking("ord-2"), BookingDecision.class)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void onlyOneOfReplyAndFinalTimeoutCanClaimARequest() {
+        CompletableFuture<KafkaEnvelope<com.fasterxml.jackson.databind.JsonNode>> reply = correlator.register("c-1");
+        KafkaEnvelope<?> request = KafkaEnvelope.request("booking.create.request", "c-1", Map.of());
+
+        assertThat(correlator.onReply(codec.encode(request.reply("booking.create.response",
+                ReplyPayload.ok(Map.of("decision", "ACCEPTED")))))).isTrue();
+        assertThat(correlator.forget("c-1", reply)).as("the reply won; the timeout must not report UNKNOWN").isFalse();
+        assertThat(reply).isCompleted();
+    }
+
+    @Test
+    void replyWithNeitherDataNorErrorIsIgnoredAndTheRequestKeepsWaiting() throws Exception {
+        replyWhen = envelope -> envelope.attempt() <= 2;
+        replyPayload = Map.of(); // {} on attempts 1-2, then no reply
+
+        RequestOutcome<BookingDecision> outcome = send();
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
         assertThat(sent).hasSize(4);

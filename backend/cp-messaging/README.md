@@ -7,20 +7,23 @@ Add the dependency and Spring Boot configures it; there is nothing to copy into 
 |---|---|---|
 | Envelope | `KafkaEnvelope`, `EnvelopeCodec` | `messageId`, `correlationId`, `type`, `timestamp` (UTC ISO 8601), `attempt`, `payload`. Replies carry `{"data": …}` or `{"error": …}`, never both. |
 | Operation index | `KafkaOperations` | Every request has a request topic and a reply topic (`KafkaOperation`). CP-01 and CP-05 are one-way `KafkaEvent`s. |
-| Request/reply | `RequestReplyClient` | Replies are matched by `correlationId`. The first send is followed by up to 3 resends at 5 s each, with the same `correlationId`, record key and payload. No reply means `RequestOutcome.Unknown`, never a rejection. |
-| Outbox | `OutboxWriter`, `OutboxRelay` | The message is written in the business transaction and published after commit, at least once, with its original `messageId`. |
+| Request/reply | `RequestReplyClient` | Replies are matched by `correlationId`. The first send is followed by up to 3 resends at 5 s each, with the same `correlationId`, record key and payload. No reply, or shutdown while waiting, means `RequestOutcome.Unknown`, never a rejection. |
+| Outbox | `OutboxWriter`, `OutboxRelay` | The message is written in the business transaction and published after commit, at least once, with its original `messageId`, in order per record key. |
 | Inbox | `InboxDeduplicator` | A handler runs once per `messageId` and consumer. Its changes and the inbox row commit together. |
 
 ## Use it in a service
 
 ```yaml
-spring:
-  flyway:
-    locations: classpath:db/migration,classpath:db/messaging   # outbox_event + inbox_message (V1.0.1)
 cp:
   messaging:
     reply-topics: [rs.pp.booking.response]   # reply topics of the requests this service sends
 ```
+
+Nothing else is needed. In a service with a database and Flyway, the library creates `outbox_event` and
+`inbox_message` from `classpath:db/messaging` with its **own** history table,
+`flyway_schema_history_cp_messaging`, after the service's own migrations. Library versions therefore never mix
+with the service's V1, V2 ... The library uses its own String/String Kafka clients built from `spring.kafka.*`
+(broker, SASL, SSL), so a service may configure other serializers for its own messages.
 
 ### Send a request (CP → PP)
 
@@ -41,7 +44,9 @@ switch (outcome) {
   stored `correlationId` to the second `request(...)` overload.
 - Each instance reads its reply topics in its own consumer group, from the latest offset, and keeps only the
   replies it waits for. A reply that arrives while nobody waits is dropped; the request ends `Unknown` and is
-  reconciled (for PP-04, with PP-06b).
+  reconciled (for PP-04, with PP-06b). A reply whose payload has neither or both of `data` and `error` is ignored.
+- Sends and the completion of the returned future run on virtual threads, so blocking work in a continuation does
+  not hold up the reply listener or the timer. The producer waits at most `producer-max-block` (5 s) for metadata.
 
 ### Publish an event or a reply that must not be lost (outbox)
 
@@ -49,14 +54,23 @@ switch (outcome) {
 @Transactional
 public void finishOperation(PaymentOperation op) {
     operations.save(op.succeeded());
-    outbox.enqueue(KafkaOperations.CP_05_PAYMENT_OPERATION_RESULT.topic(), op.bookingId(),
+    outbox.enqueue(KafkaOperations.CP_05_PAYMENT_OPERATION_RESULT.topic(), op.operationId(),   // contract §8.8 key
             KafkaEnvelope.event("payment.operation.result", op.correlationId(), result(op)));
 }
 ```
 
-`enqueue` throws if no transaction is active. The relay polls every 500 ms, claims rows with
-`FOR UPDATE SKIP LOCKED` (safe with several instances) and stops a batch at the first failure so later rows do not
-overtake it. For a read-only reply (CP-02, CP-03, CP-04) send directly with `EnvelopeSender`.
+`enqueue` throws unless a transaction on the service's own DataSource is active (JPA or JDBC).
+
+The relay polls every 500 ms:
+
+- An advisory lock lets one instance per database publish at a time.
+- Each run takes only the oldest unpublished row of each record key, so messages about one order keep their order.
+- A row the broker refuses gets `last_error` and retries with backoff (1 s, 2 s, 4 s … 5 min, ERROR log from the
+  10th attempt). It blocks only later rows with the same key.
+- A batch is sent asynchronously and confirmed under one `send-timeout`; if the broker is unreachable the run
+  stops early.
+
+For a read-only reply (CP-02, CP-03, CP-04) send directly with `EnvelopeSender`.
 
 ### Consume a message once (inbox)
 
@@ -76,7 +90,9 @@ handlers must still be idempotent on the business ID, as the contract requires.
 | Property | Default | Notes |
 |---|---|---|
 | `reply-topics` | empty | No reply listener when empty. |
-| `reply-consumer-group` | `<app>.replies.<random>` | One group per instance. |
+| `reply-consumer-group` | `<app>.replies.<INSTANCE>` | One group per instance; random suffix if `INSTANCE` is unset. |
+| `producer-max-block` | `5s` | `max.block.ms` of the library's producer. |
+| `migrate-schema` | `true` | Create the outbox and inbox tables (own Flyway history). |
 | `retry.max-resends` | `3` | D1. |
 | `retry.reply-timeout` | `5s` | D1. |
 | `outbox.relay-enabled` | `true` | |

@@ -1,5 +1,7 @@
 package vn.rmit.roomscanner.cp.messaging.requestreply;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
@@ -14,8 +16,11 @@ import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec.InvalidEnvelopeException;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 
 /**
- * Matches replies to outstanding requests by correlationId. The first reply for any attempt settles the request;
- * later duplicates and replies for unknown correlationIds are ignored (decision D1).
+ * Matches replies to outstanding requests by correlationId. The first valid reply for any attempt settles the
+ * request; later duplicates and replies for unknown correlationIds are ignored (decision D1).
+ *
+ * <p>Whoever removes the entry from the map decides the outcome: the reply listener (a reply) or the client's
+ * final timeout (UNKNOWN). That removal is atomic, so a reply racing the last timeout is never lost.
  */
 public final class ReplyCorrelator {
 
@@ -37,8 +42,26 @@ public final class ReplyCorrelator {
         return reply;
     }
 
-    void forget(String correlationId) {
-        outstanding.remove(correlationId);
+    /**
+     * Stops waiting for this request.
+     *
+     * @return {@code true} if the caller removed the entry and may settle the request itself; {@code false} if a
+     *         reply already claimed it
+     */
+    boolean forget(String correlationId, CompletableFuture<KafkaEnvelope<JsonNode>> reply) {
+        return outstanding.remove(correlationId, reply);
+    }
+
+    /** Removes and returns every outstanding request, e.g. on shutdown. */
+    List<CompletableFuture<KafkaEnvelope<JsonNode>>> drain() {
+        List<CompletableFuture<KafkaEnvelope<JsonNode>>> drained = new ArrayList<>();
+        outstanding.keySet().forEach(id -> {
+            CompletableFuture<KafkaEnvelope<JsonNode>> reply = outstanding.remove(id);
+            if (reply != null) {
+                drained.add(reply);
+            }
+        });
+        return drained;
     }
 
     /**
@@ -52,6 +75,14 @@ public final class ReplyCorrelator {
             reply = codec.decode(json);
         } catch (InvalidEnvelopeException e) {
             log.warn("Ignoring malformed reply: {}", e.getMessage());
+            return false;
+        }
+        boolean hasData = reply.payload().has("data");
+        boolean hasError = reply.payload().hasNonNull("error");
+        if (hasData == hasError) {
+            // Not a definitive answer: keep waiting, so a resend can still get a valid reply.
+            log.warn("Ignoring reply {} for correlationId {}: payload must carry exactly one of data or error",
+                    reply.messageId(), reply.correlationId());
             return false;
         }
         CompletableFuture<KafkaEnvelope<JsonNode>> waiting = outstanding.remove(reply.correlationId());

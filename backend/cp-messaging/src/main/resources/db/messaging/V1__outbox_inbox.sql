@@ -1,9 +1,10 @@
 -- cp-messaging (M2-06): transactional outbox and inbox deduplication, created in every DB-owning service.
--- Services add classpath:db/messaging to spring.flyway.locations. Version 1.0.1 sits between a service's
--- V1 baseline and its own V2+ migrations.
+-- Applied by the library itself with its own history table, flyway_schema_history_cp_messaging, so library
+-- versions never collide with a service's own V1, V2 ... in flyway_schema_history.
 
 -- Rows are written in the same transaction as the business change and published by the outbox relay.
 -- message_id is the envelope messageId, kept on every relay retry so the consumer's inbox drops duplicates.
+-- Rows with the same message_key are published in id order; a failed row waits until next_attempt_at.
 CREATE TABLE outbox_event (
     id               BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     message_id       VARCHAR(128)  NOT NULL UNIQUE,
@@ -12,6 +13,7 @@ CREATE TABLE outbox_event (
     message_type     VARCHAR(128)  NOT NULL,
     envelope         JSONB         NOT NULL,
     created_at       TIMESTAMPTZ   NOT NULL DEFAULT now(),
+    next_attempt_at  TIMESTAMPTZ   NOT NULL DEFAULT now(),
     published_at     TIMESTAMPTZ,
     publish_attempts INTEGER       NOT NULL DEFAULT 0,
     last_error       VARCHAR(1000)

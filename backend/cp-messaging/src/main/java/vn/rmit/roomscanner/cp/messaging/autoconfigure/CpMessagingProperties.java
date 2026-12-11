@@ -21,8 +21,17 @@ public class CpMessagingProperties {
     /** Reply topics this service consumes for its own outgoing requests. Empty means no reply listener. */
     private List<String> replyTopics = new ArrayList<>();
 
-    /** Consumer group for replies. Default: {@code <spring.application.name>.replies.<random>}, one per instance. */
+    /**
+     * Consumer group for replies, one per instance. Default: {@code <spring.application.name>.replies.<INSTANCE>},
+     * or a random suffix when {@code INSTANCE} is not set.
+     */
     private String replyConsumerGroup;
+
+    /** Producer max.block.ms for the library's Kafka producer (Kafka's default is 60 s). */
+    private Duration producerMaxBlock = Duration.ofSeconds(5);
+
+    /** Create the outbox and inbox tables with the library's own Flyway history table. */
+    private boolean migrateSchema = true;
 
     private final Retry retry = new Retry();
 
@@ -42,6 +51,22 @@ public class CpMessagingProperties {
 
     public void setReplyConsumerGroup(String replyConsumerGroup) {
         this.replyConsumerGroup = replyConsumerGroup;
+    }
+
+    public Duration getProducerMaxBlock() {
+        return producerMaxBlock;
+    }
+
+    public void setProducerMaxBlock(Duration producerMaxBlock) {
+        this.producerMaxBlock = producerMaxBlock;
+    }
+
+    public boolean isMigrateSchema() {
+        return migrateSchema;
+    }
+
+    public void setMigrateSchema(boolean migrateSchema) {
+        this.migrateSchema = migrateSchema;
     }
 
     public Retry getRetry() {

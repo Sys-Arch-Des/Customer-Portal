@@ -35,13 +35,16 @@ public final class OutboxWriter {
 
     /**
      * @param key Kafka record key: the business ID, so messages about one order stay in order on one partition
-     * @throws IllegalStateException if no transaction is active, because the message would not be atomic with
-     *                               the business change
+     * @throws IllegalStateException if no transaction on this service's database is active, because the
+     *                               message would not be atomic with the business change
      */
     public void enqueue(String topic, String key, KafkaEnvelope<?> envelope) {
-        if (!TransactionSynchronizationManager.isActualTransactionActive()) {
-            throw new IllegalStateException(
-                    "OutboxWriter.enqueue must run inside the transaction that makes the business change");
+        // The transaction must hold a connection of this DataSource: a transaction on another database (e.g. an
+        // account shard) would let the insert commit on its own.
+        if (!TransactionSynchronizationManager.isActualTransactionActive()
+                || !TransactionSynchronizationManager.hasResource(jdbc.getDataSource())) {
+            throw new IllegalStateException("OutboxWriter.enqueue must run inside the transaction that makes the "
+                    + "business change on the service's own database");
         }
         jdbc.update(INSERT, envelope.messageId(), topic, key, envelope.type(), codec.encode(envelope));
     }

@@ -5,11 +5,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.autoconfigure.jdbc.JdbcTemplateAutoConfiguration;
 import org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration;
 import org.springframework.boot.autoconfigure.transaction.TransactionAutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -22,14 +24,14 @@ import vn.rmit.roomscanner.cp.messaging.outbox.OutboxRelayScheduler;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 
 /**
- * Outbox and inbox beans for services that own a database. Needs the {@code outbox_event} and
- * {@code inbox_message} tables from {@code classpath:db/messaging}.
+ * Outbox and inbox beans for services that own a database. The {@code outbox_event} and {@code inbox_message}
+ * tables are created by {@link CpMessagingSchemaMigrator} when Flyway is on the classpath.
  */
 @AutoConfiguration(after = {CpMessagingAutoConfiguration.class, JdbcTemplateAutoConfiguration.class,
         DataSourceTransactionManagerAutoConfiguration.class, HibernateJpaAutoConfiguration.class,
-        TransactionAutoConfiguration.class})
+        TransactionAutoConfiguration.class, FlywayAutoConfiguration.class})
 @ConditionalOnClass({JdbcTemplate.class, KafkaTemplate.class})
-@ConditionalOnBean({JdbcTemplate.class, PlatformTransactionManager.class, EnvelopeCodec.class})
+@ConditionalOnBean({JdbcTemplate.class, PlatformTransactionManager.class, CpKafkaClients.class})
 public class CpMessagingPersistenceAutoConfiguration {
 
     @Bean
@@ -46,9 +48,9 @@ public class CpMessagingPersistenceAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    OutboxRelay outboxRelay(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-                            KafkaTemplate<String, String> kafkaTemplate, CpMessagingProperties properties) {
-        return new OutboxRelay(jdbc, new TransactionTemplate(transactionManager), kafkaTemplate,
+    OutboxRelay outboxRelay(JdbcTemplate jdbc, PlatformTransactionManager transactionManager, CpKafkaClients kafka,
+                            CpMessagingProperties properties) {
+        return new OutboxRelay(jdbc, new TransactionTemplate(transactionManager), kafka.template(),
                 properties.getOutbox().getBatchSize(), properties.getOutbox().getSendTimeout());
     }
 
@@ -57,5 +59,17 @@ public class CpMessagingPersistenceAutoConfiguration {
     @ConditionalOnProperty(prefix = "cp.messaging.outbox", name = "relay-enabled", matchIfMissing = true)
     OutboxRelayScheduler outboxRelayScheduler(OutboxRelay relay, CpMessagingProperties properties) {
         return new OutboxRelayScheduler(relay, properties.getOutbox().getPollInterval());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnClass(name = "org.flywaydb.core.Flyway")
+    @ConditionalOnProperty(prefix = "cp.messaging", name = "migrate-schema", matchIfMissing = true)
+    static class SchemaConfiguration {
+
+        @Bean
+        @ConditionalOnMissingBean
+        CpMessagingSchemaMigrator cpMessagingSchemaMigrator(JdbcTemplate jdbc) {
+            return new CpMessagingSchemaMigrator(jdbc.getDataSource());
+        }
     }
 }

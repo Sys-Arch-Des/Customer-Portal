@@ -14,8 +14,6 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
-    # db/messaging (cp-messaging) adds the outbox_event and inbox_message tables as V1.0.1
-    locations: classpath:db/migration,classpath:db/messaging
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:

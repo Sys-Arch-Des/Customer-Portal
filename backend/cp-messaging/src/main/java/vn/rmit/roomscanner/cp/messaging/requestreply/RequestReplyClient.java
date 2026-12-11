@@ -3,7 +3,9 @@ package vn.rmit.roomscanner.cp.messaging.requestreply;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -28,8 +30,12 @@ import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
  *   <li>A resend keeps the correlationId, the record key and the payload (so the business ID is unchanged), and
  *       gets a new messageId and attempt + 1.</li>
  *   <li>The first reply for any attempt settles the request; later duplicates are ignored.</li>
- *   <li>If no attempt is answered, the outcome is {@link RequestOutcome.Unknown}, never a rejection.</li>
+ *   <li>If no attempt is answered, the outcome is {@link RequestOutcome.Unknown}, never a rejection. The same
+ *       happens to requests still waiting when the client shuts down.</li>
  * </ul>
+ *
+ * <p>Threads: sends and the completion of the returned future run on virtual threads, so a slow broker, or a
+ * caller that does blocking work in a continuation, never delays the reply timer or the reply listener.
  *
  * <p>Replies reach this client only if the service lists the operation's reply topic in
  * {@code cp.messaging.reply-topics}.
@@ -43,6 +49,8 @@ public final class RequestReplyClient implements AutoCloseable {
     private final EnvelopeCodec codec;
     private final RetryPolicy policy;
     private final ScheduledExecutorService timer;
+    private final ExecutorService workers = Executors.newVirtualThreadPerTaskExecutor();
+    private volatile boolean closed;
 
     public RequestReplyClient(EnvelopeSender sender, ReplyCorrelator correlator, EnvelopeCodec codec,
                               RetryPolicy policy) {
@@ -77,6 +85,8 @@ public final class RequestReplyClient implements AutoCloseable {
     /**
      * Starts or resumes a logical request under a known correlationId, for example when a reconciliation job
      * resends a PP-04 whose earlier attempts were lost in a restart.
+     *
+     * @throws IllegalStateException if the client is shutting down
      */
     public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
                                                             Class<T> replyDataType, String correlationId) {
@@ -85,31 +95,43 @@ public final class RequestReplyClient implements AutoCloseable {
         Objects.requireNonNull(payload, "payload");
         Objects.requireNonNull(replyDataType, "replyDataType");
         Objects.requireNonNull(correlationId, "correlationId");
+        if (closed) {
+            throw new IllegalStateException("RequestReplyClient is shut down; " + operation.id() + " not sent");
+        }
 
-        KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
-                codec.toTree(payload));
-        CompletableFuture<KafkaEnvelope<JsonNode>> reply = correlator.register(correlationId);
-        CompletableFuture<RequestOutcome<T>> outcome = new CompletableFuture<>();
-        AtomicInteger attemptsSent = new AtomicInteger();
-
-        reply.thenAccept(envelope -> {
+        Attempt<T> request = new Attempt<>(operation, key, correlator.register(correlationId));
+        request.reply.whenComplete((envelope, failure) -> {
+            if (failure != null) {
+                request.settle(new RequestOutcome.Unknown<>(correlationId, request.attemptsSent.get()));
+                return;
+            }
             try {
-                outcome.complete(toOutcome(envelope, attemptsSent.get(), replyDataType));
+                request.settle(toOutcome(envelope, request.attemptsSent.get(), replyDataType));
             } catch (RuntimeException e) {
-                outcome.completeExceptionally(e);
+                request.fail(e);
             }
         });
-        publish(operation, key, first, reply, outcome, attemptsSent);
-        return outcome;
+        publish(request, KafkaEnvelope.request(operation.requestType(), correlationId, codec.toTree(payload)));
+        return request.outcome;
     }
 
-    private <T> void publish(KafkaOperation operation, String key, KafkaEnvelope<JsonNode> envelope,
-                             CompletableFuture<KafkaEnvelope<JsonNode>> reply,
-                             CompletableFuture<RequestOutcome<T>> outcome, AtomicInteger attemptsSent) {
-        if (reply.isDone()) {
+    private <T> void publish(Attempt<T> request, KafkaEnvelope<JsonNode> envelope) {
+        if (request.reply.isDone()) {
             return;
         }
-        attemptsSent.set(envelope.attempt());
+        request.attemptsSent.set(envelope.attempt());
+        try {
+            workers.execute(() -> send(request.operation, request.key, envelope));
+            timer.schedule(() -> onTimeout(request, envelope), policy.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) {
+            // Shutting down: close() settles every outstanding request as UNKNOWN.
+            if (correlator.forget(envelope.correlationId(), request.reply)) {
+                request.settle(new RequestOutcome.Unknown<>(envelope.correlationId(), envelope.attempt()));
+            }
+        }
+    }
+
+    private void send(KafkaOperation operation, String key, KafkaEnvelope<JsonNode> envelope) {
         try {
             sender.send(operation.requestTopic(), key, envelope).whenComplete((ignored, failure) -> {
                 if (failure != null) {
@@ -118,30 +140,28 @@ public final class RequestReplyClient implements AutoCloseable {
                 }
             });
         } catch (RuntimeException e) {
-            // Treated like a lost message: the timer below still drives the next resend or UNKNOWN.
+            // Treated like a lost message: the timer still drives the next resend or UNKNOWN.
             log.warn("{} attempt {} (correlationId {}) could not be sent: {}", operation.id(), envelope.attempt(),
                     envelope.correlationId(), e.toString());
         }
-        timer.schedule(() -> onTimeout(operation, key, envelope, reply, outcome, attemptsSent),
-                policy.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    private <T> void onTimeout(KafkaOperation operation, String key, KafkaEnvelope<JsonNode> envelope,
-                               CompletableFuture<KafkaEnvelope<JsonNode>> reply,
-                               CompletableFuture<RequestOutcome<T>> outcome, AtomicInteger attemptsSent) {
-        if (reply.isDone()) {
+    private <T> void onTimeout(Attempt<T> request, KafkaEnvelope<JsonNode> envelope) {
+        if (request.reply.isDone()) {
             return;
         }
         if (policy.canResend(envelope.attempt())) {
-            log.info("{} attempt {} timed out after {} ms; resending (correlationId {})", operation.id(),
+            log.info("{} attempt {} timed out after {} ms; resending (correlationId {})", request.operation.id(),
                     envelope.attempt(), policy.replyTimeout().toMillis(), envelope.correlationId());
-            publish(operation, key, envelope.resend(), reply, outcome, attemptsSent);
+            publish(request, envelope.resend());
             return;
         }
-        correlator.forget(envelope.correlationId());
-        log.warn("{} got no reply after {} attempts; outcome UNKNOWN, reconcile (correlationId {})", operation.id(),
-                envelope.attempt(), envelope.correlationId());
-        outcome.complete(new RequestOutcome.Unknown<>(envelope.correlationId(), envelope.attempt()));
+        if (!correlator.forget(envelope.correlationId(), request.reply)) {
+            return; // a reply claimed the request just now and settles it
+        }
+        log.warn("{} got no reply after {} attempts; outcome UNKNOWN, reconcile (correlationId {})",
+                request.operation.id(), envelope.attempt(), envelope.correlationId());
+        request.settle(new RequestOutcome.Unknown<>(envelope.correlationId(), envelope.attempt()));
     }
 
     private <T> RequestOutcome<T> toOutcome(KafkaEnvelope<JsonNode> reply, int attemptsSent, Class<T> dataType) {
@@ -156,8 +176,46 @@ public final class RequestReplyClient implements AutoCloseable {
         return new RequestOutcome.Success<>(reply.correlationId(), attemptsSent, repliedAttempt, value);
     }
 
+    /** Stops sending and settles every request still waiting as UNKNOWN, so no caller blocks forever. */
     @Override
     public void close() {
+        closed = true;
         timer.shutdownNow();
+        for (CompletableFuture<KafkaEnvelope<JsonNode>> reply : correlator.drain()) {
+            reply.completeExceptionally(new IllegalStateException("RequestReplyClient shut down"));
+        }
+        workers.shutdown();
+    }
+
+    /** State of one logical request across its attempts. */
+    private final class Attempt<T> {
+        final KafkaOperation operation;
+        final String key;
+        final CompletableFuture<KafkaEnvelope<JsonNode>> reply;
+        final CompletableFuture<RequestOutcome<T>> outcome = new CompletableFuture<>();
+        final AtomicInteger attemptsSent = new AtomicInteger();
+
+        Attempt(KafkaOperation operation, String key, CompletableFuture<KafkaEnvelope<JsonNode>> reply) {
+            this.operation = operation;
+            this.key = key;
+            this.reply = reply;
+        }
+
+        /** Completes the caller's future off the timer and listener threads. */
+        void settle(RequestOutcome<T> result) {
+            try {
+                workers.execute(() -> outcome.complete(result));
+            } catch (RejectedExecutionException e) {
+                outcome.complete(result);
+            }
+        }
+
+        void fail(Throwable error) {
+            try {
+                workers.execute(() -> outcome.completeExceptionally(error));
+            } catch (RejectedExecutionException e) {
+                outcome.completeExceptionally(error);
+            }
+        }
     }
 }
