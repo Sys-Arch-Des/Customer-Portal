@@ -1,7 +1,7 @@
 # Starts Machine 4 every morning (08:00 VN = 01:00 UTC) and on demand (Actions → Run workflow).
 #
 # Authentication: GitHub OIDC → Azure user-assigned managed identity `id-machine4-start`
-# (resource group rg-roomscanner-sq7). Role: Virtual Machine Contributor on rs-sq7-machine4 only.
+# (resource group rg-roomscanner-sq7). Role: RoomScanner Machine 4 Start on rs-sq7-machine4 only.
 # The federated credential trusts repo:Sys-Arch-Des/Customer-Portal:ref:refs/heads/main, so the job
 # only works from main. No password is stored; the repo secrets hold IDs only:
 # AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
@@ -27,13 +27,19 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - name: Start Machine 4
-        run: az vm start -g rg-roomscanner-sq7 -n rs-sq7-machine4
+        run: az vm start -g rg-roomscanner-sq7 -n rs-sq7-machine4 --no-wait
       - name: Fail unless Machine 4 is running
         run: |
-          state=$(az vm get-instance-view -g rg-roomscanner-sq7 -n rs-sq7-machine4 \
-            --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]" -o tsv)
-          echo "Power state: ${state:-unknown}"
-          if [ "$state" != "PowerState/running" ]; then
-            echo "::error::Machine 4 is ${state:-in an unknown state}, expected PowerState/running"
-            exit 1
-          fi
+          for attempt in {1..60}; do
+            state=$(az vm get-instance-view -g rg-roomscanner-sq7 -n rs-sq7-machine4 \
+              --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]" -o tsv)
+            echo "Attempt ${attempt}: ${state:-unknown}"
+            if [ "$state" = "PowerState/running" ]; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 60 ]; then
+              sleep 10
+            fi
+          done
+          echo "::error::Machine 4 did not reach PowerState/running (last state: ${state:-unknown})"
+          exit 1
