@@ -62,15 +62,26 @@ infra/smoke-test.sh                                                         # ch
 The platform command starts the shared Postgres cluster (six databases), two account shards, two review
 shards, the four Redis roles, Kafka in KRaft mode, Eureka and the Gateway. Add `--profile apps` to also run
 the seven services and the SPA in containers; the smoke test then also checks Eureka registration on ports
-8001–8007 and the Flyway baseline in each database. To run a service on the host instead, keep the platform
-running, build with `cd backend && mvn -q -DskipTests package` and start
-`java -jar booking-service/target/booking-service-*.jar` (or run it from the IDE); it uses `localhost` defaults.
+8001–8007 and the Flyway baseline in each database.
+
+To run one service on the host instead (for debugging), keep the platform running and give the service the same
+passwords and host ports as the containers. Its built-in defaults (`change-me`, port 5432) are for tests only.
+
+```sh
+set -a; . ./.env; set +a                                   # passwords and any *_HOST_PORT overrides
+export BOOKING_DB_PORT=${POSTGRES_SHARED_HOST_PORT:-5432} EUREKA_PORT=${EUREKA_HOST_PORT:-8761} \
+       KAFKA_BOOTSTRAP=localhost:${KAFKA_HOST_PORT:-9094}
+cd backend && mvn -q -DskipTests package && java -jar booking-service/target/booking-service-*.jar
+```
+
+Use the matching `<SERVICE>_DB_PORT` for other services; Identity and Rating also take `*_REDIS_PORT`.
 
 - Each service connects with its own role (`booking_service` → `booking_db` only). The roles and databases are
   created by `infra/postgres/init-*.sh` from the passwords in `.env`, **only on an empty volume**. After you
   change a password, recreate the volumes: `docker compose -f infra/docker-compose.yml --env-file .env down -v`.
 - If a port is taken on your laptop (for example 5432 by a native Postgres), set its `*_HOST_PORT` in `.env`.
-  Ports inside the Compose network stay on the squad plan.
+  Ports inside the Compose network stay on the squad plan. Host ports bind to `127.0.0.1` only.
+- Passwords in `.env` use letters, digits, `_` and `-` only (`openssl rand -hex 24`); the smoke test checks this.
 - Eureka refuses registration and registry reads without `EUREKA_USER` / `EUREKA_PASSWORD`
   (`curl -u eureka:<password> http://localhost:8761/eureka/apps`).
 - Tests use Testcontainers, so Docker must be running for `mvn verify`.

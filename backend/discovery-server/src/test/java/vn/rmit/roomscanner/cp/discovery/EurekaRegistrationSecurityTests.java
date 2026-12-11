@@ -36,9 +36,12 @@ class EurekaRegistrationSecurityTests {
 
     @Test
     void clientWithWrongPasswordCannotRegister() {
-        ResponseEntity<String> response = register(rest.withBasicAuth("eureka", "wrong-password"), APP);
+        ResponseEntity<String> response = register(rest.withBasicAuth("eureka", "wrong-password"), "CP-WRONG-PASSWORD");
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(rest.withBasicAuth("eureka", "test-secret")
+                .getForEntity("/eureka/apps/CP-WRONG-PASSWORD", String.class).getStatusCode())
+                .isEqualTo(HttpStatus.NOT_FOUND);
     }
 
     @Test
