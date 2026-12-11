@@ -1,0 +1,2 @@
+vn.rmit.roomscanner.cp.messaging.autoconfigure.CpMessagingAutoConfiguration
+vn.rmit.roomscanner.cp.messaging.autoconfigure.CpMessagingPersistenceAutoConfiguration

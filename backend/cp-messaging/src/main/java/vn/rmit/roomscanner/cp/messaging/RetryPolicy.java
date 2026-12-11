@@ -1,19 +1,35 @@
 package vn.rmit.roomscanner.cp.messaging;
 
 import java.time.Duration;
+import java.util.Objects;
 
 /**
  * Shared retry policy (decision D1, INT-U03): first send plus up to three resends, five-second reply timeout each.
- * When all attempts time out the outcome is UNKNOWN and must be reconciled, never treated as a rejection.
+ * When every attempt times out the outcome is UNKNOWN and must be reconciled, never treated as a rejection.
+ *
+ * @param maxResends   resends after the first send (3 under D1)
+ * @param replyTimeout how long to wait for a reply to one attempt (5 s under D1)
  */
-public final class RetryPolicy {
-    public static final int MAX_RESENDS = 3;
-    public static final Duration REPLY_TIMEOUT = Duration.ofSeconds(5);
+public record RetryPolicy(int maxResends, Duration replyTimeout) {
 
-    private RetryPolicy() {
+    public static final RetryPolicy DEFAULT = new RetryPolicy(3, Duration.ofSeconds(5));
+
+    public RetryPolicy {
+        if (maxResends < 0) {
+            throw new IllegalArgumentException("maxResends must be zero or more");
+        }
+        Objects.requireNonNull(replyTimeout, "replyTimeout");
+        if (replyTimeout.isZero() || replyTimeout.isNegative()) {
+            throw new IllegalArgumentException("replyTimeout must be positive");
+        }
     }
 
-    public static boolean canResend(int attempt) {
-        return attempt <= MAX_RESENDS;
+    /** Whether another resend is allowed after the given attempt (attempts start at 1). */
+    public boolean canResend(int attempt) {
+        return attempt <= maxResends;
+    }
+
+    public int maxAttempts() {
+        return maxResends + 1;
     }
 }
