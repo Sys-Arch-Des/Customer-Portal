@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { setTokenProvider } from '../../shared/http/httpClient';
+import { sessionStore } from './sessionStore';
 
 export interface SessionUser {
   id: string;
@@ -9,12 +10,10 @@ export interface SessionUser {
 
 export interface SessionValue {
   user: SessionUser | null;
-  accessToken: string | null;
+  isAuthenticated: boolean;
   signIn: (user: SessionUser, accessToken: string, refreshToken: string) => void;
   signOut: () => void;
 }
-
-const REFRESH_KEY = 'cp.refreshToken';
 
 export const SessionContext = createContext<SessionValue | null>(null);
 
@@ -28,25 +27,27 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const tokenRef = useRef<string | null>(null);
 
   useEffect(() => {
-    tokenRef.current = accessToken;
-  }, [accessToken]);
-
-  useEffect(() => {
     setTokenProvider(() => tokenRef.current);
+    return () => setTokenProvider(() => null);
   }, []);
 
   const signIn = useCallback((u: SessionUser, access: string, refresh: string) => {
+    sessionStore.setRefreshToken(refresh);
+    tokenRef.current = access;
     setUser(u);
     setAccessToken(access);
-    sessionStorage.setItem(REFRESH_KEY, refresh);
   }, []);
 
   const signOut = useCallback(() => {
+    tokenRef.current = null;
     setUser(null);
     setAccessToken(null);
-    sessionStorage.removeItem(REFRESH_KEY);
+    sessionStore.clear();
   }, []);
 
-  const value = useMemo(() => ({ user, accessToken, signIn, signOut }), [user, accessToken, signIn, signOut]);
+  const value = useMemo(
+    () => ({ user, isAuthenticated: Boolean(user && accessToken), signIn, signOut }),
+    [user, accessToken, signIn, signOut],
+  );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
