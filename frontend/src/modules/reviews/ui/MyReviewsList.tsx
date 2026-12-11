@@ -32,7 +32,7 @@ function ArchiveButton({ review, busy, onArchive }: {
 }
 
 export function MyReviewsList() {
-  const { reviews, loading, error, archivingReviewId, reload, archive } = useMyReviews();
+  const { reviews, loading, loadingMore, hasMore, error, archivingReviewId, reload, loadMore, archive } = useMyReviews();
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('all');
   const searchField = useTextField({
@@ -44,6 +44,28 @@ export function MyReviewsList() {
   });
   const ratingSelect = useSelect({ value: rating, onValueChange: setRating, options: ratingOptions });
   const retryButton = useButton({ onPress: () => void reload() });
+  const loadMoreButton = useButton({ loading: loadingMore, onPress: () => void loadMore() });
+  const searchInputProps = {
+    id: searchField.id,
+    name: searchField.name,
+    type: searchField.type,
+    value: searchField.value,
+    disabled: searchField.disabled,
+    readOnly: searchField.readOnly,
+    required: searchField.required,
+    maxLength: searchField.maxLength,
+    'aria-invalid': searchField['aria-invalid'],
+    onChange: searchField.onChange,
+    onBlur: searchField.onBlur,
+  };
+  const ratingSelectProps = {
+    value: ratingSelect.value,
+    disabled: ratingSelect.disabled,
+    required: ratingSelect.required,
+    'aria-invalid': ratingSelect['aria-invalid'],
+    onChange: ratingSelect.onChange,
+    onBlur: ratingSelect.onBlur,
+  };
 
   const visibleReviews = useMemo(() => {
     const normalizedQuery = query.trim().toLocaleLowerCase();
@@ -68,11 +90,11 @@ export function MyReviewsList() {
       <div className="my-reviews__filters" aria-label="Filter reviews">
         <label className="my-reviews__field" htmlFor={searchField.id}>
           <span>Provider</span>
-          <input {...searchField} placeholder="Search providers" />
+          <input {...searchInputProps} placeholder="Search providers" />
         </label>
         <label className="my-reviews__field" htmlFor="rating-filter">
           <span>Rating</span>
-          <select {...ratingSelect} id="rating-filter">
+          <select {...ratingSelectProps} id="rating-filter">
             {ratingOptions.map((option) => (
               <option key={option.value} value={option.value} disabled={option.disabled}>
                 {option.label}
@@ -120,6 +142,11 @@ export function MyReviewsList() {
             </li>
           ))}
         </ul>
+      )}
+      {!loading && hasMore && (
+        <button {...loadMoreButton} className="my-reviews__load-more">
+          {loadingMore ? 'Loading more…' : 'Load more reviews'}
+        </button>
       )}
     </section>
   );

@@ -11,6 +11,8 @@ function messageFor(error: unknown): string {
 export function useMyReviews() {
   const [reviews, setReviews] = useState<MyReview[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [archivingReviewId, setArchivingReviewId] = useState<string | null>(null);
 
@@ -20,12 +22,38 @@ export function useMyReviews() {
     try {
       const result = await reviewService.getMine();
       setReviews(result.items);
+      setNextCursor(result.nextCursor);
     } catch (cause) {
       setError(messageFor(cause));
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const result = await reviewService.getMine({ cursor: nextCursor });
+      setReviews((current) => {
+        const seen = new Set(current.map((review) => review.reviewId));
+        const appended: MyReview[] = [];
+        for (const review of result.items) {
+          if (!seen.has(review.reviewId)) {
+            seen.add(review.reviewId);
+            appended.push(review);
+          }
+        }
+        return [...current, ...appended];
+      });
+      setNextCursor(result.nextCursor);
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, nextCursor]);
 
   useEffect(() => {
     void reload();
@@ -44,5 +72,5 @@ export function useMyReviews() {
     }
   }, []);
 
-  return { reviews, loading, error, archivingReviewId, reload, archive };
+  return { reviews, loading, loadingMore, hasMore: nextCursor !== null, error, archivingReviewId, reload, loadMore, archive };
 }

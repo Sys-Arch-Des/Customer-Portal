@@ -76,6 +76,9 @@ async function request<T>(method: Method, path: string, options: HttpRequestOpti
     const error: ApiError = data?.error ?? { code: 'HTTP_' + response.status, message: response.statusText, retryable: response.status >= 500 };
     throw new HttpError(response.status, error);
   }
+  if (data !== null && typeof data === 'object' && Object.hasOwn(data, 'data')) {
+    return data.data as T;
+  }
   return data as T;
 }
 

@@ -146,9 +146,29 @@
 .review-card__star {
   padding: 0;
   border: 0;
-  background: transparent;
-  color: #d49a26;
+  background: linear-gradient(90deg, #d49a26 calc(var(--fill) * 100%), #d6dde6 0);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
   font-size: 1.15rem;
+}
+
+.my-reviews__load-more {
+  justify-self: center;
+  min-height: 44px;
+  padding: 9px 16px;
+  border: 1px solid #17654f;
+  border-radius: 9px;
+  background: #fff;
+  color: #17654f;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.my-reviews__load-more:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .review-card__comment {

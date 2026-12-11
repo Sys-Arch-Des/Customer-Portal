@@ -30,7 +30,7 @@ describe('shared HTTP helper', () => {
     ];
 
     for (const [index, call] of calls.entries()) {
-      fetchMock.mockResolvedValueOnce(response({ ok: true }));
+      fetchMock.mockResolvedValueOnce(response({ data: { ok: true } }));
       await call.invoke();
       const [, init] = fetchMock.mock.calls[index];
       expect(init?.method).toBe(call.method);
@@ -41,7 +41,7 @@ describe('shared HTTP helper', () => {
 
   it('sends the in-memory JWE only in the Authorization header', async () => {
     setTokenProvider(() => 'access-jwe');
-    fetchMock.mockResolvedValueOnce(response({ ok: true }));
+    fetchMock.mockResolvedValueOnce(response({ data: { ok: true } }));
 
     await http.get('/api/v1/reviews/me');
 
@@ -49,6 +49,13 @@ describe('shared HTTP helper', () => {
     expect(String(url)).toBe('/api/v1/reviews/me');
     expect(String(url)).not.toContain('access-jwe');
     expect(init?.headers).toMatchObject({ Authorization: 'Bearer access-jwe' });
+  });
+
+  it('unwraps the CP API success envelope in the shared transport', async () => {
+    const payload = { items: [{ reviewId: 'r-1' }], nextCursor: null };
+    fetchMock.mockResolvedValueOnce(response({ data: payload }));
+
+    await expect(http.get('/api/v1/reviews/me')).resolves.toEqual(payload);
   });
 
   it('rejects secret-like query parameters before making a request', async () => {

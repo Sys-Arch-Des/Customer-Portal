@@ -16,7 +16,7 @@ src/
 
 The Reviews module demonstrates `ui → hook → service → shared/http`. Service files do not call `fetch` directly. Other feature folders follow the same layout as their screens are implemented.
 
-The Vite development server and production Nginx container keep browser API calls same-origin: `/api/` and `/ws` are forwarded to the `api-gateway` Compose service, while `/` falls back to the SPA entry point.
+The Vite development server proxies `/api/` and `/ws` to `http://localhost:8080`. The production Nginx container keeps browser calls same-origin and proxies those paths to the configurable `GATEWAY_UPSTREAM`; local Compose defaults it to `http://api-gateway:8080`, while other deployments must set the upstream reachable from the frontend container. `/` falls back to the SPA entry point.
 
 ## C4 component view
 
@@ -44,5 +44,6 @@ C4Component
 
 - The refresh token is stored only by `state/session/sessionStore.ts` in `sessionStorage`.
 - The access JWE is held in the session provider's React state/ref and supplied to the HTTP helper as an `Authorization` header. It is not exposed from session context or persisted.
+- The shared HTTP client unwraps successful `{ data: ... }` CP API envelopes before returning typed results to services.
 - Tokens, credentials, and secrets are rejected as URL query parameter names. The app does not log request URLs, headers, bodies, or token values.
 - Headless Button, TextField, Select, and RatingInput modules expose behavior/accessibility. Pages and feature UIs provide labels, markup, CSS classes, and visual states.

@@ -16,21 +16,37 @@ export interface MyReviewsResult {
 }
 
 export interface ReviewWritePayload {
-  bookingId: string;
+  sourceBookingId: string;
   overall: number;
-  service?: number | null;
-  friendliness?: number | null;
-  room?: number | null;
   comment?: string | null;
+  categoryRatings: ReviewCategoryRating[];
 }
+
+export interface ReviewCategoryRating {
+  category: string;
+  score: number;
+  selectedOptionIds: string[];
+}
+
+export type ReviewUpdatePayload = Partial<Omit<ReviewWritePayload, 'sourceBookingId'>>;
 
 /** Every Reviews API operation goes through the shared transport and auth-header policy. */
 export const reviewService = {
-  getOptions: <T = unknown>() => http.get<T>(API.reviews.options),
-  getMine: () => http.get<MyReviewsResult>(API.reviews.mine),
+  getOptions: <T = unknown>(category: string, stars: number) => {
+    const query = new URLSearchParams({ category, stars: String(stars) });
+    return http.get<T>(`${API.reviews.options}?${query.toString()}`);
+  },
+  getMine: (options: { cursor?: string | null; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (options.cursor) query.set('cursor', options.cursor);
+    if (options.limit !== undefined) query.set('limit', String(options.limit));
+    const queryString = query.toString();
+    const path = queryString ? `${API.reviews.mine}?${queryString}` : API.reviews.mine;
+    return http.get<MyReviewsResult>(path);
+  },
   create: <T = unknown>(providerId: string, payload: ReviewWritePayload) =>
     http.post<T>(API.reviews.forProvider(providerId), payload),
-  update: <T = unknown>(reviewId: string, payload: Partial<ReviewWritePayload>) =>
+  update: <T = unknown>(reviewId: string, payload: ReviewUpdatePayload) =>
     http.patch<T>(API.reviews.byId(reviewId), payload),
   archive: (reviewId: string) => http.delete<void>(API.reviews.byId(reviewId)),
 };
