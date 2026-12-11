@@ -25,7 +25,8 @@ backend/            Maven multi-module (Spring Boot 3.5.16, Spring Cloud 2025.0.
 frontend/           React + TypeScript + Vite SPA (pages, modules, headless, shared)
 infra/              local Docker Compose: Postgres cluster + 4 shards, 4 Redis, Kafka
 deploy/machine4/    shared Machine 4 on Azure: Kafka, Caddy, rate-limit Redis, night stop
-.github/            CI and the pull-request template with the Definition of Done
+.github/            CI, the pull-request template with the Definition of Done, and templates/
+                    (branch, commit, PR and P0–P3 review guides)
 ```
 
 ## Ports
