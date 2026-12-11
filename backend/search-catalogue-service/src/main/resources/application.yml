@@ -1,0 +1,26 @@
+server:
+  port: ${PORT:8002}
+
+spring:
+  application:
+    name: search-catalogue-service
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      group-id: search-catalogue-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${INSTANCE:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

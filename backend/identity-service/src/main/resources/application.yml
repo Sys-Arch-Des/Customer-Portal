@@ -1,0 +1,51 @@
+server:
+  port: ${PORT:8001}
+
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: jdbc:postgresql://${IDENTITY_DB_HOST:localhost}:${IDENTITY_DB_PORT:5432}/identity_directory
+    username: ${IDENTITY_DB_USER:identity_service}
+    password: ${IDENTITY_DB_PASSWORD:change-me}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      group-id: identity-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+  data:
+    redis:
+      # Routing Redis (email -> shard)
+      host: ${ROUTING_REDIS_HOST:localhost}
+      port: ${ROUTING_REDIS_PORT:6381}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${INSTANCE:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# Account shards (CP-REG-U03). Identity resolves shard_id via account_directory, then uses the DSN
+# named by account_shard.dsn_secret_ref. Values come from the environment, never from the database.
+cp:
+  account-shards:
+    IDENTITY_SHARD_1_DSN: ${IDENTITY_SHARD_1_DSN:jdbc:postgresql://localhost:5433/identity_shard_vn}
+    IDENTITY_SHARD_2_DSN: ${IDENTITY_SHARD_2_DSN:jdbc:postgresql://localhost:5434/identity_shard_th}
+  revocation-redis:
+    host: ${REVOCATION_REDIS_HOST:localhost}
+    port: ${REVOCATION_REDIS_PORT:6379}

@@ -1,0 +1,19 @@
+# Starts Machine 4 every morning (08:00 VN = 01:00 UTC) and on demand (Actions → Run workflow).
+# Needs repo secret AZURE_CREDENTIALS: JSON of a service principal limited to the VM, e.g.
+#   az ad sp create-for-rbac --name rs-sq7-machine4-start --role "Virtual Machine Contributor" \
+#     --scopes /subscriptions/<sub>/resourceGroups/rg-roomscanner-sq7/providers/Microsoft.Compute/virtualMachines/rs-sq7-machine4 --sdk-auth
+name: Start Machine 4
+
+on:
+  schedule:
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - run: az vm start -g rg-roomscanner-sq7 -n rs-sq7-machine4

@@ -1,0 +1,47 @@
+server:
+  port: ${PORT:8003}
+
+spring:
+  application:
+    name: rating-service
+  datasource:
+    url: jdbc:postgresql://${RATING_DB_HOST:localhost}:${RATING_DB_PORT:5432}/review_directory
+    username: ${RATING_DB_USER:rating_service}
+    password: ${RATING_DB_PASSWORD:change-me}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      group-id: rating-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+  data:
+    redis:
+      # Rating cache Redis
+      host: ${RATING_CACHE_REDIS_HOST:localhost}
+      port: ${RATING_CACHE_REDIS_PORT:6382}
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${INSTANCE:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+# Review shards (CP-RATING-U02). Rating resolves shard_id via provider_review_shard.
+cp:
+  review-shards:
+    REVIEW_SHARD_1_DSN: ${REVIEW_SHARD_1_DSN:jdbc:postgresql://localhost:5435/review_shard_1}
+    REVIEW_SHARD_2_DSN: ${REVIEW_SHARD_2_DSN:jdbc:postgresql://localhost:5436/review_shard_2}

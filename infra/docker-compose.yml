@@ -1,0 +1,200 @@
+# Local development stack for the Customer Portal (DEP-M02).
+#   docker compose -f infra/docker-compose.yml --env-file .env up -d          # infrastructure only
+#   docker compose -f infra/docker-compose.yml --env-file .env --profile apps up -d --build
+# Deployment uses one compose file per machine (M2-47); this file runs everything on one laptop.
+name: roomscanner-cp
+
+services:
+  postgres-shared:  # Machine 1 shared cluster: six service databases incl. both directories
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+    ports: ["5432:5432"]
+    volumes:
+      - postgres_shared_data:/var/lib/postgresql/data
+      - ./postgres/init-shared.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+
+  identity-shard-vn:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: identity_shard_vn
+      POSTGRES_USER: identity_service
+      POSTGRES_PASSWORD: ${SHARD_DB_PASSWORD:-change-me}
+    ports: ["5433:5432"]
+    volumes: [identity-shard-vn_data:/var/lib/postgresql/data]
+
+  identity-shard-th:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: identity_shard_th
+      POSTGRES_USER: identity_service
+      POSTGRES_PASSWORD: ${SHARD_DB_PASSWORD:-change-me}
+    ports: ["5434:5432"]
+    volumes: [identity-shard-th_data:/var/lib/postgresql/data]
+
+  review-shard-1:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: review_shard_1
+      POSTGRES_USER: rating_service
+      POSTGRES_PASSWORD: ${SHARD_DB_PASSWORD:-change-me}
+    ports: ["5435:5432"]
+    volumes: [review-shard-1_data:/var/lib/postgresql/data]
+
+  review-shard-2:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: review_shard_2
+      POSTGRES_USER: rating_service
+      POSTGRES_PASSWORD: ${SHARD_DB_PASSWORD:-change-me}
+    ports: ["5436:5432"]
+    volumes: [review-shard-2_data:/var/lib/postgresql/data]
+
+  revocation-redis:  # dedicated JWE revocation store (CP-LOGIN-M04), must persist
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+
+  ratelimit-redis:  # gateway token buckets (BE-U04)
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6380:6379"]
+
+  routing-redis:  # email -> shard cache (CP-LOGIN-U04)
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6381:6379"]
+
+  rating-cache-redis:  # rating statistics cache (BE-M08)
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports: ["6382:6379"]
+
+  kafka:  # single KRaft broker, as on Machine 4
+    image: apache/kafka:4.1.1
+    ports: ["9094:9094"]
+    environment:
+      CLUSTER_ID: ${KAFKA_CLUSTER_ID:-cp-local-cluster-0001}
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"   # local only; Machine 4 has this off
+    volumes: [kafka_data:/var/lib/kafka/data]
+
+  # ------------------------------------------------------------ applications (profile "apps")
+  discovery-server:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: discovery-server } }
+    env_file: [../.env]
+    ports: ["8761:8761"]
+
+  api-gateway:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: api-gateway } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      RATELIMIT_REDIS_HOST: ratelimit-redis
+      RATELIMIT_REDIS_PORT: 6379
+      REVOCATION_REDIS_HOST: revocation-redis
+      REVOCATION_REDIS_PORT: 6379
+    ports: ["8080:8080"]
+    depends_on: [discovery-server, ratelimit-redis, revocation-redis]
+
+  identity-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: identity-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      IDENTITY_DB_HOST: postgres-shared
+      ROUTING_REDIS_HOST: routing-redis
+      ROUTING_REDIS_PORT: 6379
+      REVOCATION_REDIS_HOST: revocation-redis
+      REVOCATION_REDIS_PORT: 6379
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  search-catalogue-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: search-catalogue-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+    depends_on: [discovery-server, kafka]
+
+  rating-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: rating-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      RATING_DB_HOST: postgres-shared
+      RATING_CACHE_REDIS_HOST: rating-cache-redis
+      RATING_CACHE_REDIS_PORT: 6379
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  membership-event-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: membership-event-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      MEMBERSHIP_DB_HOST: postgres-shared
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  booking-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: booking-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      BOOKING_DB_HOST: postgres-shared
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  payment-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: payment-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      PAYMENT_DB_HOST: postgres-shared
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  notification-service:
+    profiles: [apps]
+    build: { context: ../backend, dockerfile: Dockerfile, args: { MODULE: notification-service } }
+    env_file: [../.env]
+    environment:
+      EUREKA_HOST: discovery-server
+      KAFKA_BOOTSTRAP: kafka:9092
+      NOTIFICATION_DB_HOST: postgres-shared
+    depends_on: [discovery-server, kafka, postgres-shared]
+
+  frontend:
+    profiles: [apps]
+    build: { context: ../frontend }
+    ports: ["5173:80"]
+    depends_on: [api-gateway]
+
+volumes:
+  postgres_shared_data: {}
+  identity-shard-vn_data: {}
+  identity-shard-th_data: {}
+  review-shard-1_data: {}
+  review-shard-2_data: {}
+  kafka_data: {}

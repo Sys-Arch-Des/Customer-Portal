@@ -1,0 +1,146 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      # Rate-limit Redis (token buckets per client IP)
+      host: ${RATELIMIT_REDIS_HOST:localhost}
+      port: ${RATELIMIT_REDIS_PORT:6380}
+      password: ${RATELIMIT_REDIS_PASSWORD:}
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # Route order matters: first match wins.
+          routes:
+            - id: identity-login
+              uri: lb://identity-service
+              predicates:
+                - Path=/api/v1/auth/login, /api/v1/auth/google/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 20
+                    redis-rate-limiter.requestedTokens: 1
+                - name: CircuitBreaker
+                  args:
+                    name: login
+                    fallbackUri: forward:/fallback/unavailable
+            - id: identity
+              uri: lb://identity-service
+              predicates:
+                - Path=/api/v1/auth/**, /api/v1/customers/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: payment
+              uri: lb://payment-service
+              predicates:
+                - Path=/api/v1/payments/**, /api/v1/bookings/*/payment-attempts
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: rating
+              uri: lb://rating-service
+              predicates:
+                - Path=/api/v1/providers/*/reviews, /api/v1/reviews/**, /api/v1/review-options
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: search-catalogue
+              uri: lb://search-catalogue-service
+              predicates:
+                - Path=/api/v1/providers, /api/v1/providers/**, /api/v1/rooms/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: membership-event
+              uri: lb://membership-event-service
+              predicates:
+                - Path=/api/v1/memberships/**, /api/v1/events/**, /api/v1/admin/events/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: booking
+              uri: lb://booking-service
+              predicates:
+                - Path=/api/v1/booking-quotes/**, /api/v1/bookings/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: notification
+              uri: lb://notification-service
+              predicates:
+                - Path=/api/v1/notifications/**
+              filters:
+                - name: RequestRateLimiter
+                  args:
+                    key-resolver: "#{@clientIpKeyResolver}"
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 100
+                    redis-rate-limiter.requestedTokens: 1
+            - id: notification-ws
+              uri: lb:ws://notification-service
+              predicates:
+                - Path=/ws/**
+
+# Revocation Redis is a separate instance (CP-LOGIN-M04); used by the JWE filter added in M2-18.
+cp:
+  revocation-redis:
+    host: ${REVOCATION_REDIS_HOST:localhost}
+    port: ${REVOCATION_REDIS_PORT:6379}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      login:
+        sliding-window-size: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  timelimiter:
+    instances:
+      login:
+        timeout-duration: 3s
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway

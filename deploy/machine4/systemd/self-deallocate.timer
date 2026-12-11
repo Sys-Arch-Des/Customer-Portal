@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly deallocation at 01:00 Vietnam time
+
+[Timer]
+OnCalendar=*-*-* 01:00:00 Asia/Ho_Chi_Minh
+Persistent=false
+
+[Install]
+WantedBy=timers.target
