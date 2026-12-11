@@ -1,7 +1,10 @@
 # Starts Machine 4 every morning (08:00 VN = 01:00 UTC) and on demand (Actions → Run workflow).
-# Needs repo secret AZURE_CREDENTIALS: JSON of a service principal limited to the VM, e.g.
-#   az ad sp create-for-rbac --name rs-sq7-machine4-start --role "Virtual Machine Contributor" \
-#     --scopes /subscriptions/<sub>/resourceGroups/rg-roomscanner-sq7/providers/Microsoft.Compute/virtualMachines/rs-sq7-machine4 --sdk-auth
+#
+# Authentication: GitHub OIDC → Azure user-assigned managed identity `id-machine4-start`
+# (resource group rg-roomscanner-sq7). Role: Virtual Machine Contributor on rs-sq7-machine4 only.
+# The federated credential trusts repo:Sys-Arch-Des/Customer-Portal:ref:refs/heads/main, so the job
+# only works from main. No password is stored; the repo secrets hold IDs only:
+# AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID.
 name: Start Machine 4
 
 on:
@@ -9,11 +12,18 @@ on:
     - cron: '0 1 * * *'
   workflow_dispatch:
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   start:
     runs-on: ubuntu-latest
     steps:
       - uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       - run: az vm start -g rg-roomscanner-sq7 -n rs-sq7-machine4
+      - run: az vm get-instance-view -g rg-roomscanner-sq7 -n rs-sq7-machine4 --query "instanceView.statuses[1].displayStatus" -o tsv
