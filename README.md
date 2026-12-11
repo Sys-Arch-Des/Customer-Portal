@@ -25,7 +25,8 @@ backend/            Maven multi-module (Spring Boot 3.5.16, Spring Cloud 2025.0.
 frontend/           React + TypeScript + Vite SPA (pages, modules, headless, shared)
 infra/              local Docker Compose: Postgres cluster + 4 shards, 4 Redis, Kafka
 deploy/machine4/    shared Machine 4 on Azure: Kafka, Caddy, rate-limit Redis, night stop
-.github/            CI and the pull-request template with the Definition of Done
+.github/            CI, the pull-request template with the Definition of Done, and templates/
+                    (branch, commit, PR and P0–P3 review guides)
 ```
 
 ## Ports
@@ -66,6 +67,7 @@ Smoke check: `curl -u eureka:<password> http://localhost:8761/eureka/apps` lists
 
 ## Working rules
 
-- Every change goes through a pull request reviewed by the reviewer named in the issue.
+- Every change goes through a pull request reviewed by the reviewer named in the issue. Branch, commit, PR and review conventions: [`.github/templates/`](.github/templates/README.md).
+- Enable the commit template once: `git config commit.template .github/templates/.gitmessage`.
 - Fill in the Definition of Done in the PR template; move the board card through every stage.
 - Never commit `.env`, keys or connection strings with passwords.
