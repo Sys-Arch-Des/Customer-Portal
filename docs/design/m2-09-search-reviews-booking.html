@@ -45,7 +45,7 @@
     .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 16px; }
     .preview-wrap { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: #eaf0ec; }
     .preview-label { display: flex; justify-content: space-between; gap: 12px; margin: 0 2px 12px; color: var(--muted); font-size: 11px; }
-    .app-screen { width: 100%; max-width: 1120px; margin: 0 auto; overflow: hidden; border: 1px solid #d8e1dc; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); transition: width .2s ease; }
+    .app-screen { container: app / inline-size; width: 100%; max-width: 1120px; margin: 0 auto; overflow: hidden; border: 1px solid #d8e1dc; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); transition: width .2s ease; }
     .app-screen[data-device="mobile"] { width: min(390px, 100%); }
     .app-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 64px; padding: 0 26px; border-bottom: 1px solid var(--line); background: var(--surface); }
     .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 16px; font-weight: 850; letter-spacing: -.04em; white-space: nowrap; }
@@ -215,6 +215,10 @@
       .toolbar { align-items: flex-start; flex-direction: column; }
       .screen-tabs { width: 100%; }
       .preview-wrap { padding: 8px; }
+      .component-rail { grid-template-columns: 1fr; }
+      .component-grid { grid-template-columns: 1fr; }
+    }
+    @container app (max-width: 680px) {
       .app-header { min-height: 56px; padding: 0 14px; }
       .main-nav { display: none; }
       .account > span:not(.avatar) { display: none; }
@@ -240,8 +244,6 @@
       .booking-actions { grid-column: 2; display: flex; justify-content: space-between; justify-items: initial; align-items: center; }
       .review-toolbar { width: 100%; }
       .review-toolbar .select-input { flex: 1; min-width: 0; }
-      .component-rail { grid-template-columns: 1fr; }
-      .component-grid { grid-template-columns: 1fr; }
       .mobile-bottom-nav { position: sticky; bottom: 0; display: flex; justify-content: space-around; padding: 10px 4px; margin: 0 -14px -68px; border-top: 1px solid var(--line); background: rgba(255,255,255,.96); color: var(--muted); font-size: 9px; font-weight: 700; }
     }
   </style>
