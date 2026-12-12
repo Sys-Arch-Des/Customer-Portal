@@ -14,6 +14,9 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
@@ -49,3 +52,11 @@ cp:
   revocation-redis:
     host: ${REVOCATION_REDIS_HOST:localhost}
     port: ${REVOCATION_REDIS_PORT:6379}
+  identity:
+    activation-ttl: 24h
+    activation-link-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}/activate
+    passport-key-v1: ${PASSPORT_KEY_V1:}
+    mail:
+      resend-api-key: ${RESEND_API_KEY:}
+      from: ${MAIL_FROM:onboarding@resend.dev}
+      log-links: ${MAIL_LOG_LINKS:false}

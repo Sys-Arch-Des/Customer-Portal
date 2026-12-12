@@ -199,6 +199,11 @@ services:
       ROUTING_REDIS_PORT: 6379
       REVOCATION_REDIS_HOST: revocation-redis
       REVOCATION_REDIS_PORT: 6379
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-onboarding@resend.dev}
+      MAIL_LOG_LINKS: ${MAIL_LOG_LINKS:-false}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      PASSPORT_KEY_V1: ${PASSPORT_KEY_V1:-}
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/actuator/health"]
@@ -206,6 +211,8 @@ services:
       discovery-server: { condition: service_healthy }
       kafka: { condition: service_healthy }
       postgres-shared: { condition: service_healthy }
+      identity-shard-vn: { condition: service_healthy }
+      identity-shard-th: { condition: service_healthy }
       routing-redis: { condition: service_healthy }
       revocation-redis: { condition: service_healthy }
 
