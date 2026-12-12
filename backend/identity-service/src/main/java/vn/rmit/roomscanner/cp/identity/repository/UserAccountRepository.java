@@ -1,0 +1,83 @@
+package vn.rmit.roomscanner.cp.identity.repository;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Repository;
+
+import vn.rmit.roomscanner.cp.identity.domain.NewUserAccount;
+import vn.rmit.roomscanner.cp.identity.domain.StoredToken;
+
+@Repository
+public class UserAccountRepository {
+    public void insertPendingAccount(AccountShard shard, NewUserAccount account) {
+        shard.jdbc().sql("""
+                INSERT INTO user_account (user_id, email, phone_dial_code, phone_number, country_of_residence,
+                                          birthday, password_hash, passport_ciphertext, auth_provider, status)
+                VALUES (:userId, :email, :dialCode, :number, :country,
+                        :birthday, :passwordHash, :passport, 'LOCAL', 'PENDING_ACTIVATION')
+                """)
+                .param("userId", account.userId())
+                .param("email", account.email())
+                .param("dialCode", account.phoneDialCode())
+                .param("number", account.phoneNumber())
+                .param("country", account.countryOfResidence())
+                .param("birthday", account.birthday())
+                .param("passwordHash", account.passwordHash())
+                .param("passport", account.passportCiphertext())
+                .update();
+    }
+
+    public void insertActivationToken(AccountShard shard, UUID tokenId, UUID userId, byte[] tokenHash,
+            Instant expiresAt) {
+        shard.jdbc().sql("""
+                INSERT INTO account_token (token_id, user_id, purpose, token_hash, expires_at)
+                VALUES (:tokenId, :userId, 'ACTIVATION', :hash, :expiresAt)
+                """)
+                .param("tokenId", tokenId)
+                .param("userId", userId)
+                .param("hash", tokenHash)
+                .param("expiresAt", utc(expiresAt))
+                .update();
+    }
+
+    //Locks the token row so two clicks on the same link cannot both activate
+    public Optional<StoredToken> lockActivationToken(AccountShard shard, UUID userId, byte[] tokenHash) {
+        return shard.jdbc().sql("""
+                SELECT token_id, expires_at, used_at FROM account_token
+                WHERE token_hash = :hash AND user_id = :userId AND purpose = 'ACTIVATION'
+                FOR UPDATE
+                """)
+                .param("hash", tokenHash)
+                .param("userId", userId)
+                .query(StoredToken.class)
+                .optional();
+    }
+
+    public void markTokenUsed(AccountShard shard, UUID tokenId, Instant usedAt) {
+        shard.jdbc().sql("UPDATE account_token SET used_at = :usedAt WHERE token_id = :tokenId")
+                .param("usedAt", utc(usedAt))
+                .param("tokenId", tokenId)
+                .update();
+    }
+
+    //Returns false if the account was not pending
+    public boolean activate(AccountShard shard, UUID userId, Instant activatedAt) {
+        int updated = shard.jdbc().sql("""
+                UPDATE user_account
+                SET status = 'ACTIVE', activated_at = :at, updated_at = :at, version = version + 1
+                WHERE user_id = :userId AND status = 'PENDING_ACTIVATION'
+                """)
+                .param("at", utc(activatedAt))
+                .param("userId", userId)
+                .update();
+        return updated == 1;
+    }
+
+    private static OffsetDateTime utc(Instant instant) {
+        return instant.atOffset(ZoneOffset.UTC);
+    }
+}

@@ -1,0 +1,109 @@
+package vn.rmit.roomscanner.cp.identity.service;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import org.springframework.dao.DataAccessException;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+
+import vn.rmit.roomscanner.cp.identity.config.IdentitySettings;
+import vn.rmit.roomscanner.cp.identity.domain.DuplicateIdentifierException;
+import vn.rmit.roomscanner.cp.identity.domain.NewUserAccount;
+import vn.rmit.roomscanner.cp.identity.dto.CountryOption;
+import vn.rmit.roomscanner.cp.identity.dto.RegisterRequest;
+import vn.rmit.roomscanner.cp.identity.dto.RegisterResponse;
+import vn.rmit.roomscanner.cp.identity.error.ApiException;
+import vn.rmit.roomscanner.cp.identity.mail.ActivationMailer;
+import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
+import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
+import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
+import vn.rmit.roomscanner.cp.identity.repository.RoutingCacheRepository;
+import vn.rmit.roomscanner.cp.identity.repository.UserAccountRepository;
+import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats;
+import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats.PhoneNumber;
+
+@Service
+public class RegistrationService {
+    private final AccountDirectoryRepository directory;
+    private final AccountShardRegistry shards;
+    private final UserAccountRepository accounts;
+    private final RoutingCacheRepository routingCache;
+    private final PasswordEncoder passwordEncoder;
+    private final PassportCipher passportCipher;
+    private final ActivationMailer mailer;
+    private final IdentitySettings settings;
+    private final Clock clock = Clock.systemUTC();
+
+    public RegistrationService(AccountDirectoryRepository directory, AccountShardRegistry shards,
+            UserAccountRepository accounts, RoutingCacheRepository routingCache, PasswordEncoder passwordEncoder,
+            PassportCipher passportCipher, ActivationMailer mailer, IdentitySettings settings) {
+        this.directory = directory;
+        this.shards = shards;
+        this.accounts = accounts;
+        this.routingCache = routingCache;
+        this.passwordEncoder = passwordEncoder;
+        this.passportCipher = passportCipher;
+        this.mailer = mailer;
+        this.settings = settings;
+    }
+
+    public List<CountryOption> countries() {
+        return directory.listCountries();
+    }
+
+    public RegisterResponse register(RegisterRequest request) {
+        String email = request.email().trim();
+        String emailNormalized = IdentityFormats.normalizeEmail(email);
+        PhoneNumber phone = IdentityFormats.parsePhone(request.phone()).orElseThrow();   // already validated
+        String country = request.countryOfResidence().toUpperCase(Locale.ROOT);
+
+        // CP-REG-S04 and CP-REG-U03: the country decides the shard, never the phone's dialing code.
+        short shardId = directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
+                HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
+                "Select your country of residence from the list."));
+
+        // Hash and encrypt before anything is written, so a failure here leaves nothing behind.
+        UUID userId = UUID.randomUUID();
+        NewUserAccount account = new NewUserAccount(userId, email, phone.dialCode(), phone.nationalNumber(), country,
+                request.birthday(), passwordEncoder.encode(request.password()),
+                passportCipher.encrypt(request.passportNumber()));
+        ActivationTokens.Issued token = ActivationTokens.issue(userId);
+        Instant expiresAt = clock.instant().plus(settings.activationTtl());
+
+        try {
+            directory.reservePending(userId, emailNormalized, phone.e164(), shardId);
+        } catch (DuplicateIdentifierException duplicate) {
+            throw duplicate.field().equals("phone")
+                    ? ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
+                            "This phone number is already registered.")
+                    : ApiException.fieldError(HttpStatus.CONFLICT, "EMAIL_ALREADY_IN_USE", "email",
+                            "This email is already registered.");
+        }
+
+        AccountShard shard = shards.get(shardId);
+        try {
+            shard.transaction().executeWithoutResult(status -> {
+                accounts.insertPendingAccount(shard, account);
+                accounts.insertActivationToken(shard, token.tokenId(), userId, token.hash(), expiresAt);
+            });
+        } catch (RuntimeException shardFailure) {
+            directory.deletePending(userId);
+            if (shardFailure instanceof DataAccessException) {
+                throw ApiException.unavailable("We could not create your account. Try again.");
+            }
+            throw shardFailure;
+        }
+
+        directory.markActive(userId);
+        routingCache.putEmailRoute(emailNormalized, shardId);
+
+        String link = settings.activationLinkBaseUrl() + "?token=" + token.value();
+        boolean emailSent = mailer.sendActivation(email, link, token.tokenId());
+        return new RegisterResponse(userId.toString(), email, "PENDING_ACTIVATION", emailSent);
+    }
+}
