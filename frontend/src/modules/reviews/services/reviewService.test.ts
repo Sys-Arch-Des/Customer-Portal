@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setTokenProvider } from '../../../shared/http/httpClient';
-import { reviewService } from './reviewService';
+import { reviewService, type ReviewWritePayload } from './reviewService';
 
 describe('reviewService transport integration', () => {
   afterEach(() => {
@@ -42,15 +42,25 @@ describe('reviewService transport integration', () => {
 
   it('sends category and star count when requesting review options', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ data: [] }), {
+      new Response(JSON.stringify({
+        data: {
+          category: 'SERVICE',
+          starGroup: '4-5',
+          options: [{ optionId: 'service-1', label: 'Helpful staff' }],
+        },
+      }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    await expect(reviewService.getOptions('cleanliness', 4)).resolves.toEqual([]);
-    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/v1/review-options?category=cleanliness&stars=4');
+    await expect(reviewService.getOptions('SERVICE', 4)).resolves.toEqual({
+      category: 'SERVICE',
+      starGroup: '4-5',
+      options: [{ optionId: 'service-1', label: 'Helpful staff' }],
+    });
+    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/v1/review-options?category=SERVICE&stars=4');
   });
 
   it('sends write payloads using the HTTP-25 category rating shape', async () => {
@@ -65,8 +75,8 @@ describe('reviewService transport integration', () => {
       sourceBookingId: 'booking-1',
       overall: 4,
       comment: 'A pleasant stay.',
-      categoryRatings: [{ category: 'cleanliness', score: 4, selectedOptionIds: ['clean-1'] }],
-    };
+      categoryRatings: [{ category: 'SERVICE', score: 4, selectedOptionIds: ['service-1'] }],
+    } satisfies ReviewWritePayload;
 
     await expect(reviewService.create('provider-1', payload)).resolves.toEqual({ reviewId: 'review-1' });
 

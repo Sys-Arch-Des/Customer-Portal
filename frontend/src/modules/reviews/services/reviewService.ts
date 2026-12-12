@@ -15,6 +15,20 @@ export interface MyReviewsResult {
   nextCursor: string | null;
 }
 
+export type ReviewCategory = 'SERVICE' | 'FRIENDLINESS' | 'ROOM';
+export type ReviewStarGroup = '1-2' | '3' | '4-5';
+
+export interface ReviewOption {
+  optionId: string;
+  label: string;
+}
+
+export interface ReviewOptionsResult {
+  category: ReviewCategory;
+  starGroup: ReviewStarGroup;
+  options: ReviewOption[];
+}
+
 export interface ReviewWritePayload {
   sourceBookingId: string;
   overall: number;
@@ -23,7 +37,7 @@ export interface ReviewWritePayload {
 }
 
 export interface ReviewCategoryRating {
-  category: string;
+  category: ReviewCategory;
   score: number;
   selectedOptionIds: string[];
 }
@@ -32,9 +46,9 @@ export type ReviewUpdatePayload = Partial<Omit<ReviewWritePayload, 'sourceBookin
 
 /** Every Reviews API operation goes through the shared transport and auth-header policy. */
 export const reviewService = {
-  getOptions: <T = unknown>(category: string, stars: number) => {
+  getOptions: (category: ReviewCategory, stars: number) => {
     const query = new URLSearchParams({ category, stars: String(stars) });
-    return http.get<T>(`${API.reviews.options}?${query.toString()}`);
+    return http.get<ReviewOptionsResult>(`${API.reviews.options}?${query.toString()}`);
   },
   getMine: (options: { cursor?: string | null; limit?: number } = {}) => {
     const query = new URLSearchParams();
