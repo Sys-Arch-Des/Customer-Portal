@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M2-09 · Search, reviews and booking groups</title>
+  <style>
+    :root {
+      --ink: #16354a;
+      --muted: #647b88;
+      --paper: #f4f7f5;
+      --surface: #fff;
+      --line: #dce6e1;
+      --teal: #087e78;
+      --teal-dark: #075e59;
+      --mint: #e5f4ed;
+      --sand: #fbf2e6;
+      --coral: #d7654e;
+      --gold: #d39a31;
+      --shadow: 0 18px 48px rgba(22, 53, 74, .09);
+      --radius: 18px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+      color: var(--ink);
+      background: transparent;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); }
+    button, input, select, textarea { font: inherit; }
+    button { color: inherit; }
+    .board { max-width: 1380px; margin: 0 auto; padding: 22px 20px 48px; }
+    .board-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 18px; }
+    .eyebrow { margin: 0 0 7px; color: var(--teal); font-size: 11px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(24px, 3.4vw, 36px); letter-spacing: -.04em; line-height: 1.1; }
+    .intro { max-width: 680px; margin: 9px 0 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+    .board-meta { flex: 0 0 auto; padding: 10px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.5; }
+    .board-meta strong { display: block; color: var(--ink); font-size: 13px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 18px 0 12px; }
+    .screen-tabs { display: flex; gap: 6px; max-width: 100%; overflow: auto; padding: 4px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.78); scrollbar-width: thin; }
+    .screen-tab, .device-button, .booking-tab { border: 0; cursor: pointer; }
+    .screen-tab { flex: 0 0 auto; padding: 9px 12px; border-radius: 10px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .screen-tab[aria-selected="true"] { background: var(--ink); color: white; }
+    .device-switch { display: flex; flex: 0 0 auto; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+    .device-button { padding: 8px 10px; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .device-button[aria-pressed="true"] { background: var(--mint); color: var(--teal-dark); }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1fr) 250px; align-items: start; gap: 16px; }
+    .preview-wrap { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 20px; background: #eaf0ec; }
+    .preview-label { display: flex; justify-content: space-between; gap: 12px; margin: 0 2px 12px; color: var(--muted); font-size: 11px; }
+    .app-screen { width: 100%; max-width: 1120px; margin: 0 auto; overflow: hidden; border: 1px solid #d8e1dc; border-radius: 16px; background: var(--paper); box-shadow: var(--shadow); transition: width .2s ease; }
+    .app-screen[data-device="mobile"] { width: min(390px, 100%); }
+    .app-header { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 64px; padding: 0 26px; border-bottom: 1px solid var(--line); background: var(--surface); }
+    .brand { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 16px; font-weight: 850; letter-spacing: -.04em; white-space: nowrap; }
+    .brand-mark { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 10px; background: var(--teal); color: white; font-size: 16px; }
+    .main-nav { display: flex; align-items: center; gap: 24px; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .main-nav span:first-child { color: var(--teal-dark); }
+    .account { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+    .avatar { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 50%; background: var(--sand); color: #795a2c; font-weight: 800; }
+    .screen { display: none; padding: 28px; }
+    .screen.is-active { display: block; }
+    .screen-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+    .screen-kicker { margin: 0 0 5px; color: var(--teal); font-size: 10px; font-weight: 850; letter-spacing: .13em; text-transform: uppercase; }
+    .screen h2 { margin: 0; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.045em; line-height: 1.12; }
+    .screen-lede { max-width: 600px; margin: 7px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+    .quiet-link { color: var(--teal-dark); font-size: 12px; font-weight: 800; text-decoration: none; white-space: nowrap; }
+    .search-bar { display: grid; grid-template-columns: 1.35fr 1fr 1fr auto; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); box-shadow: 0 8px 25px rgba(22,53,74,.05); }
+    .field { min-width: 0; padding: 7px 12px; border-right: 1px solid var(--line); }
+    .field:last-of-type { border-right: 0; }
+    .field label { display: block; margin-bottom: 5px; color: var(--muted); font-size: 10px; font-weight: 800; }
+    .field-value { display: block; width: 100%; border: 0; outline: 0; color: var(--ink); background: transparent; font-size: 13px; font-weight: 700; }
+    .field-value::placeholder { color: #91a0a5; font-weight: 500; }
+    .primary-button, .secondary-button, .ghost-button, .danger-button { min-height: 42px; padding: 0 16px; border: 1px solid transparent; border-radius: 11px; cursor: pointer; font-size: 12px; font-weight: 800; }
+    .primary-button { background: var(--teal); color: white; }
+    .primary-button:hover { background: var(--teal-dark); }
+    .secondary-button { border-color: var(--line); background: var(--surface); color: var(--ink); }
+    .ghost-button { border-color: transparent; background: transparent; color: var(--teal-dark); }
+    .danger-button { border-color: #f2d5cf; background: #fff4f1; color: #a84231; }
+    .section-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 24px 0 12px; }
+    .section-row h3 { margin: 0; font-size: 16px; letter-spacing: -.02em; }
+    .section-row small { color: var(--muted); font-size: 11px; }
+    .search-layout { display: grid; grid-template-columns: 205px minmax(0, 1fr); gap: 18px; margin-top: 22px; }
+    .filter-panel { align-self: start; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .filter-panel h3 { margin: 0 0 14px; font-size: 13px; }
+    .filter-group { padding: 12px 0; border-top: 1px solid #edf1ee; }
+    .filter-group strong { display: block; margin-bottom: 9px; font-size: 11px; }
+    .check-line { display: flex; align-items: center; gap: 7px; margin: 8px 0; color: var(--muted); font-size: 11px; }
+    input[type="checkbox"] { accent-color: var(--teal); }
+    .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; }
+    .stay-card, .room-card, .review-card, .booking-card, .panel { min-width: 0; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .stay-card { overflow: hidden; }
+    .photo { position: relative; display: grid; min-height: 142px; place-items: center; overflow: hidden; background: linear-gradient(140deg, #91c6b6 0%, #e5dfc5 48%, #d69671 100%); color: rgba(255,255,255,.9); }
+    .photo::before, .photo::after { position: absolute; content: ""; border-radius: 50%; background: rgba(255,255,255,.22); }
+    .photo::before { width: 170px; height: 170px; right: -28px; top: -67px; }
+    .photo::after { width: 230px; height: 100px; left: -30px; bottom: -56px; background: rgba(22,53,74,.13); }
+    .photo span { position: relative; z-index: 1; font-size: 32px; filter: drop-shadow(0 2px 4px rgba(0,0,0,.15)); }
+    .photo--blue { background: linear-gradient(140deg, #80aeb9, #d5e0cf 52%, #c39c7e); }
+    .photo--rose { background: linear-gradient(140deg, #c89586, #ead7bb 50%, #729b91); }
+    .photo--sand { background: linear-gradient(140deg, #a8bda7, #f0d9ad 52%, #9bb9c2); }
+    .photo--wide { min-height: 265px; }
+    .photo-tag { position: absolute; z-index: 2; top: 11px; left: 11px; padding: 6px 9px; border-radius: 99px; background: rgba(255,255,255,.93); color: var(--ink); font-size: 10px; font-weight: 800; }
+    .photo span.photo-tag { color: var(--ink); font-size: 10px; filter: none; }
+    .heart { position: absolute; z-index: 2; top: 10px; right: 10px; display: grid; width: 32px; height: 32px; place-items: center; border: 0; border-radius: 50%; background: rgba(255,255,255,.92); color: var(--coral); font-size: 16px; }
+    .stay-body { padding: 13px; }
+    .stay-title-row { display: flex; justify-content: space-between; gap: 9px; align-items: flex-start; }
+    .stay-title-row h4, .room-card h4 { margin: 0; font-size: 14px; line-height: 1.3; }
+    .rating { color: var(--gold); font-size: 11px; font-weight: 850; white-space: nowrap; }
+    .stay-meta { margin: 5px 0 11px; color: var(--muted); font-size: 11px; }
+    .stay-foot { display: flex; align-items: end; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid #edf1ee; }
+    .price { color: var(--ink); font-size: 16px; font-weight: 850; }
+    .price small { color: var(--muted); font-size: 10px; font-weight: 500; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 99px; background: var(--mint); color: var(--teal-dark); font-size: 10px; font-weight: 800; }
+    .provider-intro { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .provider-avatar { display: grid; flex: 0 0 auto; width: 54px; height: 54px; place-items: center; border-radius: 16px; background: var(--sand); font-size: 24px; }
+    .provider-intro h3 { margin: 0 0 4px; font-size: 17px; }
+    .provider-intro p { margin: 0; color: var(--muted); font-size: 11px; }
+    .provider-stats { display: flex; gap: 18px; margin-left: auto; text-align: right; }
+    .provider-stats strong { display: block; font-size: 13px; }
+    .provider-stats small { color: var(--muted); font-size: 10px; }
+    .room-list { display: grid; gap: 11px; }
+    .room-card { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 11px; }
+    .room-card .photo { min-height: 110px; border-radius: 10px; }
+    .room-card p { margin: 6px 0; color: var(--muted); font-size: 11px; line-height: 1.45; }
+    .amenities { display: flex; flex-wrap: wrap; gap: 6px; }
+    .amenities span { padding: 5px 7px; border-radius: 6px; background: #f0f4f1; color: var(--muted); font-size: 9px; }
+    .room-price { min-width: 105px; text-align: right; }
+    .room-price strong { display: block; margin-bottom: 2px; font-size: 16px; }
+    .room-price small { display: block; margin-bottom: 9px; color: var(--muted); font-size: 10px; }
+    .details-layout { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(220px,.8fr); gap: 18px; }
+    .gallery { display: grid; grid-template-columns: 1.25fr 1fr; grid-template-rows: 127px 127px; gap: 8px; overflow: hidden; border-radius: 14px; }
+    .gallery .photo { min-height: 0; border-radius: 10px; }
+    .gallery .photo:first-child { grid-row: span 2; }
+    .detail-copy { padding: 19px 0 0; }
+    .detail-copy h3 { margin: 0; font-size: 20px; letter-spacing: -.03em; }
+    .detail-copy > p { color: var(--muted); font-size: 12px; line-height: 1.55; }
+    .detail-benefits { display: grid; grid-template-columns: repeat(2,1fr); gap: 8px; margin-top: 14px; }
+    .benefit { padding: 10px; border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 10px; font-weight: 700; }
+    .booking-summary { align-self: start; padding: 17px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 10px 26px rgba(22,53,74,.06); }
+    .booking-summary h3 { margin: 0 0 14px; font-size: 14px; }
+    .summary-row { display: flex; justify-content: space-between; gap: 10px; margin: 11px 0; color: var(--muted); font-size: 11px; }
+    .summary-row strong { color: var(--ink); }
+    .summary-total { padding-top: 12px; border-top: 1px solid var(--line); color: var(--ink); font-weight: 850; }
+    .booking-summary .primary-button { width: 100%; margin-top: 9px; }
+    .notice { margin-top: 10px; color: var(--muted); font-size: 10px; line-height: 1.45; text-align: center; }
+    .review-form-grid { display: grid; grid-template-columns: minmax(0,1fr) 250px; gap: 18px; }
+    .panel { padding: 18px; }
+    .panel h3 { margin: 0 0 4px; font-size: 15px; }
+    .panel-subtitle { margin: 0 0 15px; color: var(--muted); font-size: 11px; }
+    .rating-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid #edf1ee; }
+    .rating-row:last-of-type { border-bottom: 0; }
+    .rating-row strong { display: block; font-size: 12px; }
+    .rating-row small { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+    .star-control { display: flex; gap: 3px; color: var(--gold); font-size: 20px; letter-spacing: 1px; }
+    .text-label { display: block; margin: 14px 0 6px; font-size: 11px; font-weight: 800; }
+    .text-input, .text-area, .select-input { width: 100%; padding: 11px 12px; border: 1px solid #cddbd4; border-radius: 10px; outline: 0; background: white; color: var(--ink); font-size: 12px; }
+    .text-input:focus, .text-area:focus, .select-input:focus { border-color: var(--teal); box-shadow: 0 0 0 3px rgba(8,126,120,.12); }
+    .text-area { min-height: 96px; resize: vertical; line-height: 1.5; }
+    .char-count { display: flex; justify-content: space-between; margin-top: 5px; color: var(--muted); font-size: 10px; }
+    .form-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+    .review-hint { padding: 14px; border-radius: 12px; background: var(--mint); color: var(--teal-dark); font-size: 11px; line-height: 1.5; }
+    .review-hint strong { display: block; margin-bottom: 5px; }
+    .review-toolbar { display: flex; align-items: center; gap: 8px; }
+    .review-toolbar .select-input { width: auto; min-width: 150px; }
+    .review-list { display: grid; gap: 11px; }
+    .review-card { padding: 16px; }
+    .review-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .review-stay { display: flex; gap: 10px; align-items: center; }
+    .mini-photo { display: grid; width: 44px; height: 44px; place-items: center; border-radius: 11px; background: linear-gradient(140deg,#91c6b6,#ead7bb); font-size: 20px; }
+    .review-card h4 { margin: 0 0 4px; font-size: 13px; }
+    .review-card small { color: var(--muted); font-size: 10px; }
+    .review-text { margin: 13px 0 12px; color: #496270; font-size: 12px; line-height: 1.55; }
+    .review-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; border-top: 1px solid #edf1ee; }
+    .review-card-foot span { color: var(--muted); font-size: 10px; }
+    .booking-tabs { display: flex; gap: 4px; margin: 17px 0; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); width: fit-content; }
+    .booking-tab { padding: 9px 13px; border-radius: 9px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 800; }
+    .booking-tab[aria-selected="true"] { background: var(--ink); color: white; }
+    .booking-group { display: none; }
+    .booking-group.is-active { display: grid; gap: 11px; }
+    .booking-card { display: grid; grid-template-columns: 135px minmax(0,1fr) auto; align-items: center; gap: 15px; padding: 12px; }
+    .booking-card .photo { min-height: 105px; border-radius: 10px; }
+    .booking-card h3 { margin: 0 0 5px; font-size: 14px; }
+    .booking-card p { margin: 4px 0; color: var(--muted); font-size: 11px; }
+    .booking-actions { display: grid; justify-items: end; gap: 8px; }
+    .status { display: inline-flex; padding: 6px 9px; border-radius: 99px; background: var(--mint); color: var(--teal-dark); font-size: 10px; font-weight: 850; }
+    .status--muted { background: #eef1f2; color: #526775; }
+    .status--warm { background: var(--sand); color: #80591f; }
+    .component-rail { display: grid; gap: 12px; }
+    .rail-card { padding: 15px; border: 1px solid var(--line); border-radius: 15px; background: var(--surface); }
+    .rail-card h3 { margin: 0 0 9px; font-size: 13px; }
+    .rail-card p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
+    .rail-list { display: grid; gap: 9px; padding: 0; margin: 0; list-style: none; }
+    .rail-list li { display: flex; gap: 8px; align-items: flex-start; color: var(--muted); font-size: 10px; line-height: 1.4; }
+    .rail-list b { display: block; color: var(--ink); font-size: 10px; }
+    .dot { flex: 0 0 auto; width: 7px; height: 7px; margin-top: 4px; border-radius: 50%; background: var(--teal); }
+    .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 10px; }
+    .flow span { padding: 6px 8px; border-radius: 8px; background: #f0f4f1; color: var(--ink); font-weight: 700; }
+    .flow i { color: var(--teal); font-style: normal; font-weight: 900; }
+    .component-board { display: none; margin-top: 16px; }
+    .component-board.is-active { display: block; }
+    .component-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+    .component-card { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+    .component-card h3 { margin: 0 0 4px; font-size: 14px; }
+    .component-card p { margin: 0 0 13px; color: var(--muted); font-size: 10px; line-height: 1.45; }
+    .variant-row { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .component-card .primary-button, .component-card .secondary-button, .component-card .ghost-button, .component-card .danger-button { min-height: 34px; padding: 0 10px; font-size: 10px; }
+    .component-note { margin-top: 12px; padding: 13px 15px; border-left: 3px solid var(--teal); border-radius: 0 10px 10px 0; background: var(--mint); color: var(--teal-dark); font-size: 11px; line-height: 1.5; }
+    .mobile-bottom-nav { display: none; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+    @media (max-width: 900px) {
+      .workspace { grid-template-columns: minmax(0,1fr); }
+      .component-rail { grid-template-columns: repeat(3,minmax(0,1fr)); }
+      .component-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+      .board-head { flex-direction: column; }
+      .board-meta { align-self: flex-start; }
+    }
+    @media (max-width: 680px) {
+      .board { padding: 14px 10px 32px; }
+      .toolbar { align-items: flex-start; flex-direction: column; }
+      .screen-tabs { width: 100%; }
+      .preview-wrap { padding: 8px; }
+      .app-header { min-height: 56px; padding: 0 14px; }
+      .main-nav { display: none; }
+      .account > span:not(.avatar) { display: none; }
+      .screen { padding: 18px 14px 68px; }
+      .screen-top { align-items: flex-start; flex-direction: column; }
+      .search-bar { grid-template-columns: 1fr 1fr; }
+      .field { border-right: 0; border-bottom: 1px solid var(--line); }
+      .search-bar .primary-button { grid-column: 1 / -1; }
+      .search-layout, .details-layout, .review-form-grid { grid-template-columns: minmax(0,1fr); }
+      .filter-panel { order: 1; }
+      .result-grid { grid-template-columns: 1fr; }
+      .stay-card .photo { min-height: 170px; }
+      .room-card { grid-template-columns: 94px minmax(0,1fr); gap: 10px; }
+      .room-card .photo { min-height: 90px; }
+      .room-price { grid-column: 2; display: flex; align-items: center; justify-content: space-between; text-align: left; }
+      .room-price small { margin: 0 auto 0 7px; }
+      .provider-intro { align-items: flex-start; flex-wrap: wrap; }
+      .provider-stats { width: 100%; justify-content: flex-start; margin: 0 0 0 68px; text-align: left; }
+      .gallery { grid-template-rows: 105px 105px; }
+      .booking-summary { order: -1; }
+      .booking-card { grid-template-columns: 90px minmax(0,1fr); gap: 10px; }
+      .booking-card .photo { min-height: 86px; }
+      .booking-actions { grid-column: 2; display: flex; justify-content: space-between; justify-items: initial; align-items: center; }
+      .review-toolbar { width: 100%; }
+      .review-toolbar .select-input { flex: 1; min-width: 0; }
+      .component-rail { grid-template-columns: 1fr; }
+      .component-grid { grid-template-columns: 1fr; }
+      .mobile-bottom-nav { position: sticky; bottom: 0; display: flex; justify-content: space-around; padding: 10px 4px; margin: 0 -14px -68px; border-top: 1px solid var(--line); background: rgba(255,255,255,.96); color: var(--muted); font-size: 9px; font-weight: 700; }
+    }
+  </style>
+</head>
+<body>
+  <main class="board">
+    <header class="board-head">
+      <div>
+        <p class="eyebrow">Milestone 2 · Sprint 2 · M2-09</p>
+        <h1>Search, reviews &amp; booking groups</h1>
+        <p class="intro">Responsive UX wireframes for the customer journey, from discovering a room through managing a stay and sharing a review. Switch screens and viewport modes to inspect the proposed layouts.</p>
+      </div>
+      <div class="board-meta"><strong>RoomScanner · Customer Portal</strong>Desktop + mobile · v1<br />Design status: ready for reviewer feedback</div>
+    </header>
+    <div class="toolbar">
+      <div class="screen-tabs" role="tablist" aria-label="Wireframe screens">
+        <button class="screen-tab" role="tab" aria-selected="true" data-screen="search">Search</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="provider">Provider rooms</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="room">Room details</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="review-form">Review form</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="my-reviews">My reviews</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="upcoming">Upcoming bookings</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="completed">Completed bookings</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="cancelled">Cancelled bookings</button>
+        <button class="screen-tab" role="tab" aria-selected="false" data-screen="components">Components</button>
+      </div>
+      <div class="device-switch" aria-label="Viewport preview">
+        <button class="device-button" aria-pressed="true" data-device="desktop">Desktop</button>
+        <button class="device-button" aria-pressed="false" data-device="mobile">Mobile</button>
+      </div>
+    </div>
+    <div class="workspace" id="workspace">
+      <section class="preview-wrap" aria-label="Selected screen preview">
+        <div class="preview-label"><span id="preview-name">Search results · Desktop wireframe</span><span>Illustrative content · no live API calls</span></div>
+        <div class="app-screen" id="app-screen" data-device="desktop">
+          <header class="app-header">
+            <div class="brand"><span class="brand-mark" aria-hidden="true">⌂</span>roomscanner</div>
+            <nav class="main-nav" aria-label="Main navigation"><span>Explore</span><span>My bookings</span><span>My reviews</span></nav>
+            <div class="account"><span>Hi, Linh</span><span class="avatar" aria-hidden="true">L</span></div>
+          </header>
+          <section class="screen is-active" data-view="search" aria-label="Search results">
+            <div class="screen-top"><div><p class="screen-kicker">Stay curious</p><h2>Find a room for your next trip</h2><p class="screen-lede">Compare trusted providers, see the details up front, and choose a stay that fits your plans.</p></div><a class="quiet-link" href="#provider" data-goto="provider">Explore providers →</a></div>
+            <div class="search-bar">
+              <div class="field"><label for="destination">Where</label><input class="field-value" id="destination" value="Da Nang, Vietnam" /></div>
+              <div class="field"><label for="dates">Check-in — Check-out</label><input class="field-value" id="dates" value="18 Dec — 21 Dec" /></div>
+              <div class="field"><label for="guests">Guests &amp; rooms</label><input class="field-value" id="guests" value="2 guests · 1 room" /></div>
+              <button class="primary-button" data-goto="provider">Search stays</button>
+            </div>
+            <div class="search-layout">
+              <aside class="filter-panel"><h3>Refine your search</h3>
+                <div class="filter-group"><strong>Price per night</strong><input class="text-input" aria-label="Maximum price" value="Up to $150" /></div>
+                <div class="filter-group"><strong>Guest rating</strong><label class="check-line"><input type="checkbox" checked /> 4.5 and above</label><label class="check-line"><input type="checkbox" /> 4.0 and above</label></div>
+                <div class="filter-group"><strong>Popular amenities</strong><label class="check-line"><input type="checkbox" checked /> Free cancellation</label><label class="check-line"><input type="checkbox" /> Breakfast included</label><label class="check-line"><input type="checkbox" /> Pool</label></div>
+              </aside>
+              <div><div class="section-row" style="margin-top:0"><div><h3>Rooms in Da Nang</h3><small>128 stays · sorted by recommended</small></div><select class="select-input" aria-label="Sort results"><option>Recommended</option><option>Price: low to high</option><option>Guest rating</option></select></div>
+                <div class="result-grid">
+                  <article class="stay-card"><div class="photo"><span aria-hidden="true">🌿</span><span class="photo-tag">Guest favorite</span><button class="heart" aria-label="Save Palm House">♡</button></div><div class="stay-body"><div class="stay-title-row"><h4>Palm House Riverside</h4><span class="rating">★ 4.92</span></div><p class="stay-meta">Hoi An · 1.2 km from old town</p><div class="stay-foot"><span class="price">$82 <small>/ night</small></span><span class="pill">Free cancellation</span></div></div></article>
+                  <article class="stay-card"><div class="photo photo--blue"><span aria-hidden="true">🌊</span><button class="heart" aria-label="Save Harbor Light">♡</button></div><div class="stay-body"><div class="stay-title-row"><h4>Harbor Light Hotel</h4><span class="rating">★ 4.78</span></div><p class="stay-meta">My Khe Beach · ocean view</p><div class="stay-foot"><span class="price">$116 <small>/ night</small></span><span class="pill">Breakfast included</span></div></div></article>
+                </div>
+              </div>
+            </div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+          <section class="screen" data-view="provider" aria-label="Provider rooms">
+            <div class="screen-top"><div><p class="screen-kicker">Provider · 6 rooms</p><h2>Stay by the river, close to everything</h2><p class="screen-lede">A thoughtful Hoi An hideaway with garden rooms, quiet mornings and an easy walk to the old town.</p></div><a class="quiet-link" href="#search" data-goto="search">← Back to results</a></div>
+            <div class="provider-intro"><div class="provider-avatar" aria-hidden="true">🏡</div><div><h3>Palm House Riverside <span class="pill">Verified provider</span></h3><p>Hoi An, Quang Nam · Hosted by Mai · Replies within a few hours</p></div><div class="provider-stats"><div><strong>★ 4.92</strong><small>128 reviews</small></div><div><strong>6 rooms</strong><small>Available dates</small></div></div></div>
+            <div class="section-row"><div><h3>Choose your room</h3><small>18–21 Dec · 2 guests · 1 room</small></div><button class="secondary-button">Change dates</button></div>
+            <div class="room-list">
+              <article class="room-card"><div class="photo photo--rose"><span aria-hidden="true">🌺</span></div><div><h4>Garden Suite · King bed</h4><p>35 m² · Garden view · Sleeps 2 · Private balcony</p><div class="amenities"><span>Free Wi-Fi</span><span>Breakfast</span><span>Free cancellation</span></div></div><div class="room-price"><strong>$246</strong><small>3 nights · total</small><button class="primary-button" data-goto="room">View room</button></div></article>
+              <article class="room-card"><div class="photo photo--blue"><span aria-hidden="true">🛶</span></div><div><h4>River View Twin</h4><p>29 m² · River view · Sleeps 2 · Two single beds</p><div class="amenities"><span>Free Wi-Fi</span><span>River view</span><span>Pay at property</span></div></div><div class="room-price"><strong>$219</strong><small>3 nights · total</small><button class="secondary-button" data-goto="room">View room</button></div></article>
+            </div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+          <section class="screen" data-view="room" aria-label="Room details">
+            <div class="screen-top"><div><p class="screen-kicker">Palm House Riverside · Room details</p><h2>Garden Suite · King bed</h2><p class="screen-lede">A calm, light-filled suite with a private balcony and a leafy garden view.</p></div><a class="quiet-link" href="#provider" data-goto="provider">← All rooms</a></div>
+            <div class="details-layout"><div><div class="gallery"><div class="photo photo--rose photo--wide"><span aria-hidden="true">🛏️</span><span class="photo-tag">1 of 8 photos</span></div><div class="photo photo--sand"><span aria-hidden="true">🌿</span></div><div class="photo photo--blue"><span aria-hidden="true">🛁</span></div></div><div class="detail-copy"><h3>Room made for slow mornings</h3><p>Wake up to garden light, pour a coffee on your balcony, and reach the old town in a short walk. The suite has a king bed, a rain shower and thoughtful local touches.</p><div class="detail-benefits"><div class="benefit">♧ Garden balcony</div><div class="benefit">◉ Sleeps 2 guests</div><div class="benefit">☕ Daily breakfast</div><div class="benefit">✓ Free cancellation until 15 Dec</div></div></div></div>
+              <aside class="booking-summary"><span class="pill">Available for your dates</span><h3 style="margin-top:12px">Your stay</h3><div class="summary-row"><span>18 Dec — 21 Dec</span><strong>3 nights</strong></div><div class="summary-row"><span>2 guests · 1 room</span><strong>Change</strong></div><div class="summary-row"><span>$82 × 3 nights</span><strong>$246</strong></div><div class="summary-row"><span>Taxes and fees</span><strong>$24</strong></div><div class="summary-row summary-total"><span>Total</span><strong>$270</strong></div><button class="primary-button" data-goto="upcoming">Continue to booking</button><p class="notice">No charge yet · Cancellation is free until 15 Dec</p></aside></div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+          <section class="screen" data-view="review-form" aria-label="Write a review">
+            <div class="screen-top"><div><p class="screen-kicker">Your stay · 8–11 Nov 2026</p><h2>How was Palm House?</h2><p class="screen-lede">Your honest feedback helps other guests choose with confidence.</p></div><a class="quiet-link" href="#my-reviews" data-goto="my-reviews">My reviews →</a></div>
+            <div class="review-form-grid"><div class="panel"><h3>Rate your stay</h3><p class="panel-subtitle">Select one to five stars for each category.</p>
+              <div class="rating-row"><div><strong>Overall experience</strong><small>How was your stay overall?</small></div><div class="star-control" aria-label="5 out of 5 stars">★★★★★</div></div>
+              <div class="rating-row"><div><strong>Cleanliness</strong><small>Room and shared spaces</small></div><div class="star-control" aria-label="4 out of 5 stars">★★★★<span style="color:#dce4e0">★</span></div></div>
+              <div class="rating-row"><div><strong>Location</strong><small>Getting around and nearby places</small></div><div class="star-control" aria-label="5 out of 5 stars">★★★★★</div></div>
+              <div class="rating-row"><div><strong>Value</strong><small>Quality for the price</small></div><div class="star-control" aria-label="4 out of 5 stars">★★★★<span style="color:#dce4e0">★</span></div></div>
+              <label class="text-label" for="review-title">Review title</label><input class="text-input" id="review-title" value="A peaceful stay by the river" />
+              <label class="text-label" for="review-body">Tell us more</label><textarea class="text-area" id="review-body">The room was spotless, the garden was lovely, and the host made check-in easy. We walked to the old town each evening.</textarea><div class="char-count"><span>Keep it useful and respectful.</span><span>126 / 1,000</span></div>
+              <div class="form-actions"><button class="secondary-button">Save draft</button><button class="primary-button" data-goto="my-reviews">Preview &amp; submit</button></div>
+            </div><aside class="review-hint"><strong>Helpful reviews make better stays</strong>Share specific details about cleanliness, location and value. Avoid personal information. You can edit your review for 48 hours after posting.</aside></div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+          <section class="screen" data-view="my-reviews" aria-label="My reviews">
+            <div class="screen-top"><div><p class="screen-kicker">Your voice matters</p><h2>My reviews</h2><p class="screen-lede">See what you have shared and update a review while editing is available.</p></div><div class="review-toolbar"><select class="select-input" aria-label="Filter reviews"><option>All reviews · 3</option><option>Published</option><option>Drafts</option><option>Archived</option></select><button class="secondary-button">Sort: newest</button></div></div>
+            <div class="review-list">
+              <article class="review-card"><div class="review-card-head"><div class="review-stay"><div class="mini-photo">🌿</div><div><h4>Palm House Riverside</h4><small>Hoi An · Stayed 8–11 Nov 2026</small></div></div><span class="rating">★★★★★ 5.0</span></div><p class="review-text">“A peaceful stay by the river. The room was spotless, the garden was lovely, and the host made check-in easy. We walked to the old town each evening.”</p><div class="review-card-foot"><span>Published 12 Nov 2026 · Edited 12 Nov</span><div><button class="ghost-button">Edit</button><button class="ghost-button">Archive</button></div></div></article>
+              <article class="review-card"><div class="review-card-head"><div class="review-stay"><div class="mini-photo" style="background:linear-gradient(140deg,#80aeb9,#d5e0cf)">🌊</div><div><h4>Harbor Light Hotel</h4><small>Da Nang · Stayed 2–5 Oct 2026</small></div></div><span class="rating">★★★★☆ 4.0</span></div><p class="review-text">“Great beach access and a generous breakfast. The room was comfortable and the staff helped us arrange a late arrival.”</p><div class="review-card-foot"><span>Published 7 Oct 2026</span><div><button class="ghost-button">Edit</button><button class="ghost-button">Archive</button></div></div></article>
+              <article class="review-card"><div class="review-card-head"><div class="review-stay"><div class="mini-photo" style="background:linear-gradient(140deg,#c89586,#ead7bb)">🏡</div><div><h4>Old Town Lantern House</h4><small>Hoi An · Draft · Stayed 14–16 Sep 2026</small></div></div><span class="status status--warm">Draft</span></div><p class="review-text">Your draft is saved privately. Finish it whenever you are ready.</p><div class="review-card-foot"><span>Last saved 16 Sep 2026</span><div><button class="ghost-button" data-goto="review-form">Continue</button><button class="ghost-button">Delete draft</button></div></div></article>
+            </div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+          <section class="screen" data-view="upcoming" aria-label="Upcoming bookings">
+            <div class="screen-top"><div><p class="screen-kicker">Your trips · 1 upcoming</p><h2>Bookings</h2><p class="screen-lede">Your stays, grouped by what is next, what is complete and what was cancelled.</p></div><button class="secondary-button" data-goto="search">Find another stay</button></div>
+            <div class="booking-tabs" role="tablist" aria-label="Booking groups"><button class="booking-tab" role="tab" aria-selected="true" data-group="upcoming">Upcoming <span>1</span></button><button class="booking-tab" role="tab" aria-selected="false" data-group="completed">Completed <span>2</span></button><button class="booking-tab" role="tab" aria-selected="false" data-group="cancelled">Cancelled <span>1</span></button></div>
+            <div class="booking-group is-active" data-booking-group="upcoming"><article class="booking-card"><div class="photo"><span aria-hidden="true">🌿</span></div><div><span class="status">Confirmed</span><h3 style="margin-top:8px">Palm House Riverside · Garden Suite</h3><p>18–21 Dec 2026 · 3 nights · 2 guests</p><p>Booking RS-28419 · Free cancellation until 15 Dec</p></div><div class="booking-actions"><strong class="price">$270</strong><button class="secondary-button">View details</button><button class="ghost-button">Manage booking</button></div></article></div>
+            <div class="booking-group" data-booking-group="completed"><article class="booking-card"><div class="photo photo--blue"><span aria-hidden="true">🌊</span></div><div><span class="status status--muted">Completed</span><h3 style="margin-top:8px">Harbor Light Hotel · Ocean View King</h3><p>2–5 Oct 2026 · 3 nights · 2 guests</p><p>Booking RS-27310 · Review your stay when ready</p></div><div class="booking-actions"><strong class="price">$348</strong><button class="primary-button" data-goto="review-form">Write a review</button><button class="ghost-button">View receipt</button></div></article><article class="booking-card"><div class="photo photo--rose"><span aria-hidden="true">🏡</span></div><div><span class="status status--muted">Completed</span><h3 style="margin-top:8px">Old Town Lantern House · Courtyard Room</h3><p>14–16 Sep 2026 · 2 nights · 2 guests</p><p>Booking RS-25108 · Review draft saved</p></div><div class="booking-actions"><strong class="price">$188</strong><button class="secondary-button" data-goto="review-form">Continue review</button></div></article></div>
+            <div class="booking-group" data-booking-group="cancelled"><article class="booking-card"><div class="photo photo--sand"><span aria-hidden="true">🌾</span></div><div><span class="status status--warm">Cancelled</span><h3 style="margin-top:8px">Mango Grove Retreat · Garden Bungalow</h3><p>12–14 Aug 2026 · 2 nights · 2 guests</p><p>Booking RS-22903 · Cancelled 4 Aug · Refund complete</p></div><div class="booking-actions"><strong class="price">$0 <small>paid</small></strong><button class="secondary-button">View cancellation</button><button class="ghost-button" data-goto="search">Search similar stays</button></div></article></div>
+            <nav class="mobile-bottom-nav" aria-label="Mobile navigation"><span>⌕ Explore</span><span>▣ Bookings</span><span>☆ Reviews</span><span>◉ Profile</span></nav>
+          </section>
+        </div>
+      </section>
+      <aside class="component-rail" id="component-rail">
+        <section class="rail-card"><h3>Journey map</h3><div class="flow"><span>Search</span><i>→</i><span>Provider</span><i>→</i><span>Room</span><i>→</i><span>Booking</span><i>→</i><span>Review</span></div></section>
+        <section class="rail-card"><h3>UX decisions</h3><ul class="rail-list"><li><span class="dot"></span><span><b>Search first</b>Keep destination, dates and guest count together, then expose filters beside the results.</span></li><li><span class="dot"></span><span><b>Price clarity</b>Show nightly price in results and full stay total plus fees on room details.</span></li><li><span class="dot"></span><span><b>Contextual review</b>Start review writing from a completed booking and keep the stay details visible.</span></li></ul></section>
+        <section class="rail-card"><h3>Mobile behavior</h3><p>Cards stack, filters move below the search controls, the room total stays near the booking action, and the four-item bottom navigation remains available.</p></section>
+      </aside>
+    </div>
+    <section class="component-board" id="component-board" aria-label="Headless component inventory">
+      <div class="screen-top"><div><p class="screen-kicker">FE headless behavior · feature-owned presentation</p><h2>Component and variant inventory</h2><p class="screen-lede">These controls expose behavior and accessibility states. Each page supplies its own labels, layout, color and visual treatment.</p></div></div>
+      <div class="component-grid">
+        <article class="component-card"><h3>Button · useButton</h3><p>Keyboard activation, disabled state, loading state and optional submit behavior. Feature UI supplies size and visual intent.</p><div class="variant-row"><button class="primary-button">Primary</button><button class="secondary-button">Secondary</button><button class="ghost-button">Text action</button><button class="danger-button">Destructive</button></div></article>
+        <article class="component-card"><h3>TextField · useTextField</h3><p>Label and description association, controlled value, touched state, validation message and disabled state.</p><label class="text-label" for="demo-field">Default · destination</label><input class="text-input" id="demo-field" value="Da Nang" /><label class="text-label" for="demo-error">Invalid · required</label><input class="text-input" id="demo-error" placeholder="Choose a destination" aria-invalid="true" style="border-color:#d7654e" /><small style="color:#a84231;font-size:10px">Enter a destination to search.</small></article>
+        <article class="component-card"><h3>Select · useSelect</h3><p>Open/closed state, selected option, keyboard navigation, placeholder, disabled and invalid states.</p><label class="text-label" for="demo-select">Sort results</label><select class="select-input" id="demo-select"><option>Recommended</option><option>Price: low to high</option><option>Guest rating</option></select></article>
+        <article class="component-card"><h3>RatingInput · useRatingInput</h3><p>Accessible one-to-five rating, keyboard selection, selected value, hover preview, disabled and read-only modes.</p><label class="text-label">Interactive · 4 of 5 selected</label><div class="star-control" role="img" aria-label="4 out of 5 stars">★★★★<span style="color:#dce4e0">★</span></div><label class="text-label">Read-only summary</label><div class="rating">★★★★★ <span style="color:var(--muted)">5.0</span></div></article>
+        <article class="component-card"><h3>ReviewCard · review-card UI</h3><p>Review summary, stay/date metadata, rating, body and optional action slots. Feature-owned variants show published, draft and archived states.</p><div class="variant-row"><span class="status">Published</span><span class="status status--warm">Draft</span><span class="status status--muted">Archived</span></div></article>
+        <article class="component-card"><h3>State and feedback</h3><p>Shared behavior states should be announced; page-level presentation communicates the result without hiding context.</p><div class="variant-row"><span class="pill">Success</span><span class="status status--warm">Needs attention</span><button class="secondary-button" disabled>Disabled action</button></div></article>
+      </div>
+      <div class="component-note"><strong>Layering:</strong> pages compose feature screens → module UI → hooks → services. Headless components own interaction and accessibility only; the search, reviews and bookings modules own their presentation. Search, provider, room details, review form, My Reviews and booking group views each have desktop and mobile responsive layouts in this prototype.</div>
+    </section>
+    <p style="margin:16px 2px 0;color:var(--muted);font-size:10px;line-height:1.5">Prototype content is illustrative. Booking group labels are Upcoming, Completed and Cancelled; replace sample values with contract-backed fields during implementation.</p>
+  </main>
+  <script>
+    const app = document.getElementById('app-screen');
+    const previewName = document.getElementById('preview-name');
+    const rail = document.getElementById('component-rail');
+    const componentBoard = document.getElementById('component-board');
+    const screenLabels = {search:'Search results',provider:'Provider rooms',room:'Room details', 'review-form':'Review form','my-reviews':'My reviews',upcoming:'Upcoming bookings',completed:'Completed bookings',cancelled:'Cancelled bookings'};
+    function showScreen(name) {
+      document.querySelectorAll('.screen-tab').forEach(button => button.setAttribute('aria-selected', String(button.dataset.screen === name)));
+      const screenView = ['upcoming','completed','cancelled'].includes(name) ? 'upcoming' : name;
+      document.querySelectorAll('.screen').forEach(section => section.classList.toggle('is-active', section.dataset.view === screenView));
+      const isComponents = name === 'components';
+      app.style.display = isComponents ? 'none' : '';
+      componentBoard.classList.toggle('is-active', isComponents);
+      rail.style.display = isComponents ? 'none' : '';
+      previewName.textContent = isComponents ? 'Headless components · behavior and variants' : `${screenLabels[name]} · ${app.dataset.device} wireframe`;
+      if (['upcoming','completed','cancelled'].includes(name)) activateBookingGroup(name);
+    }
+    function activateBookingGroup(name) {
+      document.querySelectorAll('.booking-group').forEach(group => group.classList.toggle('is-active', group.dataset.bookingGroup === name));
+      document.querySelectorAll('.booking-tab').forEach(button => button.setAttribute('aria-selected', String(button.dataset.group === name)));
+    }
+    document.querySelectorAll('.screen-tab').forEach(button => button.addEventListener('click', () => showScreen(button.dataset.screen)));
+    document.querySelectorAll('.device-button').forEach(button => button.addEventListener('click', () => {
+      document.querySelectorAll('.device-button').forEach(other => other.setAttribute('aria-pressed', String(other === button)));
+      app.dataset.device = button.dataset.device;
+      const active = document.querySelector('.screen-tab[aria-selected="true"]')?.dataset.screen;
+      previewName.textContent = active === 'components' ? 'Headless components · behavior and variants' : `${screenLabels[active]} · ${button.dataset.device} wireframe`;
+    }));
+    document.querySelectorAll('[data-goto]').forEach(button => button.addEventListener('click', event => {
+      event.preventDefault();
+      const next = button.dataset.goto;
+      showScreen(next);
+      document.querySelector('.screen-tabs').scrollIntoView({block:'nearest',behavior:'smooth'});
+    }));
+    document.querySelectorAll('.booking-tab').forEach(button => button.addEventListener('click', () => activateBookingGroup(button.dataset.group)));
+  </script>
+</body>
+</html>
