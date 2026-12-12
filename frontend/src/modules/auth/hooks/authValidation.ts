@@ -1,0 +1,36 @@
+import type { LoginInput, RegisterInput } from '../services/authService';
+
+export const residenceCountries = [
+  { value: 'VN', label: 'Vietnam' },
+  { value: 'TH', label: 'Thailand' },
+] as const;
+
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const phonePattern = /^\+[1-9]\d{1,14}$/;
+
+export const passwordHint = 'Use at least 8 characters, with one uppercase letter, one number and one special character.';
+
+export function validateRegistration(input: RegisterInput, repeatPassword: string): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (input.email.length >= 255 || !emailPattern.test(input.email)) errors.email = 'Enter a valid email address.';
+  if (!phonePattern.test(input.phone)) errors.phone = 'Use an international number, for example +84912345678.';
+  if (!residenceCountries.some(({ value }) => value === input.countryOfResidence)) {
+    errors.countryOfResidence = 'Choose your country of residence.';
+  }
+  if (!input.birthday) errors.birthday = 'Enter your date of birth.';
+  if (input.password.length < 8 || !/\p{Lu}/u.test(input.password)
+      || !/[0-9]/.test(input.password) || !/[^\p{L}\p{N}\s]/u.test(input.password)) {
+    errors.password = passwordHint;
+  }
+  if (!repeatPassword || input.password !== repeatPassword) errors.repeatPassword = 'Enter the same password again.';
+  return errors;
+}
+
+export function validateLogin(input: LoginInput): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!emailPattern.test(input.identifier) && !phonePattern.test(input.identifier)) {
+    errors.identifier = 'Enter an email address or an international phone number.';
+  }
+  if (!input.password) errors.password = 'Enter your password.';
+  return errors;
+}

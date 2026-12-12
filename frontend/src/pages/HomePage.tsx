@@ -1,7 +1,10 @@
 import { Link } from 'react-router-dom';
+import { useSession } from '../state/session/useSession';
 import './home-page.css';
 
 export function HomePage() {
+  const { isAuthenticated } = useSession();
+
   return (
     <main className="page home-page">
       <div className="home-page__mark" aria-hidden="true">R</div>
@@ -11,6 +14,16 @@ export function HomePage() {
         Search partner stays, manage bookings and keep the details of every trip together.
       </p>
       <Link className="home-page__link" to="/reviews/me">View my reviews <span aria-hidden="true">→</span></Link>
+      <nav aria-label="Account">
+        {isAuthenticated ? (
+          <Link to="/logout">Sign out</Link>
+        ) : (
+          <>
+            <Link to="/login">Sign in</Link>{' · '}
+            <Link to="/register">Create an account</Link>
+          </>
+        )}
+      </nav>
     </main>
   );
 }
