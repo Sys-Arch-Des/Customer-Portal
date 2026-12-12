@@ -39,7 +39,7 @@ public class SearchCatalogueController {
 
     @GetMapping("/providers")
     public CompletionStage<ResponseEntity<?>> searchProviders(
-            @Validated(SearchCriteria.ProviderSearch.class) @ModelAttribute SearchCriteria criteria,
+            @Valid @ModelAttribute SearchCriteria criteria,
             @RequestParam(required = false) String cursor,
             @RequestParam(defaultValue = "10") Integer limit) {
         return respond(catalogueService.searchProviders(criteria, cursor, limit));

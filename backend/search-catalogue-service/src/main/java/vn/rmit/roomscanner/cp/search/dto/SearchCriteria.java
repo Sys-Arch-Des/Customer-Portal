@@ -9,21 +9,19 @@ import org.springframework.format.annotation.DateTimeFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 
 import jakarta.validation.constraints.AssertTrue;
-import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
-import jakarta.validation.groups.Default;
 
-/** Search filters shared by HTTP-15 and HTTP-16. Optional guest defaults are applied before sending PP requests. */
+/**
+ * Search filters shared by HTTP-15 and HTTP-16 (CP contract v0.6 §6, PP contract v0.6 §3.1).
+ * Search carries no guest counts; CP collects adults, children and room quantity at the quote (CP-BOOK-S02).
+ */
 public record SearchCriteria(
         @NotBlank @Pattern(regexp = "[A-Za-z]{2}") String country,
         @NotBlank String city,
         @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
         @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
-        @NotNull(groups = ProviderSearch.class) @Min(1) Integer adults,
-        @Min(0) Integer children,
-        @Min(1) Integer rooms,
         String q,
         List<String> roomTypes,
         List<String> categories,
@@ -34,31 +32,10 @@ public record SearchCriteria(
     private static final Set<String> AMENITIES = Set.of("FREE_WIFI", "PRIVATE_BATHROOM", "AIR_CONDITIONING",
             "DISABLED_FACILITIES", "KITCHEN", "WASHING_MACHINE", "PETS_ALLOWED");
 
-    /** HTTP-15 adds a required adult count to the shared validation rules. */
-    public interface ProviderSearch extends Default {
-    }
-
-    /** HTTP-16 allows a room lookup without guest counts and defaults to one adult. */
-    public int adultsOrDefault() {
-        return adults == null ? 1 : adults;
-    }
-
     @AssertTrue(message = "checkOut must be after checkIn")
     @JsonIgnore
     public boolean isDateRangeValid() {
         return checkIn == null || checkOut == null || checkOut.isAfter(checkIn);
-    }
-
-    @AssertTrue(message = "rooms must be between 1 and the total number of guests")
-    @JsonIgnore
-    public boolean isRoomCountValid() {
-        if (adultsOrDefault() < 1 || (children != null && children < 0)
-                || (rooms != null && rooms < 1)) {
-            return true; // The field-level constraints report these cases.
-        }
-        long guestCount = (long) adultsOrDefault() + (children == null ? 0 : children);
-        int roomCount = rooms == null ? 1 : rooms;
-        return roomCount <= guestCount;
     }
 
     @AssertTrue(message = "roomTypes, categories or amenities contains an unsupported value")
