@@ -18,8 +18,8 @@ CREATE TABLE user_account (
     version              BIGINT      NOT NULL DEFAULT 0,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT uk_user_account_email UNIQUE (phone_dial_code, phone_number),
-    CONSTRAINT uk_user_account_sso   CHECK ((auth_provider = 'LOCAL') = (password_hash IS NOT NULL))
+    CONSTRAINT uk_user_account_phone            UNIQUE (phone_dial_code, phone_number),
+    CONSTRAINT ck_user_account_local_password   CHECK ((auth_provider = 'LOCAL') = (password_hash IS NOT NULL))
 );
 
 CREATE UNIQUE INDEX uk_user_account_email ON user_account (lower(email));

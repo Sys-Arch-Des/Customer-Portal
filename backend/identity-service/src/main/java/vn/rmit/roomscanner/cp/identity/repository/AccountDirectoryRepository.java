@@ -20,7 +20,7 @@ public class AccountDirectoryRepository {
     }
 
     public List<CountryOption> listCountries() {
-        return jdbc.sql("SELECT country_code AS code, name, dialing_code FROM country ORDER BY name")
+        return jdbc.sql("SELECT country_code AS code, country_name AS name, dialing_code FROM country ORDER BY name")
                 .query(CountryOption.class)
                 .list();
     }
