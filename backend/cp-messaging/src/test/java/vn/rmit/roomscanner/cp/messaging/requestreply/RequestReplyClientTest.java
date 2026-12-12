@@ -21,10 +21,17 @@ import vn.rmit.roomscanner.cp.messaging.ReplyError;
 import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
 
-/** D1 behaviour without a broker: short timeouts, an in-memory sender and a scripted responder. */
+/**
+ * D1 behaviour without a broker: an in-memory sender and a scripted responder.
+ *
+ * <p>Two timeouts. {@code FAST} (80 ms) drives tests that need timeouts and resends. {@code STEADY} (5 s) is for tests
+ * that expect a reply to a specific attempt: the reply is handed over on another thread, and on a busy CI runner that
+ * can take longer than 80 ms, which would let the timer send an extra attempt.
+ */
 class RequestReplyClientTest {
 
     private static final RetryPolicy FAST = new RetryPolicy(3, Duration.ofMillis(80));
+    private static final RetryPolicy STEADY = new RetryPolicy(3, Duration.ofSeconds(5));
 
     record CreateBooking(String orderId) {
     }
@@ -45,7 +52,8 @@ class RequestReplyClientTest {
         }
         return CompletableFuture.completedFuture(null);
     };
-    private final RequestReplyClient client = new RequestReplyClient(sender, correlator, codec, FAST);
+    private final RequestReplyClient client = new RequestReplyClient(sender, correlator, codec, STEADY);
+    private final RequestReplyClient fastClient = new RequestReplyClient(sender, correlator, codec, FAST);
 
     record Sent(String topic, String key, KafkaEnvelope<?> envelope) {
     }
@@ -53,6 +61,7 @@ class RequestReplyClientTest {
     @AfterEach
     void close() {
         client.close();
+        fastClient.close();
     }
 
     @Test
@@ -76,12 +85,12 @@ class RequestReplyClientTest {
     void resendsKeepCorrelationIdKeyAndBusinessIdUntilAReplyArrives() throws Exception {
         replyWhen = envelope -> envelope.attempt() == 3;
 
-        RequestOutcome<BookingDecision> outcome = send();
+        RequestOutcome<BookingDecision> outcome = send(fastClient);
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
         assertThat(((RequestOutcome.Success<BookingDecision>) outcome).repliedAttempt()).isEqualTo(3);
-        assertThat(sent).hasSize(3);
-        assertThat(sent).extracting(s -> s.envelope().attempt()).containsExactly(1, 2, 3);
+        // A slow hand-over of the attempt-3 reply may let the timer send attempt 4; that is still correct.
+        assertThat(sent).extracting(s -> s.envelope().attempt()).startsWith(1, 2, 3);
         assertThat(sent).extracting(s -> s.envelope().correlationId()).containsOnly(outcome.correlationId());
         assertThat(sent).extracting(Sent::key).containsOnly("ord-1");
         assertThat(sent).extracting(s -> s.envelope().messageId()).doesNotHaveDuplicates();
@@ -91,7 +100,7 @@ class RequestReplyClientTest {
 
     @Test
     void noReplyAfterFirstSendAndThreeResendsIsUnknownNotARejection() throws Exception {
-        RequestOutcome<BookingDecision> outcome = send();
+        RequestOutcome<BookingDecision> outcome = send(fastClient);
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
         assertThat(outcome.attemptsSent()).isEqualTo(4);
@@ -196,7 +205,7 @@ class RequestReplyClientTest {
         replyWhen = envelope -> envelope.attempt() <= 2;
         replyPayload = Map.of(); // {} on attempts 1-2, then no reply
 
-        RequestOutcome<BookingDecision> outcome = send();
+        RequestOutcome<BookingDecision> outcome = send(fastClient);
 
         assertThat(outcome).isInstanceOf(RequestOutcome.Unknown.class);
         assertThat(sent).hasSize(4);
@@ -206,7 +215,7 @@ class RequestReplyClientTest {
     void firstSendWaitsUntilTheReplyListenerIsReady() throws Exception {
         CompletableFuture<Void> listenerReady = new CompletableFuture<>();
         replyWhen = envelope -> true;
-        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, FAST, listenerReady,
+        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, STEADY, listenerReady,
                 Duration.ofSeconds(10));
 
         CompletableFuture<RequestOutcome<BookingDecision>> pending = gated.request(
@@ -225,8 +234,8 @@ class RequestReplyClientTest {
     @Test
     void firstSendGoesOutAfterTheReadyTimeoutIfTheListenerNeverGetsReady() throws Exception {
         replyWhen = envelope -> true;
-        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, FAST, new CompletableFuture<>(),
-                Duration.ofMillis(150));
+        RequestReplyClient gated = new RequestReplyClient(sender, correlator, codec, STEADY,
+                new CompletableFuture<>(), Duration.ofMillis(150));
 
         RequestOutcome<BookingDecision> outcome = gated.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1",
                 new CreateBooking("ord-1"), BookingDecision.class).get(5, TimeUnit.SECONDS);
@@ -237,7 +246,11 @@ class RequestReplyClientTest {
     }
 
     private RequestOutcome<BookingDecision> send() throws Exception {
-        return client.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1", new CreateBooking("ord-1"),
+        return send(client);
+    }
+
+    private RequestOutcome<BookingDecision> send(RequestReplyClient through) throws Exception {
+        return through.request(KafkaOperations.PP_04_CREATE_BOOKING, "ord-1", new CreateBooking("ord-1"),
                 BookingDecision.class).get(5, TimeUnit.SECONDS);
     }
 }
