@@ -22,7 +22,7 @@ backend/            Maven multi-module (Spring Boot 3.5.16, Spring Cloud 2025.0.
   discovery-server/   Netflix Eureka with basic auth (BE-U06)
   api-gateway/        Spring Cloud Gateway: routes, rate limit, login circuit breaker, 503 fallback
   *-service/          seven CP microservices, each with controller / service / repository layers
-frontend/           React + TypeScript + Vite SPA (pages, modules, headless, shared)
+frontend/           React + TypeScript + Vite SPA (pages, modules, headless, shared; see frontend/ARCHITECTURE.md)
 infra/              local Docker Compose: Postgres cluster + 4 shards, 4 Redis, Kafka, Eureka, Gateway; smoke test
 deploy/machine4/    shared Machine 4 on Azure: Kafka, Caddy, rate-limit Redis, night stop
 .github/            CI, the pull-request template with the Definition of Done, and templates/

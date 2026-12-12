@@ -1,0 +1,60 @@
+.home-page {
+  min-height: 66vh;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  color: #173a32;
+}
+
+.home-page__mark {
+  display: grid;
+  width: 54px;
+  height: 54px;
+  place-items: center;
+  border-radius: 16px;
+  background: #d4eee4;
+  color: #17654f;
+  font-size: 1.5rem;
+  font-weight: 800;
+}
+
+.home-page__eyebrow {
+  margin: 28px 0 12px;
+  color: #267761;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+
+.home-page h1 {
+  max-width: 720px;
+  margin: 0;
+  font-size: clamp(2.75rem, 8vw, 5.75rem);
+  line-height: 0.98;
+  letter-spacing: -0.055em;
+}
+
+.home-page__intro {
+  max-width: 530px;
+  margin: 22px 0 30px;
+  color: #61738a;
+  font-size: 1.125rem;
+  line-height: 1.6;
+}
+
+.home-page__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 18px;
+  border-radius: 10px;
+  background: #17654f;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.home-page__link:hover {
+  background: #104b3a;
+}

@@ -8,7 +8,12 @@ export const API = {
     logout: '/api/v1/auth/logout',
   },
   bookings: '/api/v1/bookings',
-  reviews: { mine: '/api/v1/reviews/me', options: '/api/v1/review-options' },
+  reviews: {
+    mine: '/api/v1/reviews/me',
+    options: '/api/v1/review-options',
+    byId: (reviewId: string) => `/api/v1/reviews/${encodeURIComponent(reviewId)}`,
+    forProvider: (providerId: string) => `/api/v1/providers/${encodeURIComponent(providerId)}/reviews`,
+  },
 } as const;
 
 export const WS_URL = '/ws';

@@ -1,0 +1,76 @@
+import { useCallback, useEffect, useState } from 'react';
+import { HttpError } from '../../../shared/http/httpClient';
+import { reviewService, type MyReview } from '../services/reviewService';
+
+function messageFor(error: unknown): string {
+  if (error instanceof HttpError) return error.error.message;
+  return 'Reviews could not be loaded. Please try again.';
+}
+
+/** Review-list state and service orchestration; presentation stays in the page. */
+export function useMyReviews() {
+  const [reviews, setReviews] = useState<MyReview[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [archivingReviewId, setArchivingReviewId] = useState<string | null>(null);
+
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await reviewService.getMine();
+      setReviews(result.items);
+      setNextCursor(result.nextCursor);
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadMore = useCallback(async () => {
+    if (!nextCursor || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const result = await reviewService.getMine({ cursor: nextCursor });
+      setReviews((current) => {
+        const seen = new Set(current.map((review) => review.reviewId));
+        const appended: MyReview[] = [];
+        for (const review of result.items) {
+          if (!seen.has(review.reviewId)) {
+            seen.add(review.reviewId);
+            appended.push(review);
+          }
+        }
+        return [...current, ...appended];
+      });
+      setNextCursor(result.nextCursor);
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, nextCursor]);
+
+  useEffect(() => {
+    void reload();
+  }, [reload]);
+
+  const archive = useCallback(async (reviewId: string) => {
+    setArchivingReviewId(reviewId);
+    setError(null);
+    try {
+      await reviewService.archive(reviewId);
+      setReviews((current) => current.filter((review) => review.reviewId !== reviewId));
+    } catch (cause) {
+      setError(messageFor(cause));
+    } finally {
+      setArchivingReviewId(null);
+    }
+  }, []);
+
+  return { reviews, loading, loadingMore, hasMore: nextCursor !== null, error, archivingReviewId, reload, loadMore, archive };
+}

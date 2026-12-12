@@ -1,13 +1,13 @@
 import { useRatingInput, type UseRatingInputOptions } from './useRatingInput';
-import './rating-input.css';
 
 export interface RatingInputProps extends UseRatingInputOptions {
   label: string;
-  variant: 'form' | 'card' | 'summary';
+  className?: string;
+  starClassName?: string;
 }
 
-/** Presentation only. The caller chooses the variant and passes value and onChange. */
-export function RatingInputUI({ label, variant, ...options }: RatingInputProps) {
+/** Accessible rating behavior with caller-owned presentation and CSS classes. */
+export function RatingInputUI({ label, className, starClassName, ...options }: RatingInputProps) {
   const r = useRatingInput(options);
   return (
     <div
@@ -16,7 +16,7 @@ export function RatingInputUI({ label, variant, ...options }: RatingInputProps) 
       aria-readonly={r.readOnly}
       tabIndex={r.readOnly ? -1 : 0}
       onKeyDown={r.onKeyDown}
-      className={`rating-input rating-input--${variant}`}
+      className={className}
       onMouseLeave={r.hoverEnd}
     >
       {[1, 2, 3, 4, 5].map((n) => {
@@ -29,7 +29,7 @@ export function RatingInputUI({ label, variant, ...options }: RatingInputProps) 
             aria-checked={options.value === n}
             aria-label={`${n} star${n > 1 ? 's' : ''}`}
             disabled={r.readOnly}
-            className="rating-input__star"
+            className={starClassName}
             style={{ ['--fill' as string]: fill }}
             onClick={() => r.select(n)}
             onMouseEnter={() => r.hoverStart(n)}
