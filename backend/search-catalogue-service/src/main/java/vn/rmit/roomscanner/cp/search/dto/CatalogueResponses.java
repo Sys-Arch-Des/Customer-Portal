@@ -36,7 +36,7 @@ public final class CatalogueResponses {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record RoomDetail(String roomId, String branchId, String name, String roomType, int capacity,
-                             int availableQuantity, Money pricePerNight, List<String> images, List<String> amenities,
+                             Integer availableQuantity, Money pricePerNight, List<String> images, List<String> amenities,
                              String platformId, String providerId, String description, String branchAddress) {
     }
 }

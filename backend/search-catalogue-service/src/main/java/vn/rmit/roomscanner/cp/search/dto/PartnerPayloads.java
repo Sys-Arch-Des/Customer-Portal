@@ -17,7 +17,7 @@ public final class PartnerPayloads {
                                        List<String> categories, List<String> amenities) {
         public static SearchCriteriaPayload from(SearchCriteria criteria) {
             return new SearchCriteriaPayload(criteria.country(), criteria.city(), criteria.checkIn(),
-                    criteria.checkOut(), criteria.adults(), criteria.children() == null ? 0 : criteria.children(),
+                    criteria.checkOut(), criteria.adultsOrDefault(), criteria.children() == null ? 0 : criteria.children(),
                     criteria.rooms() == null ? 1 : criteria.rooms(), criteria.q(), criteria.roomTypes(),
                     criteria.categories(), criteria.amenities());
         }

@@ -68,6 +68,9 @@ public class SearchCatalogueService {
                     if (result.roomId() == null) {
                         throw invalidPartnerResponse("PP-03 reply is missing roomId");
                     }
+                    if (result.availableQuantity() == null) {
+                        throw invalidPartnerResponse("PP-03 reply is missing availableQuantity");
+                    }
                     return result;
                 });
     }

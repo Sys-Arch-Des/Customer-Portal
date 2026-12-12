@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.search.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 
 import java.io.IOException;
 import java.time.Duration;
@@ -14,6 +15,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
@@ -21,6 +24,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
@@ -149,12 +153,16 @@ class SearchCatalogueServiceTests {
             assertThat(searchBody.path("data").path("items").get(0).path("providerId").asText()).isEqualTo("p-1");
             assertThat(searchBody.has("error")).isFalse();
 
-            MvcResult rooms = perform(mvc, org.springframework.test.web.servlet.request.MockMvcRequestBuilders
-                    .get("/api/v1/providers/p-1/rooms").param("country", "VN").param("city", "hcmc")
-                    .param("checkIn", "2027-01-10").param("checkOut", "2027-01-12").param("adults", "2"));
+            MvcResult rooms = perform(mvc, providerQuery("/api/v1/providers/p-1/rooms"));
             assertThat(rooms.getResponse().getStatus()).isEqualTo(200);
             assertThat(MAPPER.readTree(rooms.getResponse().getContentAsString()).path("data").path("rooms")
                     .get(0).path("roomId").asText()).isEqualTo("r-3");
+            Sent roomRequest = harness.responder().sent().get(1);
+            assertThat(roomRequest.envelope().type()).isEqualTo("room.list.request");
+            JsonNode roomCriteria = harness.codec().toTree(roomRequest.envelope().payload()).path("criteria");
+            assertThat(roomCriteria.path("adults").asInt()).isEqualTo(1);
+            assertThat(roomCriteria.path("children").asInt(-1)).isZero();
+            assertThat(roomCriteria.path("rooms").asInt()).isEqualTo(1);
 
             MvcResult detail = perform(mvc, org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/api/v1/rooms/r-3").param("checkIn", "2027-01-10").param("checkOut", "2027-01-12"));
@@ -163,6 +171,67 @@ class SearchCatalogueServiceTests {
                     .asText()).isEqualTo("Double room with Wi-Fi.");
         } finally {
             harness.close();
+        }
+    }
+
+    @Test
+    void http15StillRequiresAdults() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            MvcResult response = perform(catalogueMvc(harness), providerQuery("/api/v1/providers"));
+
+            assertErrorCode(response, 422, "VALIDATION_ERROR");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    void http16RejectsGuestCountsOutsideTheAllowedRange() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            MockMvc mvc = catalogueMvc(harness);
+            assertErrorCode(perform(mvc, providerQuery("/api/v1/providers/p-1/rooms").param("adults", "0")),
+                    422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, providerQuery("/api/v1/providers/p-1/rooms").param("rooms", "2")),
+                    422, "VALIDATION_ERROR");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "roomTypes, QUEEN_BED",
+        "categories, VILLA",
+        "amenities, FREE_PARKING"
+    })
+    void unsupportedFiltersAreRejectedBeforeSendingKafkaRequests(String filter, String value) throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            MockMvc mvc = catalogueMvc(harness);
+            assertErrorCode(perform(mvc, providerQuery("/api/v1/providers").param("adults", "2").param(filter, value)),
+                    422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, providerQuery("/api/v1/providers/p-1/rooms").param(filter, value)),
+                    422, "VALIDATION_ERROR");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    void pp03MissingAvailabilityReturnsBadGateway() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            harness.responder().roomDetailFixture().remove("availableQuantity");
+            MvcResult response = perform(catalogueMvc(harness), roomDetailQuery());
+
+            assertErrorCode(response, 502, "INVALID_PARTNER_RESPONSE");
+        }
+    }
+
+    @Test
+    void pp03ExplicitZeroAvailabilityReturnsRoomDetails() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            harness.responder().roomDetailFixture().put("availableQuantity", 0);
+            MvcResult response = perform(catalogueMvc(harness), roomDetailQuery());
+
+            assertThat(response.getResponse().getStatus()).isEqualTo(200);
+            JsonNode data = MAPPER.readTree(response.getResponse().getContentAsString()).path("data");
+            assertThat(data.path("availableQuantity").asInt(-1)).isZero();
         }
     }
 
@@ -237,6 +306,27 @@ class SearchCatalogueServiceTests {
         } finally {
             harness.close();
         }
+    }
+
+    private static MockMvc catalogueMvc(Harness harness) {
+        return MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service()))
+                .setControllerAdvice(new SearchApiExceptionHandler()).build();
+    }
+
+    private static MockHttpServletRequestBuilder providerQuery(String path) {
+        return get(path).param("country", "VN").param("city", "hcmc")
+                .param("checkIn", "2027-01-10").param("checkOut", "2027-01-12");
+    }
+
+    private static MockHttpServletRequestBuilder roomDetailQuery() {
+        return get("/api/v1/rooms/r-3").param("checkIn", "2027-01-10").param("checkOut", "2027-01-12");
+    }
+
+    private static void assertErrorCode(MvcResult result, int status, String code) throws IOException {
+        assertThat(result.getResponse().getStatus()).isEqualTo(status);
+        JsonNode body = MAPPER.readTree(result.getResponse().getContentAsString());
+        assertThat(body.path("error").path("code").asText()).isEqualTo(code);
+        assertThat(body.has("data")).isFalse();
     }
 
     private static Harness newHarness(RetryPolicy policy) {
@@ -326,6 +416,10 @@ class SearchCatalogueServiceTests {
 
         private void noReplyFor(String operationId) {
             modes.put(operationId, ReplyMode.NO_REPLY);
+        }
+
+        private ObjectNode roomDetailFixture() {
+            return (ObjectNode) fixtures.at("/PP-03/success/payload/data");
         }
 
         private List<Sent> sent() {
