@@ -1,0 +1,241 @@
+{
+  "_source": "Subset copied from Sys-Arch-Des/API_CONTRACT_SQUAD7/milestone-1/examples.json; PP-01 through PP-03 Kafka fixtures for tests only.",
+  "kafka": {
+    "PP-01": {
+      "requestTopic": "rs.pp.search.request",
+      "responseTopic": "rs.pp.search.response",
+      "request": {
+        "messageId": "pp-01-req",
+        "type": "provider.search.request",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-01",
+        "attempt": 1,
+        "payload": {
+          "checkIn": "2027-01-10",
+          "checkOut": "2027-01-12",
+          "country": "VN",
+          "city": "hcmc",
+          "adults": 2,
+          "children": 0,
+          "rooms": 1,
+          "q": "example",
+          "roomTypes": [
+            "DOUBLE_BED"
+          ],
+          "amenities": [
+            "FREE_WIFI"
+          ],
+          "limit": 10
+        }
+      },
+      "success": {
+        "messageId": "pp-01-ok",
+        "type": "provider.search.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-01",
+        "attempt": 1,
+        "payload": {
+          "data": {
+            "items": [
+              {
+                "platformId": "platform-14",
+                "providerId": "p-1",
+                "name": "Example Hotel",
+                "logoUrl": "https://cdn.example.com/p-1.webp",
+                "city": "hcmc",
+                "country": "VN",
+                "category": "HOTEL",
+                "roomTypes": [
+                  "DOUBLE_BED"
+                ],
+                "amenities": [
+                  "FREE_WIFI"
+                ],
+                "availableQuantity": 1,
+                "minPricePerNight": {
+                  "amount": 8500,
+                  "currency": "USD"
+                },
+                "overallRating": 4.6,
+                "ratingCount": 10
+              }
+            ],
+            "nextCursor": null
+          }
+        }
+      },
+      "error": {
+        "messageId": "pp-01-err",
+        "type": "provider.search.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-01",
+        "attempt": 1,
+        "payload": {
+          "error": {
+            "code": "TEMPORARILY_UNAVAILABLE",
+            "message": "Search shard could not be queried.",
+            "retryable": true
+          }
+        }
+      }
+    },
+    "PP-02": {
+      "requestTopic": "rs.pp.rooms.request",
+      "responseTopic": "rs.pp.rooms.response",
+      "request": {
+        "messageId": "pp-02-req",
+        "type": "room.list.request",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-02",
+        "attempt": 1,
+        "payload": {
+          "providerId": "p-1",
+          "criteria": {
+            "checkIn": "2027-01-10",
+            "checkOut": "2027-01-12",
+            "country": "VN",
+            "city": "hcmc",
+            "adults": 2,
+            "children": 0,
+            "rooms": 1,
+            "q": "example",
+            "roomTypes": [
+              "DOUBLE_BED"
+            ],
+            "amenities": [
+              "FREE_WIFI"
+            ]
+          }
+        }
+      },
+      "success": {
+        "messageId": "pp-02-ok",
+        "type": "room.list.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-02",
+        "attempt": 1,
+        "payload": {
+          "data": {
+            "provider": {
+              "platformId": "platform-14",
+              "providerId": "p-1",
+              "name": "Example Hotel",
+              "logoUrl": "https://cdn.example.com/p-1.webp",
+              "city": "hcmc",
+              "country": "VN",
+              "category": "HOTEL",
+              "roomTypes": [
+                "DOUBLE_BED"
+              ],
+              "amenities": [
+                "FREE_WIFI"
+              ],
+              "availableQuantity": 1,
+              "minPricePerNight": {
+                "amount": 8500,
+                "currency": "USD"
+              },
+              "overallRating": 4.6,
+              "ratingCount": 10
+            },
+            "rooms": [
+              {
+                "roomId": "r-3",
+                "branchId": "br-1",
+                "name": "Double Room",
+                "roomType": "DOUBLE_BED",
+                "capacity": 2,
+                "availableQuantity": 1,
+                "pricePerNight": {
+                  "amount": 8500,
+                  "currency": "USD"
+                },
+                "images": [
+                  "https://cdn.example.com/r-3.webp"
+                ],
+                "amenities": [
+                  "FREE_WIFI"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "error": {
+        "messageId": "pp-02-err",
+        "type": "room.list.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-02",
+        "attempt": 1,
+        "payload": {
+          "error": {
+            "code": "PROVIDER_NOT_FOUND",
+            "message": "The requested provider is unavailable.",
+            "retryable": false
+          }
+        }
+      }
+    },
+    "PP-03": {
+      "requestTopic": "rs.pp.rooms.request",
+      "responseTopic": "rs.pp.rooms.response",
+      "request": {
+        "messageId": "pp-03-req",
+        "type": "room.get.request",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-03",
+        "attempt": 1,
+        "payload": {
+          "checkIn": "2027-01-10",
+          "checkOut": "2027-01-12",
+          "roomId": "r-3"
+        }
+      },
+      "success": {
+        "messageId": "pp-03-ok",
+        "type": "room.get.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-03",
+        "attempt": 1,
+        "payload": {
+          "data": {
+            "roomId": "r-3",
+            "branchId": "br-1",
+            "name": "Double Room",
+            "roomType": "DOUBLE_BED",
+            "capacity": 2,
+            "availableQuantity": 1,
+            "pricePerNight": {
+              "amount": 8500,
+              "currency": "USD"
+            },
+            "images": [
+              "https://cdn.example.com/r-3.webp"
+            ],
+            "amenities": [
+              "FREE_WIFI"
+            ],
+            "platformId": "platform-14",
+            "providerId": "p-1",
+            "description": "Double room with Wi-Fi.",
+            "branchAddress": "Example Street, HCMC"
+          }
+        }
+      },
+      "error": {
+        "messageId": "pp-03-err",
+        "type": "room.get.response",
+        "timestamp": "2026-12-02T14:00:00Z",
+        "correlationId": "corr-pp-03",
+        "attempt": 1,
+        "payload": {
+          "error": {
+            "code": "ROOM_NOT_FOUND",
+            "message": "The room is not available in the active catalogue.",
+            "retryable": false
+          }
+        }
+      }
+    }
+  }
+}
