@@ -12,6 +12,7 @@ import vn.rmit.roomscanner.cp.identity.domain.NewUserAccount;
 import vn.rmit.roomscanner.cp.identity.domain.StoredToken;
 import java.time.Duration;
 import vn.rmit.roomscanner.cp.identity.domain.AccountForActivation;
+import vn.rmit.roomscanner.cp.identity.domain.CustomerProfile;
 
 @Repository
 public class UserAccountRepository {
@@ -159,6 +160,17 @@ public class UserAccountRepository {
                 .update();
     }
 
+    public Optional<CustomerProfile> findProfile(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("""
+                SELECT user_id, email, phone_dial_code, phone_number, country_of_residence, birthday, avatar_url
+                FROM user_account
+                WHERE user_id = :userId AND status = 'ACTIVE'
+                """)
+                .param("userId", userId)
+                .query(CustomerProfile.class)
+                .optional();
+    }
+    
     private static OffsetDateTime utc(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
     }

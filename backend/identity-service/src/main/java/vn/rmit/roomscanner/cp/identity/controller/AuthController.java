@@ -2,10 +2,12 @@ package vn.rmit.roomscanner.cp.identity.controller;
 
 import java.util.List;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -15,13 +17,18 @@ import vn.rmit.roomscanner.cp.identity.dto.ActivateRequest;
 import vn.rmit.roomscanner.cp.identity.dto.ActivateResponse;
 import vn.rmit.roomscanner.cp.identity.dto.CountryOption;
 import vn.rmit.roomscanner.cp.identity.dto.DataResponse;
+import vn.rmit.roomscanner.cp.identity.dto.LoginRequest;
+import vn.rmit.roomscanner.cp.identity.dto.LoginResponse;
+import vn.rmit.roomscanner.cp.identity.dto.RefreshTokenRequest;
 import vn.rmit.roomscanner.cp.identity.dto.RegisterRequest;
 import vn.rmit.roomscanner.cp.identity.dto.RegisterResponse;
-import vn.rmit.roomscanner.cp.identity.service.ActivationService;
-import vn.rmit.roomscanner.cp.identity.service.RegistrationService;
 import vn.rmit.roomscanner.cp.identity.dto.ResendActivationRequest;
 import vn.rmit.roomscanner.cp.identity.dto.ResendActivationResponse;
+import vn.rmit.roomscanner.cp.identity.service.ActivationService;
+import vn.rmit.roomscanner.cp.identity.service.LoginService;
+import vn.rmit.roomscanner.cp.identity.service.RegistrationService;
 import vn.rmit.roomscanner.cp.identity.service.ResendActivationService;
+import vn.rmit.roomscanner.cp.identity.service.SessionService;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -29,12 +36,16 @@ public class AuthController {
     private final RegistrationService registration;
     private final ActivationService activation;
     private final ResendActivationService resendActivation;
+    private final LoginService login;
+    private final SessionService sessions;
 
     public AuthController(RegistrationService registration, ActivationService activation,
-            ResendActivationService resendActivation) {
+            ResendActivationService resendActivation, LoginService login, SessionService sessions) {
         this.registration = registration;
         this.activation = activation;
         this.resendActivation = resendActivation;
+        this.login = login;
+        this.sessions = sessions;
     }
 
     @PostMapping("/register")
@@ -59,5 +70,25 @@ public class AuthController {
     @GetMapping("/countries")
     public DataResponse<List<CountryOption>> countries() {
         return new DataResponse<>(registration.countries());
+    }
+
+    //HTTP-03
+    @PostMapping("/login")
+    public DataResponse<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+        return new DataResponse<>(login.login(request));
+    }
+
+    //HTTP-05
+    @PostMapping("/refresh")
+    public DataResponse<LoginResponse> refresh(@Valid @RequestBody RefreshTokenRequest request) {
+        return new DataResponse<>(sessions.refresh(request.refreshToken()));
+    }
+
+    //HTTP-06
+    @PostMapping("/logout")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void logout(@Valid @RequestBody RefreshTokenRequest request,
+            @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        sessions.logout(request.refreshToken(), authorization);
     }
 }
