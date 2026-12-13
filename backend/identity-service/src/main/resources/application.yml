@@ -32,6 +32,10 @@ spring:
     # SMTP sink for local and CI (Mailpit). Staging and production set MAIL_PROVIDER=resend instead.
     host: ${SMTP_HOST:localhost}
     port: ${SMTP_PORT:1025}
+    properties:
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
 
 eureka:
   client:
