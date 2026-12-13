@@ -178,6 +178,35 @@ class RegistrationRaceTests extends IdentityTestDatabases {
                 .andExpect(jsonPath("$.data.accountStatus").value("ACTIVE"));
     }
 
+    @Test
+    void aCleanupThatStoppedAfterItsClaimIsFinishedByTheNextRegistration() throws Exception {
+        String email = uniqueEmail();
+        UUID abandoned = UUID.randomUUID();
+        seedStalePendingRoute(abandoned, email);
+        // An earlier cleanup committed its claim on the shard, then stopped before deleting the route.
+        shardVn.update("INSERT INTO registration_claim (user_id, claimed_by) VALUES (?, 'CLEANUP')", abandoned);
+
+        assertThat(register(email, "VN")).isEqualTo(201);
+
+        assertThat(routeState(email)).isEqualTo("ACTIVE");
+        assertThat(directory.queryForObject("SELECT count(*) FROM account_directory WHERE user_id = ?",
+                Integer.class, abandoned)).isZero();
+    }
+
+    @Test
+    void aRegistrationClaimIsNeverTakenOverByCleanup() throws Exception {
+        String email = uniqueEmail();
+        UUID writer = UUID.randomUUID();
+        seedStalePendingRoute(writer, email);
+        shardVn.update("INSERT INTO registration_claim (user_id, claimed_by) VALUES (?, 'REGISTRATION')", writer);
+
+        assertThat(register(email, "TH")).isEqualTo(409);
+
+        assertThat(directory.queryForObject("SELECT routing_state FROM account_directory WHERE user_id = ?",
+                String.class, writer)).isEqualTo("PENDING");
+        assertThat(countAccounts(shardTh, email)).isZero();
+    }
+
     private int register(String email, String country) throws Exception {
         String json = """
                 {"email": "%s", "phone": "%s", "countryOfResidence": "%s", "birthday": "2000-06-15",
@@ -206,6 +235,13 @@ class RegistrationRaceTests extends IdentityTestDatabases {
     private String routeState(String email) {
         return directory.queryForObject("SELECT routing_state FROM account_directory WHERE email_normalized = ?",
                 String.class, email);
+    }
+
+    private void seedStalePendingRoute(UUID userId, String email) {
+        directory.update("""
+                INSERT INTO account_directory (user_id, email_normalized, phone_e164, shard_id, routing_state, created_at)
+                VALUES (?, ?, ?, 1, 'PENDING', now() - interval '1 hour')
+                """, userId, email, uniquePhone());
     }
 
     //Every token mailed to this address, oldest first

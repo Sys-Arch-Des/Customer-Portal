@@ -68,8 +68,14 @@ public class RouteRecovery {
         if (!accounts.claimUserId(shard, route.userId(), "CLEANUP")) {
             if (accounts.exists(shard, route.userId())) {
                 directory.markActive(route.userId());
+                return false;
             }
-            return false;
+            // An earlier cleanup committed its claim, then stopped before deleting the route (review P2).
+            // A CLEANUP claim means the writer can never commit, so finishing the release is safe.
+            // A REGISTRATION claim is left alone.
+            if (!accounts.findClaimOwner(shard, route.userId()).filter("CLEANUP"::equals).isPresent()) {
+                return false;
+            }
         }
         return directory.deleteAbandonedPending(route.userId(), settings.pendingRouteTimeout());
     }

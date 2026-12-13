@@ -97,6 +97,14 @@ public class UserAccountRepository {
                 .update() == 1;
     }
 
+    //Who holds the claim for this user id on the shard: REGISTRATION, CLEANUP, or empty
+    public Optional<String> findClaimOwner(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("SELECT claimed_by FROM registration_claim WHERE user_id = :userId")
+                .param("userId", userId)
+                .query(String.class)
+                .optional();
+    }
+
     //Removes an account and its tokens (ON DELETE CASCADE)
     public void deleteAccount(AccountShard shard, UUID userId) {
         shard.jdbc().sql("DELETE FROM user_account WHERE user_id = :userId")
