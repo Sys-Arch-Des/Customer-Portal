@@ -6,6 +6,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.nio.charset.StandardCharsets;
 
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 
@@ -13,6 +14,7 @@ public final class IdentityFormats {
     private static final Pattern EMAIL = Pattern.compile("^[A-Za-z0-9_-]+@[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$");
     private static final Pattern PLUS_AND_DIGITS = Pattern.compile("^\\+\\d+$");
     private static final Set<Integer> CALLING_CODES = PhoneNumberUtil.getInstance().getSupportedCallingCodes();
+    private static final int BCRYPT_MAX_BYTES = 72;
 
     private IdentityFormats() {
     }
@@ -38,6 +40,9 @@ public final class IdentityFormats {
         }
         if (password.chars().allMatch(Character::isLetterOrDigit)) {
             missing.add("a special character");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_BYTES) {
+            missing.add("at most 72 characters (fewer if it uses accented letters)");
         }
         return missing;
     }

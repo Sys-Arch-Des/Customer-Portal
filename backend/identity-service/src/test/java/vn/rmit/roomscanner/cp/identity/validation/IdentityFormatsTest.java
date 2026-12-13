@@ -65,6 +65,21 @@ class IdentityFormatsTest {
         assertThat(IdentityFormats.parsePhone("+84" + "9".repeat(13))).isEmpty();
     }
 
+    @Test
+    void limitsPasswordsToBcryptsSeventyTwoBytes() {
+        String ascii72 = "Aa1!" + "a".repeat(68);
+        assertThat(ascii72.getBytes(java.nio.charset.StandardCharsets.UTF_8)).hasSize(72);
+        assertThat(IdentityFormats.missingPasswordRules(ascii72)).isEmpty();
+        assertThat(IdentityFormats.missingPasswordRules(ascii72 + "a"))
+                .hasSize(1).allMatch(rule -> rule.contains("72"));
+
+        // "é" is 2 bytes: 4 + 34 x 2 = 72 bytes in only 38 characters.
+        String accented72 = "Aa1!" + "é".repeat(34);
+        assertThat(IdentityFormats.missingPasswordRules(accented72)).isEmpty();
+        assertThat(IdentityFormats.missingPasswordRules(accented72 + "é"))
+                .hasSize(1).allMatch(rule -> rule.contains("72"));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"0912345678", "+", "+84", "+999123456", "+84abc", "84912345678"})
     void rejectsPhonesWithoutAValidDialingCode(String phone) {

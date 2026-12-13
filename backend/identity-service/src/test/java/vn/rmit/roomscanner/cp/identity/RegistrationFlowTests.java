@@ -233,6 +233,20 @@ class RegistrationFlowTests extends IdentityTestDatabases {
                 .andExpect(jsonPath("$.error.code").value("ACTIVATION_TOKEN_INVALID"));
     }
 
+    @Test
+    void passwordOverBcryptsByteLimitIsAFieldErrorNotAServerError() throws Exception {
+        String email = uniqueEmail();
+        String password = "Aa1!" + "é".repeat(35);   // 39 characters, 74 UTF-8 bytes
+
+        register(body(email, uniquePhone(), "VN", password, "null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("password"));
+
+        assertThat(directory.queryForObject(
+                "SELECT count(*) FROM account_directory WHERE email_normalized = ?", Integer.class, email)).isZero();
+    }
+
     private ResultActions register(String json) throws Exception {
         return mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json));
     }
