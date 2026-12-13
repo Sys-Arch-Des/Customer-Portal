@@ -318,7 +318,12 @@ services:
 
   frontend:
     profiles: [apps]
-    build: { context: ../frontend }
+    build:
+      context: ../frontend
+      args:
+        VITE_ACTIVATION_SUPPORT_URL: ${VITE_ACTIVATION_SUPPORT_URL:-}
+    environment:
+      GATEWAY_UPSTREAM: ${GATEWAY_UPSTREAM:-http://api-gateway:8080}
     ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-5173}:80"]
     depends_on: [api-gateway]
 
