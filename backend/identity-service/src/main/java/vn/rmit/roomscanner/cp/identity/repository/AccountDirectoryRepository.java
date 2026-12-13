@@ -85,6 +85,15 @@ public class AccountDirectoryRepository {
                 .optional();
     }
 
+    public Optional<DirectoryRoute> findRouteByPhone(String phoneE164) {
+        return jdbc.sql("""
+                SELECT user_id, shard_id, routing_state FROM account_directory WHERE phone_e164 = :phone
+                """)
+                .param("phone", phoneE164)
+                .query(DirectoryRoute.class)
+                .optional();
+    }
+
     //PENDING routes that hold this email or this phone (at most two rows)
     public List<DirectoryRoute> findPendingRoutes(String emailNormalized, String phoneE164) {
         return jdbc.sql("""
