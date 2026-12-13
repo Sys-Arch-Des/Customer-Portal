@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { useLogout } from '../hooks/useLogout';
 import { AuthScreen } from './AuthScreen';
 
@@ -13,15 +13,13 @@ export function LogoutForm() {
     );
   }
 
-  if (phase === 'signedOut' || phase === 'unconfirmed') {
+  if (phase === 'signedOut') return <Navigate to="/login" replace />;
+
+  if (phase === 'unconfirmed') {
     return (
       <AuthScreen title="You’re signed out" description="You can sign in again any time.">
         <section className="rs-auth__message" role="status">
-          <p>
-            {phase === 'unconfirmed'
-              ? 'You are signed out on this device. Server sign-out could not be confirmed.'
-              : 'You are signed out.'}
-          </p>
+          <p>You are signed out on this device. Server sign-out could not be confirmed.</p>
           <Link className="rs-auth__secondary" to="/login">Sign in again</Link>
         </section>
       </AuthScreen>
@@ -38,7 +36,7 @@ export function LogoutForm() {
             <button type="submit" disabled={phase === 'signingOut'}>
               {phase === 'signingOut' ? 'Signing out…' : 'Sign out'}
             </button>
-            <Link className="rs-auth__secondary" to="/">Cancel</Link>
+            <Link className="rs-auth__secondary" to="/">Stay signed in</Link>
           </div>
         </form>
       </section>

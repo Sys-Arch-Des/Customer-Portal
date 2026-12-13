@@ -30,6 +30,13 @@ export function validateRegistration(input: RegisterInput, repeatPassword: strin
     errors.password = passwordHint;
   }
   if (!repeatPassword || input.password !== repeatPassword) errors.repeatPassword = 'Enter the same password again.';
+  if (input.passportNumber) {
+    if (input.passportNumber.length > 20) {
+      errors.passportNumber = 'Passport number has at most 20 characters.';
+    } else if (!/^[a-z0-9]+$/i.test(input.passportNumber)) {
+      errors.passportNumber = 'Passport number uses letters and digits only.';
+    }
+  }
   return errors;
 }
 

@@ -78,7 +78,7 @@
   margin-inline-start: auto;
 }
 
-.rs-auth__actions > a {
+.rs-auth__actions > :is(a, button) {
   min-width: 7.4375rem;
 }
 
@@ -210,6 +210,10 @@
 .rs-auth__form-actions > :is(a, button),
 .rs-auth__message .rs-auth__secondary {
   min-width: 7rem;
+}
+
+.rs-auth__form-actions > .rs-auth__create-account {
+  min-width: 8.6875rem;
 }
 
 .rs-auth__secondary {

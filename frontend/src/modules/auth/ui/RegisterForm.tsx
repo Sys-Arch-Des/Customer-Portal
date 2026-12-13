@@ -156,7 +156,7 @@ export function RegisterForm() {
         </div>
         {formError && <p className="rs-auth__message rs-auth__message--error" role="alert">{formError}</p>}
         <div className="rs-auth__form-actions rs-auth__form-actions--stack-mobile">
-          <button type="submit" disabled={isSubmitting}>
+          <button className={hasFieldErrors ? undefined : 'rs-auth__create-account'} type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Creating account…' : hasFieldErrors ? 'Fix details' : 'Create account'}
           </button>
           <Link className="rs-auth__secondary" to="/login">Sign in</Link>

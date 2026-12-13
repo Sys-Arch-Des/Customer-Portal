@@ -33,4 +33,18 @@ describe('auth form validation', () => {
     expect(validateLogin({ identifier: '+66812345678', password: 'example only' })).toEqual({});
     expect(validateLogin({ identifier: 'unknown', password: '' })).toHaveProperty('identifier');
   });
+
+  it('mirrors Identity’s optional passport number rules', () => {
+    const input = {
+      email: 'guest@example.test', phone: '+84912345678',
+      countryOfResidence: 'VN', birthday: '2000-06-15', password: 'Example1!',
+    };
+    expect(validateRegistration({ ...input, passportNumber: 'A123' }, input.password)).toEqual({});
+    expect(validateRegistration({ ...input, passportNumber: 'A-123' }, input.password)).toHaveProperty(
+      'passportNumber', 'Passport number uses letters and digits only.',
+    );
+    expect(validateRegistration({ ...input, passportNumber: 'A'.repeat(21) }, input.password)).toHaveProperty(
+      'passportNumber', 'Passport number has at most 20 characters.',
+    );
+  });
 });

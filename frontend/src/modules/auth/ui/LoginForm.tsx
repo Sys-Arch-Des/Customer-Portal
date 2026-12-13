@@ -17,6 +17,11 @@ export function LoginForm() {
   const temporarilyLocked = errorCode === 'ACCOUNT_LOCKED';
   const unavailable = errorCode === 'SIGN_IN_UNAVAILABLE';
 
+  function openSignInForm() {
+    setShowForm(true);
+    clearError();
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -53,12 +58,12 @@ export function LoginForm() {
 
   if (sessionExpired && !showForm) {
     return (
-      <AuthScreen title="Sign in to continue" description="Your session has ended.">
+      <AuthScreen title="Sign in to continue" description="Your session has ended." onSignIn={openSignInForm}>
         <section className="rs-auth__message rs-auth__message--warning" role="status">
           <h2>Your session has expired</h2>
           <p>Sign in to access your account or return to public room search.</p>
           <div className="rs-auth__form-actions">
-            <button className="rs-auth__primary" type="button" onClick={() => setShowForm(true)}>Sign in</button>
+            <button className="rs-auth__primary" type="button" onClick={openSignInForm}>Sign in</button>
             <Link className="rs-auth__secondary" to="/">Find a stay</Link>
           </div>
         </section>
@@ -73,13 +78,14 @@ export function LoginForm() {
         description={temporarilyLocked
           ? 'Your account is temporarily locked after several unsuccessful attempts.'
           : 'Your account details are unchanged.'}
+        onSignIn={openSignInForm}
       >
         <section className="rs-auth__message rs-auth__message--warning" role="alert">
           <h2>{temporarilyLocked ? 'Too many attempts' : 'Please try again shortly'}</h2>
           <p>{temporarilyLocked
             ? 'Try signing in again when the lockout ends.'
             : 'Wait a moment before attempting to sign in again.'}</p>
-          <button className="rs-auth__secondary" type="button" onClick={clearError}>Back to sign in</button>
+          <button className="rs-auth__secondary" type="button" onClick={openSignInForm}>Back to sign in</button>
         </section>
       </AuthScreen>
     );
@@ -89,7 +95,8 @@ export function LoginForm() {
     <AuthScreen
       title="Welcome back"
       description="Sign in with your email address or phone number."
-      accountAction={error ? 'login' : 'register'}
+      accountAction="register"
+      onSignIn={error ? openSignInForm : undefined}
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         {error && (
@@ -122,7 +129,7 @@ export function LoginForm() {
           <button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Signing in…' : error ? 'Try again' : 'Sign in'}
           </button>
-          <Link className="rs-auth__secondary" to="/register">Create account</Link>
+          <Link className="rs-auth__secondary rs-auth__create-account" to="/register">Create account</Link>
         </div>
       </form>
     </AuthScreen>

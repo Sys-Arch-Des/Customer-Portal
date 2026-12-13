@@ -9,9 +9,10 @@ interface AuthScreenProps {
   description: string;
   children: ReactNode;
   accountAction?: 'login' | 'register';
+  onSignIn?: () => void;
 }
 
-export function AuthScreen({ title, description, children, accountAction = 'login' }: AuthScreenProps) {
+export function AuthScreen({ title, description, children, accountAction = 'login', onSignIn }: AuthScreenProps) {
   const { isAuthenticated } = useSession();
 
   return (
@@ -28,6 +29,8 @@ export function AuthScreen({ title, description, children, accountAction = 'logi
           <nav className="rs-auth__actions" aria-label="Account">
             {isAuthenticated ? (
               <Link className="rs-auth__secondary" to="/logout">Sign out</Link>
+            ) : onSignIn ? (
+              <button className="rs-auth__secondary" type="button" onClick={onSignIn}>Sign in</button>
             ) : (
               <Link className="rs-auth__secondary" to={accountAction === 'login' ? '/login' : '/register'}>
                 {accountAction === 'login' ? 'Sign in' : 'Create account'}
