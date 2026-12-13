@@ -93,6 +93,14 @@ public class UserAccountRepository {
                 .optional();
     }
 
+    //Locks the account row: concurrent resends for one account run one after another
+    public Optional<AccountForActivation> lockAccount(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("SELECT email, status FROM user_account WHERE user_id = :userId FOR UPDATE")
+                .param("userId", userId)
+                .query(AccountForActivation.class)
+                .optional();
+    }
+
     //True if an activation token was issued within {@code interval}, measured with the database clock.
     public boolean hasRecentActivationToken(AccountShard shard, UUID userId, Duration interval) {
         return shard.jdbc().sql("""
@@ -107,12 +115,21 @@ public class UserAccountRepository {
                 .single();
     }
 
-    //Old unused links stop working once a new one is issued (they become ACTIVATION_TOKEN_INVALID)
-    public void deleteUnusedActivationTokens(AccountShard shard, UUID userId) {
+    //After a replacement link is sent, older unused links stop working (ACTIVATION_TOKEN_INVALID)
+    public void deleteOtherUnusedActivationTokens(AccountShard shard, UUID userId, UUID keepTokenId) {
         shard.jdbc().sql("""
-                DELETE FROM account_token WHERE user_id = :userId AND purpose = 'ACTIVATION' AND used_at IS NULL
+                DELETE FROM account_token
+                WHERE user_id = :userId AND purpose = 'ACTIVATION' AND used_at IS NULL AND token_id <> :keep
                 """)
                 .param("userId", userId)
+                .param("keep", keepTokenId)
+                .update();
+    }
+
+    //Removes a replacement link that was never delivered, so the previous link keeps working
+    public void deleteActivationToken(AccountShard shard, UUID tokenId) {
+        shard.jdbc().sql("DELETE FROM account_token WHERE token_id = :tokenId AND used_at IS NULL")
+                .param("tokenId", tokenId)
                 .update();
     }
 
