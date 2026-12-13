@@ -11,6 +11,12 @@ spring:
       auto-offset-reset: earliest
       enable-auto-commit: false
 
+cp:
+  messaging:
+    reply-topics:
+      - rs.pp.search.response
+      - rs.pp.rooms.response
+
 eureka:
   client:
     service-url:
