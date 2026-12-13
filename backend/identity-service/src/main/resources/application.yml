@@ -74,3 +74,11 @@ cp:
       provider: ${MAIL_PROVIDER:smtp}
       resend-api-key: ${RESEND_API_KEY:}
       from: ${MAIL_FROM:onboarding@resend.dev}
+    session:
+      jwe-key-base64: ${JWE_KEY_BASE64:}
+      access-ttl: 15m
+      refresh-ttl: 7d
+    lockout:
+      max-failures: 5
+      window: 60s
+      duration: 15m
