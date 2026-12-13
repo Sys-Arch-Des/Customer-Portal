@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTokenProvider } from '../../../shared/http/httpClient';
+import { readActivationLink } from '../hooks/activationLink';
 import { authService } from './authService';
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -40,16 +41,26 @@ describe('auth service through shared HTTP', () => {
     await expect(authService.register(input)).rejects.toMatchObject({ status: 422, error: { fieldErrors } });
   });
 
-  it('sends the activation code in the body and passes through a used-code error', async () => {
+  it('reads the code from the Identity email URL and sends it only in the activation body', async () => {
+    const link = new URL('https://roomscanner.example.test/activate?token=example-code');
+    const code = readActivationLink(link.search, link.hash);
+    expect(code).toBe('example-code');
+    if (code === null) throw new Error('The activation link is missing its code.');
     fetchMock.mockResolvedValueOnce(jsonResponse({
       error: { code: 'ACTIVATION_TOKEN_ALREADY_USED', message: 'Already used', retryable: false },
     }, 409));
-    await expect(authService.activate('example-code')).rejects.toMatchObject({
+    await expect(authService.activate(code)).rejects.toMatchObject({
       error: { code: 'ACTIVATION_TOKEN_ALREADY_USED' },
     });
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/activate', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ activationToken: 'example-code' }),
     }));
+  });
+
+  it('continues accepting previously issued activation links and ignores the scrubbed URL', () => {
+    expect(readActivationLink('', '#activationToken=legacy-code')).toBe('legacy-code');
+    expect(readActivationLink('?activationToken=legacy-code', '')).toBe('legacy-code');
+    expect(readActivationLink('', '')).toBeNull();
   });
 
   it('returns login expiry and refresh expiry metadata without inferring token lifetimes', async () => {
@@ -74,6 +85,18 @@ describe('auth service through shared HTTP', () => {
     await expect(authService.refresh(tokens.refreshToken, signal)).resolves.toEqual(renewed);
     expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/refresh', expect.objectContaining({
       method: 'POST', body: JSON.stringify({ refreshToken: tokens.refreshToken }), signal,
+    }));
+  });
+
+  it('uses only the new access credential to load the customer profile after refresh', async () => {
+    const profile = { customerId: 'c-test', email: 'guest@example.test' };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: profile }));
+    const { signal } = new AbortController();
+    await expect(authService.getCurrentCustomer('fixture-next', signal)).resolves.toEqual({
+      id: profile.customerId, role: 'CUSTOMER',
+    });
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/customers/me', expect.objectContaining({
+      method: 'GET', headers: expect.objectContaining({ Authorization: 'Bearer fixture-next' }), signal,
     }));
   });
 

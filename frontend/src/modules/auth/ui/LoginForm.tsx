@@ -1,6 +1,8 @@
-import type { FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useState, type FormEvent } from 'react';
+import { Link, Navigate } from 'react-router-dom';
+import { useSession } from '../../../state/session/useSession';
 import { useLogin } from '../hooks/useLogin';
+import { AuthPasswordInput } from './AuthPasswordInput';
 import { AuthScreen } from './AuthScreen';
 
 const fields = [
@@ -9,67 +11,114 @@ const fields = [
 ] as const;
 
 export function LoginForm() {
-  const { submit, isSubmitting, fieldErrors, error, errorCode, sessionExpired } = useLogin();
-  const navigate = useNavigate();
+  const { submit, isSubmitting, fieldErrors, error, errorCode, clearError } = useLogin();
+  const { isAuthenticated, sessionExpired, restoreStatus, retryRestore } = useSession();
+  const [showForm, setShowForm] = useState(false);
   const temporarilyLocked = errorCode === 'ACCOUNT_LOCKED';
   const unavailable = errorCode === 'SIGN_IN_UNAVAILABLE';
-  const showExpiry = sessionExpired && !error;
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const signedIn = await submit({
+    void submit({
       identifier: String(form.get('identifier') ?? '').trim(),
       password: String(form.get('password') ?? ''),
     });
-    if (signedIn) navigate('/', { replace: true });
+  }
+
+  if (isAuthenticated) return <Navigate to="/" replace />;
+
+  if (restoreStatus === 'restoring') {
+    return (
+      <AuthScreen title="Restoring your session" description="Checking whether you’re still signed in." accountAction="register">
+        <p className="rs-auth__message" role="status">One moment…</p>
+      </AuthScreen>
+    );
+  }
+
+  if (restoreStatus === 'failed' && !showForm) {
+    return (
+      <AuthScreen title="We couldn’t restore your session" description="Try reconnecting or sign in again." accountAction="register">
+        <section className="rs-auth__message rs-auth__message--warning" role="alert">
+          <h2>Connection unavailable</h2>
+          <p>Check your connection and try again.</p>
+          <div className="rs-auth__form-actions">
+            <button className="rs-auth__primary" type="button" onClick={retryRestore}>Try again</button>
+            <button className="rs-auth__secondary" type="button" onClick={() => setShowForm(true)}>Sign in</button>
+          </div>
+        </section>
+      </AuthScreen>
+    );
+  }
+
+  if (sessionExpired && !showForm) {
+    return (
+      <AuthScreen title="Sign in to continue" description="Your session has ended.">
+        <section className="rs-auth__message rs-auth__message--warning" role="status">
+          <h2>Your session has expired</h2>
+          <p>Sign in to access your account or return to public room search.</p>
+          <div className="rs-auth__form-actions">
+            <button className="rs-auth__primary" type="button" onClick={() => setShowForm(true)}>Sign in</button>
+            <Link className="rs-auth__secondary" to="/">Find a stay</Link>
+          </div>
+        </section>
+      </AuthScreen>
+    );
+  }
+
+  if (temporarilyLocked || unavailable) {
+    return (
+      <AuthScreen
+        title={temporarilyLocked ? 'Try signing in again later' : 'Sign-in is temporarily unavailable'}
+        description={temporarilyLocked
+          ? 'Your account is temporarily locked after several unsuccessful attempts.'
+          : 'Your account details are unchanged.'}
+      >
+        <section className="rs-auth__message rs-auth__message--warning" role="alert">
+          <h2>{temporarilyLocked ? 'Too many attempts' : 'Please try again shortly'}</h2>
+          <p>{temporarilyLocked
+            ? 'Try signing in again when the lockout ends.'
+            : 'Wait a moment before attempting to sign in again.'}</p>
+          <button className="rs-auth__secondary" type="button" onClick={clearError}>Back to sign in</button>
+        </section>
+      </AuthScreen>
+    );
   }
 
   return (
     <AuthScreen
-      title={temporarilyLocked ? 'Try signing in again later'
-        : unavailable ? 'Sign-in is temporarily unavailable'
-          : showExpiry ? 'Sign in to continue' : 'Welcome back'}
-      description={temporarilyLocked ? 'Your account is temporarily locked after several unsuccessful attempts.'
-        : showExpiry ? 'Your session has ended.' : 'Sign in with your email address or phone number.'}
-      accountAction="register"
+      title="Welcome back"
+      description="Sign in with your email address or phone number."
+      accountAction={error ? 'login' : 'register'}
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
-        {showExpiry && (
-          <section className="rs-auth__message" role="status">
-            <h2>Your session has expired</h2>
-            <p>Sign in to access your account or return to <Link to="/">Find a stay</Link>.</p>
-          </section>
-        )}
         {error && (
           <div className="rs-auth__message rs-auth__message--error" role="alert">
-            <h2>{temporarilyLocked ? 'Too many attempts' : 'Sign-in failed'}</h2>
-            <p>{error}</p>
+            <h2>Sign-in failed</h2>
+            <p>{errorCode === 'INVALID_CREDENTIALS' ? 'Check your email or phone number and password, then try again.' : error}</p>
             {errorCode === 'ACCOUNT_NOT_ACTIVATED' && <Link to="/activate">Activate your account</Link>}
           </div>
         )}
         <h2>Sign in</h2>
         <div className="rs-auth__fields">
-          {fields.map(({ name, label, type, autoComplete }) => (
-            <div key={name}>
-              <label htmlFor={name}>{label}</label>
-              <input
-                id={name}
-                name={name}
-                type={type}
-                autoComplete={autoComplete}
-                disabled={isSubmitting}
-                required
-                aria-invalid={Boolean(fieldErrors[name])}
-                aria-describedby={fieldErrors[name] ? name + '-error' : undefined}
-              />
-              {fieldErrors[name] && (
-                <p className="rs-auth__field-error" id={name + '-error'}>{fieldErrors[name]}</p>
-              )}
-            </div>
-          ))}
+          {fields.map(({ name, label, type, autoComplete }) => {
+            const fieldError = fieldErrors[name];
+            const errorId = name + '-error';
+            const props = {
+              id: name, name, autoComplete, disabled: isSubmitting, required: true,
+              'aria-invalid': Boolean(fieldError),
+              'aria-describedby': fieldError ? errorId : undefined,
+            };
+            return (
+              <div key={name}>
+                <label htmlFor={name}>{label}</label>
+                {type === 'password' ? <AuthPasswordInput {...props} /> : <input {...props} type={type} />}
+                {fieldError && <p className="rs-auth__field-error" id={errorId}>{fieldError}</p>}
+              </div>
+            );
+          })}
         </div>
-        <div className="rs-auth__form-actions">
+        <div className="rs-auth__form-actions rs-auth__form-actions--stack-mobile">
           <button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Signing in…' : error ? 'Try again' : 'Sign in'}
           </button>

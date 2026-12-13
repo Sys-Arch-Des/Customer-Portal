@@ -7,8 +7,10 @@
   --auth-accent: #bfb21a;
   --auth-accent-hover: #b0a418;
   --auth-danger: #a33326;
-  --auth-danger-bg: #fbefed;
+  --auth-danger-bg: #fcf0ed;
   --auth-success-bg: #eef6ef;
+  --auth-warning-bg: #fbf5e5;
+  --auth-warning: #795b14;
   display: flex;
   min-height: 100vh;
   flex-direction: column;
@@ -32,7 +34,7 @@
 
 .rs-auth__bar {
   display: flex;
-  min-height: 4rem;
+  min-height: 3.9375rem;
   padding-inline: clamp(1rem, 3.75vw, 2.625rem);
   flex-wrap: wrap;
   align-items: center;
@@ -76,6 +78,10 @@
   margin-inline-start: auto;
 }
 
+.rs-auth__actions > a {
+  min-width: 7.4375rem;
+}
+
 .rs-auth__main {
   flex: 1;
   padding-block: clamp(1.5rem, 3.5vw, 2.4375rem) 1.75rem;
@@ -92,6 +98,8 @@
 
 .rs-auth__heading p {
   margin: 0;
+  line-height: 1.4375rem;
+  overflow-wrap: anywhere;
 }
 
 .rs-auth h1 {
@@ -124,9 +132,17 @@
   gap: 1rem;
 }
 
+.rs-auth .auth-form {
+  gap: 0.75rem;
+}
+
 .rs-auth__fields {
   max-width: 51.75rem;
   row-gap: 0.875rem;
+}
+
+.rs-auth__fields + .rs-auth__form-actions {
+  margin-top: 0.25rem;
 }
 
 .rs-auth__fields--pairs {
@@ -139,6 +155,7 @@
   font-family: Inter, system-ui, sans-serif;
   font-size: 0.8125rem;
   font-weight: 600;
+  line-height: 1.125rem;
 }
 
 .rs-auth input,
@@ -166,7 +183,7 @@
 
 .rs-auth__primary,
 .rs-auth__secondary,
-.rs-auth .auth-form button {
+.rs-auth .auth-form button[type='submit'] {
   display: inline-flex;
   min-height: 2.75rem;
   box-sizing: border-box;
@@ -180,8 +197,19 @@
   font-family: Inter, system-ui, sans-serif;
   font-size: 0.875rem;
   font-weight: 600;
+  line-height: 1.125rem;
   text-decoration: none;
   cursor: pointer;
+}
+
+.rs-auth .rs-auth__primary,
+.rs-auth .auth-form button[type='submit'] {
+  color: #191811;
+}
+
+.rs-auth__form-actions > :is(a, button),
+.rs-auth__message .rs-auth__secondary {
+  min-width: 7rem;
 }
 
 .rs-auth__secondary {
@@ -195,8 +223,30 @@
 }
 
 .rs-auth__primary:hover,
-.rs-auth .auth-form button:hover:not(:disabled) {
+.rs-auth .auth-form button[type='submit']:hover:not(:disabled) {
   background: var(--auth-accent-hover);
+}
+
+.rs-auth__password {
+  position: relative;
+}
+
+.rs-auth__password input {
+  padding-inline-end: 4rem;
+}
+
+.rs-auth__password-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0.125rem;
+  min-width: 3.75rem;
+  border: 0;
+  border-radius: 0.375rem;
+  background: transparent;
+  color: var(--auth-muted);
+  font-family: Inter, system-ui, sans-serif;
+  font-size: 0.75rem;
+  cursor: pointer;
 }
 
 .rs-auth .auth-form button:disabled {
@@ -206,23 +256,35 @@
 
 .rs-auth__message {
   margin: 0 0 1rem;
-  padding: 0.75rem 0.875rem;
+  padding: 0.9375rem;
   border-radius: 0.375rem;
   background: var(--auth-panel);
 }
 
 .rs-auth__message h2 {
+  color: #62645d;
   font-size: 1rem;
+  line-height: 1.3125rem;
 }
 
 .rs-auth__message > p {
-  margin: 0.5rem 0 0.875rem;
+  margin: 0.4375rem 0 0.8125rem;
+  color: var(--auth-muted);
+  line-height: 1.375rem;
 }
 
 .rs-auth__message--error,
-.rs-auth .auth-form > [role='alert'] {
+.rs-auth__message--error h2 {
   background: var(--auth-danger-bg);
   color: var(--auth-danger);
+}
+
+.rs-auth__message--warning {
+  background: var(--auth-warning-bg);
+}
+
+.rs-auth__message--warning h2 {
+  color: var(--auth-warning);
 }
 
 .rs-auth__message--success {
@@ -233,14 +295,19 @@
   color: #28613d;
 }
 
-.rs-auth__field-error,
-.rs-auth__hint {
+.rs-auth__field-error {
   margin: 0.375rem 0 0;
   font-size: 0.875rem;
+  color: var(--auth-danger);
 }
 
-.rs-auth__field-error {
-  color: var(--auth-danger);
+.rs-auth__hint {
+  margin: 0.75rem 0 0.1875rem;
+  line-height: 1.375rem;
+}
+
+.rs-auth__hint span {
+  display: block;
 }
 
 @media (max-width: 44rem) {
@@ -251,11 +318,38 @@
 }
 
 @media (max-width: 37.5rem) {
+  .rs-auth__container {
+    padding-inline: 1rem;
+  }
+
   .rs-auth__bar {
     gap: 0.5rem;
   }
 
+  .rs-auth__main {
+    padding-top: 1.5625rem;
+  }
+
+  .rs-auth__heading {
+    margin-bottom: 1.3125rem;
+  }
+
   .rs-auth__fields--pairs {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rs-auth__hint,
+  .rs-auth__message > p {
+    font-size: 0.9375rem;
+  }
+
+  .rs-auth__form-actions--stack-mobile {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.625rem;
+  }
+
+  .rs-auth__form-actions--stack-mobile > button[type='submit'] {
+    width: 100%;
   }
 }

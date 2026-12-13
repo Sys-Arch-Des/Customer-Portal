@@ -21,9 +21,9 @@ The desktop and mobile layouts follow the [RoomScanner register and sign-in fram
 | `/login` | HTTP-03, sign in using email or international phone |
 | `/logout` | HTTP-06, request server revocation and immediately clear local session state |
 
-Activation can start from a pasted code or a link to `/activate#activationToken=…`. The page also accepts the same parameter in the query string and removes it from the address bar before the customer submits. The final email link format needs confirmation with Identity.
+Identity emails a link to `/activate?token=…`. Opening the link fills the activation code and replaces the browser URL with `/activate`. The endpoint is called when the customer confirms activation. Customers may also paste a code, and older links using `activationToken` still work. If the registration response reports that email delivery failed, the page directs the customer to support. Identity does not yet provide a resend endpoint.
 
-The application session provider calls HTTP-05 before the access expiry returned by the server. The frontend expects `accessToken` and `accessTokenExpiresAt` on refresh and replaces the refresh token only when the server supplies one. Confirm this response with Identity before live integration. The access JWE and expiry stay in memory, and only the refresh token goes in `sessionStorage`.
+The session provider calls HTTP-05 on reload when a refresh token is present and before the access expiry returned by the server. On reload it identifies the signed-in customer through HTTP-07 (`GET /api/v1/customers/me`). The frontend expects `accessToken` and `accessTokenExpiresAt` on refresh and replaces the refresh token only when the server supplies one. Confirm this response with Identity before live integration. The access JWE and expiry stay in memory, and only the refresh token goes in `sessionStorage`.
 
 ## Verification
 

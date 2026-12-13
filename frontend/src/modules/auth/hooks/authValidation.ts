@@ -6,13 +6,20 @@ export const residenceCountries = [
 ] as const;
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const registrationEmailPattern = /^[a-z\d_-]+@[a-z\d_-]+(?:\.[a-z\d_-]+)+$/i;
 const phonePattern = /^\+[1-9]\d{1,14}$/;
 
 export const passwordHint = 'Use at least 8 characters, with one uppercase letter, one number and one special character.';
 
+export function normalizePhone(phone: string) {
+  return phone.replace(/[\s-]/g, '');
+}
+
 export function validateRegistration(input: RegisterInput, repeatPassword: string): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (input.email.length >= 255 || !emailPattern.test(input.email)) errors.email = 'Enter a valid email address.';
+  if (input.email.length >= 255 || !registrationEmailPattern.test(input.email)) {
+    errors.email = 'Use one @ and a dot in the domain. Use letters, numbers, hyphens or underscores, and fewer than 255 characters.';
+  }
   if (!phonePattern.test(input.phone)) errors.phone = 'Use an international number, for example +84912345678.';
   if (!residenceCountries.some(({ value }) => value === input.countryOfResidence)) {
     errors.countryOfResidence = 'Choose your country of residence.';

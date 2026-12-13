@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { validateLogin, validateRegistration } from './authValidation';
+import { normalizePhone, validateLogin, validateRegistration } from './authValidation';
 
 describe('auth form validation', () => {
-  it('accepts registration for a supported country and international phone', () => {
+  it('accepts the formatted international phone shown in the registration design', () => {
+    const phone = normalizePhone('+84 912-345-678');
+    expect(phone).toBe('+84912345678');
     expect(validateRegistration({
-      email: 'guest@example.test', phone: '+84912345678',
+      email: 'guest@example.test', phone,
       countryOfResidence: 'VN', birthday: '2000-06-15', password: 'Example1!',
     }, 'Example1!')).toEqual({});
   });

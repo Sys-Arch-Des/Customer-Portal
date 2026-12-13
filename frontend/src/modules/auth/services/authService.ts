@@ -56,6 +56,14 @@ export const authService = {
   refresh(refreshToken: string, signal: AbortSignal) {
     return http.post<RefreshResult>(API.auth.refresh, { refreshToken }, { signal });
   },
+  async getCurrentCustomer(accessToken: string, signal: AbortSignal) {
+    const { customerId } = await http.get<{ customerId: string }>(API.currentCustomer, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      signal,
+    });
+    if (!customerId) throw new Error('The server did not return a customer ID.');
+    return { id: customerId, role: 'CUSTOMER' as const };
+  },
   logout(refreshToken: string) {
     return http.post<void>(API.auth.logout, { refreshToken });
   },

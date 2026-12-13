@@ -20,16 +20,15 @@ export async function performLogout(
 }
 
 export function useLogout() {
-  const { signOut, isAuthenticated } = useSession();
+  const { signOut, restoreStatus } = useSession();
   const [phase, setPhase] = useState<LogoutPhase>('ready');
 
   async function submit() {
-    if (phase !== 'ready') return;
+    if (phase !== 'ready' || restoreStatus === 'restoring') return;
 
     setPhase('signingOut');
     try {
       await performLogout(() => {
-        if (!isAuthenticated) return;
         const refreshToken = sessionStore.getRefreshToken();
         return refreshToken ? authService.logout(refreshToken) : undefined;
       }, signOut);
@@ -39,5 +38,5 @@ export function useLogout() {
     }
   }
 
-  return { phase, submit };
+  return { phase, submit, isRestoring: restoreStatus === 'restoring' };
 }

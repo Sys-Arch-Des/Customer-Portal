@@ -9,6 +9,7 @@ export const API = {
     refresh: '/api/v1/auth/refresh',
     logout: '/api/v1/auth/logout',
   },
+  currentCustomer: '/api/v1/customers/me',
   bookings: '/api/v1/bookings',
   reviews: {
     mine: '/api/v1/reviews/me',

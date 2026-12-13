@@ -3,7 +3,15 @@ import { useLogout } from '../hooks/useLogout';
 import { AuthScreen } from './AuthScreen';
 
 export function LogoutForm() {
-  const { phase, submit } = useLogout();
+  const { phase, submit, isRestoring } = useLogout();
+
+  if (isRestoring) {
+    return (
+      <AuthScreen title="Restoring your session" description="Checking whether you’re still signed in.">
+        <p className="rs-auth__message" role="status">One moment…</p>
+      </AuthScreen>
+    );
+  }
 
   if (phase === 'signedOut' || phase === 'unconfirmed') {
     return (

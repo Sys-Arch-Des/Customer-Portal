@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useSelect } from '../../../headless/select/useSelect';
 import { passwordHint, residenceCountries } from '../hooks/authValidation';
 import { useRegister } from '../hooks/useRegister';
+import { AuthPasswordInput } from './AuthPasswordInput';
 import { AuthScreen } from './AuthScreen';
 
 const contactFields = [
@@ -19,7 +20,7 @@ const accountFields = [
 
 export function RegisterForm() {
   const [country, setCountry] = useState('');
-  const { submit, isSubmitting, fieldErrors, formError, existingAccount, activationEmailSent } = useRegister();
+  const { submit, isSubmitting, fieldErrors, formError, conflictField, editContactDetails, registration } = useRegister();
   const select = useSelect({
     value: country,
     options: residenceCountries,
@@ -44,18 +45,44 @@ export function RegisterForm() {
     }, read('repeatPassword'));
   }
 
-  if (activationEmailSent !== null) {
+  if (registration?.activationEmailSent) {
     return (
-      <AuthScreen
-        title={activationEmailSent ? 'Check your email' : 'Account created'}
-        description={activationEmailSent ? 'We sent you an activation link.' : 'The activation email was not sent.'}
-      >
+      <AuthScreen title="Check your email" description={`We sent an activation link to ${registration.email}.`}>
         <section className="rs-auth__message" role="status">
           <h2>Activate your account</h2>
           <p>Open the link in your inbox before signing in. Check your spam folder if it doesn’t arrive.</p>
           <div className="rs-auth__form-actions">
             <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
             <Link to="/activate">Enter an activation code</Link>
+          </div>
+        </section>
+      </AuthScreen>
+    );
+  }
+
+  if (registration) {
+    return (
+      <AuthScreen title="Your account is pending activation" description="We couldn’t send the activation email.">
+        <section className="rs-auth__message rs-auth__message--warning" role="status">
+          <h2>Get a new activation link</h2>
+          <p>Contact RoomScanner support and have your sign-up email ready. Once your account is active, you can sign in.</p>
+          <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
+        </section>
+      </AuthScreen>
+    );
+  }
+
+  if (conflictField) {
+    return (
+      <AuthScreen title="This account already exists" description="An account already uses the details you entered.">
+        <section className="rs-auth__message rs-auth__message--error" role="alert">
+          <h2>{conflictField === 'email' ? 'Email address already in use' : 'Phone number already in use'}</h2>
+          <p>Sign in to your existing account or register with different contact details.</p>
+          <div className="rs-auth__form-actions">
+            <Link className="rs-auth__primary" to="/login">Sign in</Link>
+            <button className="rs-auth__secondary" type="button" onClick={editContactDetails}>
+              Edit registration
+            </button>
           </div>
         </section>
       </AuthScreen>
@@ -71,37 +98,37 @@ export function RegisterForm() {
   }) {
     const error = fieldErrors[name];
     const errorId = name + '-error';
+    const props = {
+      id: name, name, required, autoComplete, disabled: isSubmitting,
+      placeholder: name === 'phone' ? '+84 912 345 678' : undefined,
+      'aria-invalid': Boolean(error),
+      'aria-describedby': error ? errorId : undefined,
+    };
     return (
       <div key={name}>
         <label htmlFor={name}>{label}</label>
-        <input
-          id={name}
-          name={name}
-          type={type}
-          required={required}
-          autoComplete={autoComplete}
-          disabled={isSubmitting}
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? errorId : undefined}
-        />
+        {type === 'password' ? <AuthPasswordInput {...props} /> : <input {...props} type={type} />}
         {error && <p className="rs-auth__field-error" id={errorId}>{error}</p>}
       </div>
     );
   }
 
   const hasFieldErrors = Object.keys(fieldErrors).length > 0;
-  const heading = existingAccount ? 'This account already exists'
-    : hasFieldErrors ? 'Check your account details' : 'Create an account';
-  const description = existingAccount ? 'Sign in to your existing account or update your contact details.'
-    : hasFieldErrors ? 'Update the highlighted fields, then submit the form again.'
-      : 'Book rooms and manage your stays with RoomScanner.';
+  const heading = hasFieldErrors ? 'Check your account details' : 'Create an account';
+  const description = hasFieldErrors ? 'Update the highlighted fields, then submit the form again.'
+    : 'Book rooms and manage your stays with RoomScanner.';
 
   return (
     <AuthScreen title={heading} description={description}>
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         <div>
           <h2>Your details</h2>
-          <p className="rs-auth__hint">{passwordHint} Use your international dialing code for the phone number.</p>
+          {!hasFieldErrors && (
+            <p className="rs-auth__hint">
+              <span>{passwordHint}</span>
+              <span>Use your international dialing code for the phone number.</span>
+            </p>
+          )}
         </div>
         <div className="rs-auth__fields rs-auth__fields--pairs">
           {contactFields.map((field) => renderField({ ...field, required: true }))}
@@ -128,7 +155,7 @@ export function RegisterForm() {
           {accountFields.map(renderField)}
         </div>
         {formError && <p className="rs-auth__message rs-auth__message--error" role="alert">{formError}</p>}
-        <div className="rs-auth__form-actions">
+        <div className="rs-auth__form-actions rs-auth__form-actions--stack-mobile">
           <button type="submit" disabled={isSubmitting}>
             {isSubmitting ? 'Creating account…' : hasFieldErrors ? 'Fix details' : 'Create account'}
           </button>

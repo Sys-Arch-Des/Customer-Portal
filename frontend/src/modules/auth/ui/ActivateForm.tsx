@@ -3,7 +3,7 @@ import { useActivate } from '../hooks/useActivate';
 import { AuthScreen } from './AuthScreen';
 
 export function ActivateForm() {
-  const { code, setCode, isActivating, isActive, error, linkUnavailable, submit } = useActivate();
+  const { code, setCode, isActivating, isActive, error, linkUnavailable, submit, useDifferentCode } = useActivate();
 
   if (isActive) {
     return (
@@ -17,18 +17,25 @@ export function ActivateForm() {
     );
   }
 
-  return (
-    <AuthScreen
-      title={linkUnavailable ? 'This activation link is unavailable' : 'Activate your account'}
-      description={linkUnavailable ? 'It may have expired or already been used.' : 'Use the code from your activation email.'}
-    >
-      {linkUnavailable && (
-        <section className="rs-auth__message rs-auth__message--error" role="alert">
+  if (linkUnavailable) {
+    return (
+      <AuthScreen title="This activation link is unavailable" description="It may have expired or already been used.">
+        <section className="rs-auth__message rs-auth__message--warning" role="alert">
           <h2>Check activation status</h2>
-          <p>{error} Try signing in if your account is already active.</p>
-          <Link className="rs-auth__secondary" to="/login">Try signing in</Link>
+          <p>{error} Try signing in if your account is already active. If you still can’t sign in, contact support.</p>
+          <div className="rs-auth__form-actions">
+            <Link className="rs-auth__primary" to="/login">Back to sign in</Link>
+            <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
+              Enter a different code
+            </button>
+          </div>
         </section>
-      )}
+      </AuthScreen>
+    );
+  }
+
+  return (
+    <AuthScreen title="Activate your account" description="Use the code from your activation email.">
       <form className="auth-form" onSubmit={(event) => { event.preventDefault(); void submit(); }} noValidate>
         <div className="rs-auth__fields">
           <div>
@@ -42,18 +49,18 @@ export function ActivateForm() {
               value={code}
               onChange={(event) => setCode(event.currentTarget.value)}
               aria-invalid={Boolean(error)}
-              aria-describedby={error && !linkUnavailable ? 'activation-error' : undefined}
+              aria-describedby={error ? 'activation-error' : undefined}
             />
-            {error && !linkUnavailable && (
+            {error && (
               <p className="rs-auth__field-error" id="activation-error" role="alert">{error}</p>
             )}
           </div>
         </div>
-        <div className="rs-auth__form-actions">
+        <div className="rs-auth__form-actions rs-auth__form-actions--stack-mobile">
           <button type="submit" disabled={isActivating}>
             {isActivating ? 'Activating…' : 'Activate account'}
           </button>
-          {!linkUnavailable && <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>}
+          <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
         </div>
       </form>
     </AuthScreen>

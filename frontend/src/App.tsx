@@ -11,7 +11,7 @@ import { authService } from './modules/auth/services/authService';
 
 export function App() {
   return (
-    <SessionProvider refreshSession={authService.refresh}>
+    <SessionProvider refreshSession={authService.refresh} getCurrentCustomer={authService.getCurrentCustomer}>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<HomePage />} />
