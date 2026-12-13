@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { activationSupportUrl } from '../../../shared/config/activationSupport';
 import { useActivate } from '../hooks/useActivate';
 import { AuthScreen } from './AuthScreen';
 
@@ -28,6 +29,7 @@ export function ActivateForm() {
             <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
               Enter a different code
             </button>
+            {activationSupportUrl && <a href={activationSupportUrl}>Contact RoomScanner support</a>}
           </div>
         </section>
       </AuthScreen>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelect } from '../../../headless/select/useSelect';
+import { activationSupportUrl } from '../../../shared/config/activationSupport';
 import { passwordHint, residenceCountries } from '../hooks/authValidation';
 import { useRegister } from '../hooks/useRegister';
 import { AuthPasswordInput } from './AuthPasswordInput';
@@ -66,7 +67,12 @@ export function RegisterForm() {
         <section className="rs-auth__message rs-auth__message--warning" role="status">
           <h2>Get a new activation link</h2>
           <p>Contact RoomScanner support and have your sign-up email ready. Once your account is active, you can sign in.</p>
-          <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
+          <div className="rs-auth__form-actions">
+            {activationSupportUrl && (
+              <a className="rs-auth__primary" href={activationSupportUrl}>Contact RoomScanner support</a>
+            )}
+            <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
+          </div>
         </section>
       </AuthScreen>
     );

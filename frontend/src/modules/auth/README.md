@@ -21,10 +21,12 @@ The desktop and mobile layouts follow the [RoomScanner register and sign-in fram
 | `/login` | HTTP-03, sign in using email or international phone |
 | `/logout` | HTTP-06, request server revocation and immediately clear local session state |
 
-Identity emails a link to `/activate?token=…`. Opening the link fills the activation code and replaces the browser URL with `/activate`. The endpoint is called when the customer confirms activation. Customers may also paste a code, and older links using `activationToken` still work. If the registration response reports that email delivery failed, the page directs the customer to support. Identity does not yet provide a resend endpoint.
+Identity emails a link to `/activate?token=…`. Opening the link fills the activation code and replaces the browser URL with `/activate`. The endpoint is called when the customer confirms activation. Customers may also paste a code, and older links using `activationToken` still work.
+
+Identity does not yet provide a resend endpoint. Set `VITE_ACTIVATION_SUPPORT_URL` to the official HTTPS help page or a `mailto:` address before building the frontend. For local development, set it in `frontend/.env.local`; for a container, pass the build argument of the same name or set it in the Compose environment. The failed-delivery and unavailable-link screens show a direct support action when this setting is present. The link contains no customer details or activation token.
 
 The session provider calls HTTP-05 on reload when a refresh token is present and before the access expiry returned by the server. On reload it identifies the signed-in customer through HTTP-07 (`GET /api/v1/customers/me`). The frontend expects `accessToken` and `accessTokenExpiresAt` on refresh and replaces the refresh token only when the server supplies one. Confirm this response with Identity before live integration. The access JWE and expiry stay in memory, and only the refresh token goes in `sessionStorage`.
 
 ## Verification
 
-Run `npm run build` and `npm test` in `frontend/`. `authService.test.ts` covers contract requests and responses through the shared client, `authValidation.test.ts` covers input checks, and the refresh and logout tests cover session expiry and cancellation. Final validation parity and live integration depend on Issue #37 and the Identity login and refresh endpoints.
+Run `npm run build` and `npm test` in `frontend/`. `authService.test.ts` covers the Identity activation URL and contract requests and responses through the shared client. `authValidation.test.ts` covers the formatted phone input, `activationSupport.test.ts` checks the configured recovery destination, and `restoreSession.test.ts` covers refresh on reload, revoked tokens and interrupted requests. Live integration depends on Issue #37 and the Identity login and refresh endpoints.

@@ -1,0 +1,14 @@
+export function readActivationSupportUrl(value: string | undefined) {
+  if (!value?.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol === 'https:' && !url.username && !url.password) return url.href;
+    if (url.protocol === 'mailto:' && /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(url.pathname)
+        && !url.search && !url.hash) return url.href;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export const activationSupportUrl = readActivationSupportUrl(import.meta.env.VITE_ACTIVATION_SUPPORT_URL);
