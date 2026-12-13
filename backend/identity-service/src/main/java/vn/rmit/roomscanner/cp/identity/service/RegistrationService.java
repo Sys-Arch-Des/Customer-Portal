@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -95,6 +96,7 @@ public class RegistrationService {
         }
 
         AccountShard shard = shards.get(shardId);
+        AtomicBoolean writesDone = new AtomicBoolean(false);
         try {
             shard.transaction().executeWithoutResult(status -> {
                 // Cleanup claimed this user id first: our reservation is gone, so write nothing (review P1)
@@ -103,8 +105,17 @@ public class RegistrationService {
                 }
                 accounts.insertPendingAccount(shard, account);
                 accounts.insertActivationToken(shard, token.tokenId(), userId, token.hash(), expiresAt);
+                writesDone.set(true);
             });
         } catch (RuntimeException shardFailure) {
+            if (writesDone.get()) {
+                // Failed at or after COMMIT: the account may already be on the shard. Keep the route PENDING so
+                // the email and phone stay reserved; RouteRecovery reconciles it against this shard (review P1).
+                log.warn("Shard commit outcome unknown for {}: {}", userId, shardFailure.getClass().getSimpleName());
+                throw ApiException.unavailable(
+                        "We could not confirm your registration. Wait a few minutes, then request a new activation link.");
+            }
+            // Failed before COMMIT: the transaction rolled back, so the reservation can be released.
             directory.deletePending(userId);
             if (shardFailure instanceof DataAccessException) {
                 throw ApiException.unavailable("We could not create your account. Try again.");

@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,6 +136,48 @@ class RegistrationRaceTests extends IdentityTestDatabases {
                 String.class, userId)).isEqualTo("PENDING");
     }
 
+    @Test
+    void anUnknownCommitOutcomeKeepsTheReservationSoAnotherShardCannotTakeTheEmail() throws Exception {
+        String email = uniqueEmail();
+        AtomicBoolean failNextCommit = new AtomicBoolean(true);
+        // Let the VN shard transaction commit, then fail as if the commit acknowledgement was lost.
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            AccountShard shard = invocation.getArgument(0);
+            if (shard.shardId() == 1 && failNextCommit.getAndSet(false)) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        throw new IllegalStateException("commit acknowledgement lost");
+                    }
+                });
+            }
+            return result;
+        }).when(accounts).insertActivationToken(any(), any(), any(), any(), any());
+
+        assertThat(register(email, "VN")).isEqualTo(503);
+        assertThat(countAccounts(shardVn, email)).isEqualTo(1);
+        assertThat(routeState(email)).isEqualTo("PENDING");
+
+        // A retry in another country must not create a second account. It finds the VN account instead.
+        assertThat(register(email, "TH")).isEqualTo(409);
+        assertThat(countAccounts(shardTh, email)).isZero();
+        assertThat(routeState(email)).isEqualTo("ACTIVE");
+
+        // The user can still finish: once the cooldown has passed, a resend delivers a working link.
+        shardVn.update("""
+                UPDATE account_token SET created_at = created_at - interval '2 minutes'
+                WHERE user_id = (SELECT user_id FROM user_account WHERE email = ?)
+                """, email);
+        mvc.perform(post("/api/v1/auth/resend-activation").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\": \"" + email + "\"}"))
+                .andExpect(status().isAccepted());
+        mvc.perform(post("/api/v1/auth/activate").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"activationToken\": \"" + emailedTokens(email).get(0) + "\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountStatus").value("ACTIVE"));
+    }
+
     private int register(String email, String country) throws Exception {
         String json = """
                 {"email": "%s", "phone": "%s", "countryOfResidence": "%s", "birthday": "2000-06-15",
@@ -156,6 +201,11 @@ class RegistrationRaceTests extends IdentityTestDatabases {
 
     private static int countAccounts(JdbcTemplate shard, String email) {
         return shard.queryForObject("SELECT count(*) FROM user_account WHERE email = ?", Integer.class, email);
+    }
+
+    private String routeState(String email) {
+        return directory.queryForObject("SELECT routing_state FROM account_directory WHERE email_normalized = ?",
+                String.class, email);
     }
 
     //Every token mailed to this address, oldest first
