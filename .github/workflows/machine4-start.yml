@@ -35,6 +35,13 @@ jobs:
               --query "instanceView.statuses[?starts_with(code, 'PowerState/')].code | [0]" -o tsv)
             echo "Attempt ${attempt}: ${state:-unknown}"
             if [ "$state" = "PowerState/running" ]; then
+              {
+                echo "### Machine 4 · $GITHUB_EVENT_NAME on $GITHUB_REF_NAME"
+                echo "Verified PowerState/running at $(TZ=Asia/Ho_Chi_Minh date '+%F %T %Z') after $attempt checks."
+                if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+                  echo "Scheduled for 08:00 Vietnam time. Compare the run start time with the schedule."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             if [ "$attempt" -lt 60 ]; then
