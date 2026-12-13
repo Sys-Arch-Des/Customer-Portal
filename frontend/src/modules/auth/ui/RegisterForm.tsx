@@ -21,7 +21,7 @@ const accountFields = [
 
 export function RegisterForm() {
   const [country, setCountry] = useState('');
-  const { submit, isSubmitting, fieldErrors, formError, conflictField, editContactDetails, registration } = useRegister();
+  const { submit, isSubmitting, fieldErrors, formError, conflictField, draft, editContactDetails, registration } = useRegister();
   const select = useSelect({
     value: country,
     options: residenceCountries,
@@ -111,6 +111,8 @@ export function RegisterForm() {
     const errorId = name + '-error';
     const props = {
       id: name, name, required, autoComplete, disabled: isSubmitting,
+      defaultValue: name === 'email' || name === 'phone' || name === 'birthday' ? draft?.[name] : undefined,
+      autoFocus: name === draft?.focus,
       placeholder: name === 'phone' ? '+84 912 345 678' : undefined,
       'aria-invalid': Boolean(error),
       'aria-describedby': error ? errorId : undefined,

@@ -2,13 +2,35 @@ import { describe, expect, it } from 'vitest';
 import { normalizePhone, validateLogin, validateRegistration } from './authValidation';
 
 describe('auth form validation', () => {
+  const registration = {
+    email: 'guest@example.test', phone: '+84912345678',
+    countryOfResidence: 'VN', birthday: '2000-06-15', password: 'Example1!',
+  };
+
+  it.each(['+1', '+84', '+855'])('limits the national number after %s to 12 digits', (code) => {
+    const phone = code + '9'.repeat(12);
+    expect(validateRegistration({ ...registration, phone }, registration.password)).toEqual({});
+    expect(validateRegistration({ ...registration, phone: phone + '9' }, registration.password)).toHaveProperty('phone');
+  });
+
+  it.each(['+84', '+999123456'])('rejects an incomplete or unsupported dialing code in %s', (phone) => {
+    expect(validateRegistration({ ...registration, phone }, registration.password)).toHaveProperty('phone');
+  });
+
+  it.each([
+    ['ASCII', 'Aa1!' + 'a'.repeat(68)],
+    ['multibyte', 'Aa1!' + 'é'.repeat(34)],
+  ])('accepts 72 UTF-8 bytes and rejects 73 for %s passwords', (_, password) => {
+    expect(validateRegistration({ ...registration, password }, password)).toEqual({});
+    const tooLong = password + 'a';
+    expect(validateRegistration({ ...registration, password: tooLong }, tooLong).password).toContain('72 UTF-8 bytes');
+  });
+
   it('accepts the formatted international phone shown in the registration design', () => {
-    const phone = normalizePhone('+84 912-345-678');
+    const phone = normalizePhone('+84 912 345 678');
     expect(phone).toBe('+84912345678');
-    expect(validateRegistration({
-      email: 'guest@example.test', phone,
-      countryOfResidence: 'VN', birthday: '2000-06-15', password: 'Example1!',
-    }, 'Example1!')).toEqual({});
+    expect(normalizePhone('+84 912-345-678')).toBe(phone);
+    expect(validateRegistration({ ...registration, phone }, registration.password)).toEqual({});
   });
 
   it('reports invalid registration values by field', () => {

@@ -27,6 +27,12 @@ Activation resend is tracked separately in Identity. The failed-delivery and una
 
 The session provider calls HTTP-05 on reload when a refresh token is present and before the access expiry returned by the server. On reload it identifies the signed-in customer through HTTP-07 (`GET /api/v1/customers/me`). The frontend expects `accessToken` and `accessTokenExpiresAt` on refresh and replaces the refresh token only when the server supplies one. Confirm this response with Identity before live integration. The access JWE and expiry stay in memory, and only the refresh token goes in `sessionStorage`.
 
+`RequireSession` keeps the requested route while showing restoration, retry or sign-in. My Reviews mounts only after authentication succeeds.
+
+Registration limits passwords to 72 UTF-8 bytes and phone numbers to 1–12 digits after the international calling code. When Identity updates libphonenumber, compare `hooks/callingCodes.ts` with the sorted output of `PhoneNumberUtil.getInstance().getSupportedCallingCodes()`. After a duplicate email or phone response, editing restores the contact details, birthday and country in memory. Passwords and passport numbers must be entered again.
+
 ## Verification
+
+`App.test.tsx` mounts the SPA with simulated API responses. It checks the first authenticated reviews request on reload, a revoked refresh token, validation before registration and editing after both contact conflicts.
 
 Run `npm run build` and `npm test` in `frontend/`. `authService.test.ts` covers the Identity activation URL and contract requests and responses through the shared client. `authValidation.test.ts` covers the formatted phone input, `activationSupport.test.ts` checks the configured recovery destination, and `restoreSession.test.ts` covers refresh on reload, revoked tokens and interrupted requests. Live integration depends on Issue #37 and the Identity login and refresh endpoints.

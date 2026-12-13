@@ -7,11 +7,15 @@ const registrationFields = new Set<string>([
   'email', 'phone', 'countryOfResidence', 'birthday', 'password', 'passportNumber',
 ]);
 
+type ContactField = 'email' | 'phone';
+type RegistrationDraft = Pick<RegisterInput, ContactField | 'birthday'> & { focus: ContactField };
+
 export function useRegister() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState('');
-  const [conflictField, setConflictField] = useState<'email' | 'phone' | null>(null);
+  const [conflictField, setConflictField] = useState<ContactField | null>(null);
+  const [draft, setDraft] = useState<RegistrationDraft | null>(null);
   const [registration, setRegistration] = useState<Awaited<ReturnType<typeof authService.register>> | null>(null);
 
   function editContactDetails() {
@@ -33,13 +37,20 @@ export function useRegister() {
     setIsSubmitting(true);
 
     try {
-      setRegistration(await authService.register(details));
+      const result = await authService.register(details);
+      setDraft(null);
+      setRegistration(result);
     } catch (error) {
       if (error instanceof HttpError) {
         const conflictField = error.error.code === 'EMAIL_ALREADY_IN_USE' ? 'email'
           : error.error.code === 'PHONE_ALREADY_IN_USE' ? 'phone' : null;
-        setConflictField(conflictField);
-        if (conflictField) return;
+        if (conflictField) {
+          // Preserve the displayed phone format, but never retain passwords or passport details.
+          const { email, phone, birthday } = input;
+          setDraft({ email, phone, birthday, focus: conflictField });
+          setConflictField(conflictField);
+          return;
+        }
         const errors = error.error.fieldErrors ?? [];
         const matchingErrors = errors.filter(({ field }) => registrationFields.has(field));
         const messages = Object.fromEntries(matchingErrors.map(({ field, message }) => [field, message]));
@@ -56,5 +67,5 @@ export function useRegister() {
     }
   }
 
-  return { submit, isSubmitting, fieldErrors, formError, conflictField, editContactDetails, registration };
+  return { submit, isSubmitting, fieldErrors, formError, conflictField, draft, editContactDetails, registration };
 }
