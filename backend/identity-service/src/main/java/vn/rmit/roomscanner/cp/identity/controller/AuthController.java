@@ -19,16 +19,22 @@ import vn.rmit.roomscanner.cp.identity.dto.RegisterRequest;
 import vn.rmit.roomscanner.cp.identity.dto.RegisterResponse;
 import vn.rmit.roomscanner.cp.identity.service.ActivationService;
 import vn.rmit.roomscanner.cp.identity.service.RegistrationService;
+import vn.rmit.roomscanner.cp.identity.dto.ResendActivationRequest;
+import vn.rmit.roomscanner.cp.identity.dto.ResendActivationResponse;
+import vn.rmit.roomscanner.cp.identity.service.ResendActivationService;
 
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
     private final RegistrationService registration;
     private final ActivationService activation;
+    private final ResendActivationService resendActivation;
 
-    public AuthController(RegistrationService registration, ActivationService activation) {
+    public AuthController(RegistrationService registration, ActivationService activation,
+            ResendActivationService resendActivation) {
         this.registration = registration;
         this.activation = activation;
+        this.resendActivation = resendActivation;
     }
 
     @PostMapping("/register")
@@ -42,7 +48,14 @@ public class AuthController {
         return new DataResponse<>(activation.activate(request.activationToken()));
     }
 
-    /** Country-of-residence list for the register form (CP-REG-S04). */
+    @PostMapping("/resend-activation")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public DataResponse<ResendActivationResponse> resendActivation(
+            @Valid @RequestBody ResendActivationRequest request) {
+        resendActivation.resend(request.email());
+        return new DataResponse<>(ResendActivationResponse.ACCEPTED);
+    }
+
     @GetMapping("/countries")
     public DataResponse<List<CountryOption>> countries() {
         return new DataResponse<>(registration.countries());

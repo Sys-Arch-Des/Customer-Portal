@@ -15,24 +15,28 @@ import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.repository.UserAccountRepository;
+import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
 
 @Service
 public class ActivationService {
     private final AccountDirectoryRepository directory;
     private final AccountShardRegistry shards;
     private final UserAccountRepository accounts;
+    private final RouteRecovery recovery;
     private final Clock clock = Clock.systemUTC();
 
     public ActivationService(AccountDirectoryRepository directory, AccountShardRegistry shards,
-            UserAccountRepository accounts) {
+            UserAccountRepository accounts, RouteRecovery recovery) {
         this.directory = directory;
         this.shards = shards;
         this.accounts = accounts;
+        this.recovery = recovery;
     }
 
     public ActivateResponse activate(String rawToken) {
         UUID userId = ActivationTokens.userIdOf(rawToken).orElseThrow(ActivationService::invalidToken);
-        short shardId = directory.findActiveShardForUser(userId).orElseThrow(ActivationService::invalidToken);
+        DirectoryRoute route = directory.findRoute(userId).orElseThrow(ActivationService::invalidToken);
+        short shardId = recovery.resolveShard(route).orElseThrow(ActivationService::invalidToken);
         AccountShard shard = shards.get(shardId);
         byte[] hash = ActivationTokens.hash(rawToken);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);   // the precision Postgres keeps

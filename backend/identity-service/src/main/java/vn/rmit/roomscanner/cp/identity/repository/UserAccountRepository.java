@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository;
 
 import vn.rmit.roomscanner.cp.identity.domain.NewUserAccount;
 import vn.rmit.roomscanner.cp.identity.domain.StoredToken;
+import java.time.Duration;
+import vn.rmit.roomscanner.cp.identity.domain.AccountForActivation;
 
 @Repository
 public class UserAccountRepository {
@@ -75,6 +77,43 @@ public class UserAccountRepository {
                 .param("userId", userId)
                 .update();
         return updated == 1;
+    }
+
+    public boolean exists(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("SELECT EXISTS (SELECT 1 FROM user_account WHERE user_id = :userId)")
+                .param("userId", userId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    public Optional<AccountForActivation> findAccount(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("SELECT email, status FROM user_account WHERE user_id = :userId")
+                .param("userId", userId)
+                .query(AccountForActivation.class)
+                .optional();
+    }
+
+    //True if an activation token was issued within {@code interval}, measured with the database clock.
+    public boolean hasRecentActivationToken(AccountShard shard, UUID userId, Duration interval) {
+        return shard.jdbc().sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM account_token
+                    WHERE user_id = :userId AND purpose = 'ACTIVATION'
+                      AND created_at > now() - (:seconds * interval '1 second'))
+                """)
+                .param("userId", userId)
+                .param("seconds", interval.toSeconds())
+                .query(Boolean.class)
+                .single();
+    }
+
+    //Old unused links stop working once a new one is issued (they become ACTIVATION_TOKEN_INVALID)
+    public void deleteUnusedActivationTokens(AccountShard shard, UUID userId) {
+        shard.jdbc().sql("""
+                DELETE FROM account_token WHERE user_id = :userId AND purpose = 'ACTIVATION' AND used_at IS NULL
+                """)
+                .param("userId", userId)
+                .update();
     }
 
     private static OffsetDateTime utc(Instant instant) {

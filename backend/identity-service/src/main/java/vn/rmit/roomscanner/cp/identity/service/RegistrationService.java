@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,7 +20,6 @@ import vn.rmit.roomscanner.cp.identity.dto.CountryOption;
 import vn.rmit.roomscanner.cp.identity.dto.RegisterRequest;
 import vn.rmit.roomscanner.cp.identity.dto.RegisterResponse;
 import vn.rmit.roomscanner.cp.identity.error.ApiException;
-import vn.rmit.roomscanner.cp.identity.mail.ActivationMailer;
 import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
@@ -29,26 +30,30 @@ import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats.PhoneNumber;
 
 @Service
 public class RegistrationService {
+    private static final Logger log = LoggerFactory.getLogger(RegistrationService.class);
     private final AccountDirectoryRepository directory;
     private final AccountShardRegistry shards;
     private final UserAccountRepository accounts;
     private final RoutingCacheRepository routingCache;
     private final PasswordEncoder passwordEncoder;
     private final PassportCipher passportCipher;
-    private final ActivationMailer mailer;
+    private final RouteRecovery recovery;
+    private final ActivationEmailSender emailSender;    
     private final IdentitySettings settings;
     private final Clock clock = Clock.systemUTC();
 
     public RegistrationService(AccountDirectoryRepository directory, AccountShardRegistry shards,
             UserAccountRepository accounts, RoutingCacheRepository routingCache, PasswordEncoder passwordEncoder,
-            PassportCipher passportCipher, ActivationMailer mailer, IdentitySettings settings) {
+            PassportCipher passportCipher, RouteRecovery recovery, ActivationEmailSender emailSender,
+            IdentitySettings settings) {
         this.directory = directory;
         this.shards = shards;
         this.accounts = accounts;
         this.routingCache = routingCache;
         this.passwordEncoder = passwordEncoder;
         this.passportCipher = passportCipher;
-        this.mailer = mailer;
+        this.recovery = recovery;
+        this.emailSender = emailSender;
         this.settings = settings;
     }
 
@@ -78,11 +83,15 @@ public class RegistrationService {
         try {
             directory.reservePending(userId, emailNormalized, phone.e164(), shardId);
         } catch (DuplicateIdentifierException duplicate) {
-            throw duplicate.field().equals("phone")
-                    ? ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
-                            "This phone number is already registered.")
-                    : ApiException.fieldError(HttpStatus.CONFLICT, "EMAIL_ALREADY_IN_USE", "email",
-                            "This email is already registered.");
+            // An abandoned PENDING reservation must not block the email or phone forever (review P1).
+            if (!recovery.releaseAbandoned(emailNormalized, phone.e164())) {
+                throw conflict(duplicate);
+            }
+            try {
+                directory.reservePending(userId, emailNormalized, phone.e164(), shardId);
+            } catch (DuplicateIdentifierException stillTaken) {
+                throw conflict(stillTaken);
+            }
         }
 
         AccountShard shard = shards.get(shardId);
@@ -99,11 +108,24 @@ public class RegistrationService {
             throw shardFailure;
         }
 
-        directory.markActive(userId);
-        routingCache.putEmailRoute(emailNormalized, shardId);
+        try {
+            directory.markActive(userId);
+            routingCache.putEmailRoute(emailNormalized, shardId);
+        } catch (DataAccessException directoryFailure) {
+            // The account is safe on its shard. Activation or a resend finishes the route (RouteRecovery).
+            log.warn("Directory route left PENDING after the shard commit: {}",
+                    directoryFailure.getClass().getSimpleName());
+        }
 
-        String link = settings.activationLinkBaseUrl() + "?token=" + token.value();
-        boolean emailSent = mailer.sendActivation(email, link, token.tokenId());
+        boolean emailSent = emailSender.send(email, token);
         return new RegisterResponse(userId.toString(), email, "PENDING_ACTIVATION", emailSent);
+    }
+
+    private static ApiException conflict(DuplicateIdentifierException duplicate) {
+        return duplicate.field().equals("phone")
+                ? ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
+                        "This phone number is already registered.")
+                : ApiException.fieldError(HttpStatus.CONFLICT, "EMAIL_ALREADY_IN_USE", "email",
+                        "This email is already registered.");
     }
 }

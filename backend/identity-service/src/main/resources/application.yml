@@ -54,6 +54,8 @@ cp:
     port: ${REVOCATION_REDIS_PORT:6379}
   identity:
     activation-ttl: 24h
+    activation-resend-interval: 60s
+    pending-route-timeout: 5m
     activation-link-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}/activate
     passport-key-v1: ${PASSPORT_KEY_V1:}
     mail:

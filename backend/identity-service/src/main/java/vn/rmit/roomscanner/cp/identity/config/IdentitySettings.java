@@ -7,6 +7,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "cp.identity")
 public record IdentitySettings (
     Duration activationTtl,
+    Duration activationResendInterval,
+    Duration pendingRouteTimeout,
     String activationLinkBaseUrl,
     String passportKeyV1,
     Mail mail) {

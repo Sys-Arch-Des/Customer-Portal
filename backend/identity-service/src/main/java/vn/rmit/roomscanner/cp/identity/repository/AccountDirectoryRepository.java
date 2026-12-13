@@ -10,6 +10,8 @@ import org.springframework.stereotype.Repository;
 
 import vn.rmit.roomscanner.cp.identity.domain.DuplicateIdentifierException;
 import vn.rmit.roomscanner.cp.identity.dto.CountryOption;
+import java.time.Duration;
+import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
 
 @Repository
 public class AccountDirectoryRepository {
@@ -67,10 +69,44 @@ public class AccountDirectoryRepository {
                 .update();
     }
 
-    public Optional<Short> findActiveShardForUser(UUID userId) {
-        return jdbc.sql("SELECT shard_id FROM account_directory WHERE user_id = :userId AND routing_state = 'ACTIVE'")
+    public Optional<DirectoryRoute> findRoute(UUID userId) {
+        return jdbc.sql("SELECT user_id, shard_id, routing_state FROM account_directory WHERE user_id = :userId")
                 .param("userId", userId)
-                .query(Short.class)
+                .query(DirectoryRoute.class)
                 .optional();
+    }
+
+    public Optional<DirectoryRoute> findRouteByEmail(String emailNormalized) {
+        return jdbc.sql("""
+                SELECT user_id, shard_id, routing_state FROM account_directory WHERE email_normalized = :email
+                """)
+                .param("email", emailNormalized)
+                .query(DirectoryRoute.class)
+                .optional();
+    }
+
+    //PENDING routes that hold this email or this phone (at most two rows)
+    public List<DirectoryRoute> findPendingRoutes(String emailNormalized, String phoneE164) {
+        return jdbc.sql("""
+                SELECT user_id, shard_id, routing_state FROM account_directory
+                WHERE routing_state = 'PENDING' AND (email_normalized = :email OR phone_e164 = :phone)
+                """)
+                .param("email", emailNormalized)
+                .param("phone", phoneE164)
+                .query(DirectoryRoute.class)
+                .list();
+    }
+
+    //Deletes a PENDING route only if it is older than {@code timeout}, so a registration still writing its shard is never released.
+    //The age is measured with the database clock. Returns true if a row was deleted.
+    public boolean deleteAbandonedPending(UUID userId, Duration timeout) {
+        return jdbc.sql("""
+                DELETE FROM account_directory
+                WHERE user_id = :userId AND routing_state = 'PENDING'
+                  AND created_at < now() - (:seconds * interval '1 second')
+                """)
+                .param("userId", userId)
+                .param("seconds", timeout.toSeconds())
+                .update() == 1;
     }
 }
