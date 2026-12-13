@@ -214,7 +214,7 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
       PASSPORT_ENABLED: ${PASSPORT_ENABLED:-false}
       PASSPORT_KEY_V1: ${PASSPORT_KEY_V1:-}
-      JWE_KEY_BASE64: ${JWE_KEY_BASE64:?set JWE_KEY_BASE64 in .env}
+      JWE_KEY_BASE64: ${JWE_KEY_BASE64:-}
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/actuator/health"]
