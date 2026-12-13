@@ -13,6 +13,6 @@ public record IdentitySettings (
     String passportKeyV1,
     boolean passportEnabled,
     Mail mail) {
-        public record Mail (String resendApiKey, String from, boolean logLinks) {
+        public record Mail (String provider, String resendApiKey, String from) {
         }
     }
