@@ -28,6 +28,7 @@ export interface HttpRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   idempotencyKey?: string;
+  signal?: AbortSignal;
 }
 
 const SENSITIVE_QUERY_KEY = /token|password|secret|authorization|credential|jwe|jwt|api[-_]?key/i;
@@ -67,6 +68,7 @@ async function request<T>(method: Method, path: string, options: HttpRequestOpti
   const response = await fetch(baseUrl + path, {
     method,
     headers,
+    signal: options.signal,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
 
