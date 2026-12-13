@@ -7,7 +7,7 @@ Add the dependency and Spring Boot configures it; there is nothing to copy into 
 |---|---|---|
 | Envelope | `KafkaEnvelope`, `EnvelopeCodec` | `messageId`, `correlationId`, `type`, `timestamp` (UTC ISO 8601), `attempt`, `payload`. Replies carry `{"data": …}` or `{"error": …}`, never both. |
 | Operation index | `KafkaOperations` | Every request has a request topic and a reply topic (`KafkaOperation`). CP-01 and CP-05 are one-way `KafkaEvent`s. |
-| Request/reply | `RequestReplyClient` | Replies are matched by `correlationId`. The first send is followed by up to 3 resends at 5 s each, with the same `correlationId`, record key and payload. No reply, or shutdown while waiting, means `RequestOutcome.Unknown`, never a rejection. |
+| Request/reply | `RequestReplyClient` | Replies must match both `correlationId` and the operation’s `replyType`. The first send is followed by up to 3 resends at 5 s each, with the same `correlationId`, record key and payload. No reply, or shutdown while waiting, means `RequestOutcome.Unknown`, never a rejection. |
 | Outbox | `OutboxWriter`, `OutboxRelay` | The message is written in the business transaction and published after commit, at least once, with its original `messageId`, in order per record key. |
 | Inbox | `InboxDeduplicator` | A handler runs once per `messageId` and consumer. Its changes and the inbox row commit together. |
 
