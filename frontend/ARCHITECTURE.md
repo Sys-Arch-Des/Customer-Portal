@@ -28,7 +28,7 @@ C4Component
         Component(pages, "Pages", "React", "Routes and page composition")
         Component(features, "Feature modules", "React", "UI, hooks and service operations")
         Component(headless, "Headless controls", "React hooks", "Reusable behavior and accessibility")
-        Component(session, "Session provider/store", "React and sessionStorage", "Keeps access JWE in memory and refresh token in sessionStorage")
+        Component(session, "Session provider/store", "React and sessionStorage", "Stores the refresh token, keeps the access JWE in memory and schedules refresh")
         Component(http, "Shared HTTP client", "TypeScript fetch wrapper", "GET, POST, PUT, PATCH and DELETE")
     }
     System_Ext(gateway, "API Gateway", "Customer Portal backend API")
@@ -37,6 +37,7 @@ C4Component
     Rel(features, headless, "Uses behavior")
     Rel(features, http, "Calls API through services")
     Rel(session, http, "Provides in-memory access JWE")
+    Rel(session, features, "Refreshes through the injected Auth service")
     Rel(http, gateway, "Calls /api through the Nginx proxy", "HTTPS")
 ```
 
@@ -44,6 +45,7 @@ C4Component
 
 - The refresh token is stored only by `state/session/sessionStore.ts` in `sessionStorage`.
 - The access JWE is held in the session provider's React state/ref and supplied to the HTTP helper as an `Authorization` header. It is not exposed from session context or persisted.
+- The session provider schedules silent refresh from the server's access expiry and discards any in-flight refresh when the customer signs out.
 - The shared HTTP client unwraps successful `{ data: ... }` CP API envelopes before returning typed results to services.
 - Tokens, credentials, and secrets are rejected as URL query parameter names. The app does not log request URLs, headers, bodies, or token values.
 - Headless Button, TextField, Select, and RatingInput modules expose behavior/accessibility. Pages and feature UIs provide labels, markup, CSS classes, and visual states.

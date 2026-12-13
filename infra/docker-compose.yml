@@ -129,6 +129,13 @@ services:
     ports: ["127.0.0.1:${RATING_CACHE_REDIS_HOST_PORT:-6382}:6379"]
     healthcheck: *redis-health
 
+  # ------------------------------------------------------------ Mail sink for local and CI (staging and production use Resend)
+  mailpit:  # SMTP on 1025, inbox UI and API on 8025. Bound to 127.0.0.1 because the inbox holds activation links.
+    image: axllent/mailpit:v1.29
+    ports:
+      - "127.0.0.1:${MAILPIT_SMTP_HOST_PORT:-1025}:1025"
+      - "127.0.0.1:${MAILPIT_UI_HOST_PORT:-8025}:8025"
+
   # ------------------------------------------------------------ Kafka (Machine 4 in deployment)
   kafka:  # single KRaft broker (no ZooKeeper), as on Machine 4
     image: apache/kafka:4.1.1
@@ -199,6 +206,14 @@ services:
       ROUTING_REDIS_PORT: 6379
       REVOCATION_REDIS_HOST: revocation-redis
       REVOCATION_REDIS_PORT: 6379
+      MAIL_PROVIDER: ${MAIL_PROVIDER:-smtp}
+      SMTP_HOST: mailpit
+      SMTP_PORT: 1025
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      MAIL_FROM: ${MAIL_FROM:-onboarding@resend.dev}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      PASSPORT_ENABLED: ${PASSPORT_ENABLED:-false}
+      PASSPORT_KEY_V1: ${PASSPORT_KEY_V1:-}
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/actuator/health"]
@@ -206,8 +221,11 @@ services:
       discovery-server: { condition: service_healthy }
       kafka: { condition: service_healthy }
       postgres-shared: { condition: service_healthy }
+      identity-shard-vn: { condition: service_healthy }
+      identity-shard-th: { condition: service_healthy }
       routing-redis: { condition: service_healthy }
       revocation-redis: { condition: service_healthy }
+      mailpit: { condition: service_started }
 
   search-catalogue-service:
     profiles: [apps]
@@ -300,7 +318,10 @@ services:
 
   frontend:
     profiles: [apps]
-    build: { context: ../frontend }
+    build:
+      context: ../frontend
+      args:
+        VITE_ACTIVATION_SUPPORT_URL: ${VITE_ACTIVATION_SUPPORT_URL:-}
     environment:
       GATEWAY_UPSTREAM: ${GATEWAY_UPSTREAM:-http://api-gateway:8080}
     ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-5173}:80"]

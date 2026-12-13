@@ -84,3 +84,63 @@ jobs:
         if: always()
         run: docker compose --env-file .env down -v
 
+
+  # Machines 1-3 tailnet files (M2-08): resource-check boundaries and the standalone Machine 3 SPA.
+  # No tailnet node is enrolled here; that needs a one-time key (infra/tailnet/README.md).
+  tailnet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_FILE: infra/docker-compose.yml:infra/tailnet/compose.tailnet.yml
+      COMPOSE_PROFILES: apps
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resource check tests (bash and PowerShell 7, stub docker)
+        run: |
+          infra/tailnet/tests/test-check-docker.sh
+          pwsh -NoProfile -File infra/tailnet/tests/test-check-docker.ps1
+      - name: Resource check on the runner (Machine 3 minimum)
+        run: |
+          infra/tailnet/check-docker.sh m3
+          pwsh -NoProfile -File infra/tailnet/check-docker.ps1 -Machine m3
+      - name: Create a throwaway .env
+        run: |
+          umask 077
+          {
+            echo "EUREKA_USER=eureka"
+            for key in POSTGRES_PASSWORD EUREKA_PASSWORD IDENTITY_DB_PASSWORD RATING_DB_PASSWORD \
+                       MEMBERSHIP_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
+              echo "$key=$(openssl rand -hex 24)"
+            done
+          } > .env
+      - name: Render the configuration of each machine
+        run: |
+          for machine in m1 m2 m3; do
+            tag=tag:cp-backend; [ "$machine" = m3 ] && tag=tag:cp-frontend
+            TAILNET_MACHINE=$machine TAILNET_TAG=$tag docker compose --env-file .env config --quiet
+          done
+      - name: Start the Machine 3 SPA without a local Gateway
+        env:
+          TAILNET_MACHINE: m3
+          TAILNET_TAG: tag:cp-frontend
+        run: |
+          docker compose --env-file .env up -d --build --wait --wait-timeout 180 --no-deps frontend
+          curl -fsS -o /dev/null -w 'GET / -> %{http_code}\n' http://127.0.0.1:5173/
+      - name: Frontend logs
+        if: failure()
+        env: { TAILNET_MACHINE: m3, TAILNET_TAG: 'tag:cp-frontend' }
+        run: docker compose --env-file .env logs --no-color --tail 100 frontend
+      - name: Stop the SPA
+        if: always()
+        env: { TAILNET_MACHINE: m3, TAILNET_TAG: 'tag:cp-frontend' }
+        run: docker compose --env-file .env down -v
+
+  # The documented Windows command for Tri and Long runs in Windows PowerShell 5.1.
+  tailnet-windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resource check tests (Windows PowerShell 5.1, stub docker)
+        shell: cmd
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File infra\tailnet\tests\test-check-docker.ps1
