@@ -53,8 +53,9 @@ export function useLogin() {
       if (failure instanceof HttpError) {
         if (failure.status === 423 || failure.error.code === 'ACCOUNT_LOCKED') {
           setErrorCode('ACCOUNT_LOCKED');
-          setLockedUntil(lockEnd(failure));
-          setUnlockAt(serverUnlock(failure));
+          const { deadline, unlockAt } = lockTimes(failure);
+          setLockedUntil(deadline);
+          setUnlockAt(unlockAt);
           return;
         }
         setErrorCode(failure.status >= 500 ? 'SIGN_IN_UNAVAILABLE' : failure.error.code);
@@ -77,17 +78,17 @@ export function useLogin() {
   return { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, unlockAt, clearError };
 }
 
-/**
- * When the countdown ends. `Retry-After` is relative, so it is immune to a wrong device clock; `lockedUntil` is
- * an absolute server time and is used only when `Retry-After` is missing.
- */
-function lockEnd(failure: HttpError): number | null {
-  if (failure.retryAfterSeconds !== undefined) return Date.now() + failure.retryAfterSeconds * 1000;
-  const until = failure.error.lockedUntil ? Date.parse(failure.error.lockedUntil) : Number.NaN;
-  return Number.isNaN(until) ? null : until;
-}
-
-function serverUnlock(failure: HttpError): number | null {
-  const until = failure.error.lockedUntil ? Date.parse(failure.error.lockedUntil) : Number.NaN;
-  return Number.isNaN(until) ? lockEnd(failure) : until;
+/** Count down on the device clock and display the server's unlock instant. */
+function lockTimes(failure: HttpError) {
+  const now = Date.now();
+  const serverNow = failure.serverTimeMs ?? now;
+  const until = Date.parse(failure.error.lockedUntil ?? '');
+  const delay = failure.retryAfterSeconds === undefined
+    ? until - serverNow
+    : failure.retryAfterSeconds * 1000;
+  if (!Number.isFinite(delay)) return { deadline: null, unlockAt: null };
+  return {
+    deadline: now + delay,
+    unlockAt: Number.isFinite(until) ? until : serverNow + delay,
+  };
 }
