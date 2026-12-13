@@ -24,24 +24,47 @@ export function setTokenProvider(provider: TokenProvider) {
   tokenProvider = provider;
 }
 
-interface RequestOptions {
+export interface HttpRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;
   idempotencyKey?: string;
+}
+
+const SENSITIVE_QUERY_KEY = /token|password|secret|authorization|credential|jwe|jwt|api[-_]?key/i;
+
+/** Secrets belong in headers or request bodies, never in a URL that can be retained by proxies. */
+export function assertSafeApiPath(path: string): void {
+  if (!path.startsWith('/') || path.startsWith('//') || path.includes('#')) {
+    throw new TypeError('API paths must be relative paths without fragments');
+  }
+
+  const query = path.split('?', 2)[1];
+  if (!query) return;
+
+  for (const key of new URLSearchParams(query).keys()) {
+    if (SENSITIVE_QUERY_KEY.test(key)) {
+      throw new TypeError('Sensitive values must not be sent in URL query parameters');
+    }
+  }
 }
 
 /**
  * Shared REST helper (FE-S03). Every module service uses it for GET, POST, PUT, PATCH and DELETE,
  * so the bearer token, JSON handling and error mapping live in one place.
  */
-async function request<T>(method: Method, path: string, options: RequestOptions = {}): Promise<T> {
+async function request<T>(method: Method, path: string, options: HttpRequestOptions = {}): Promise<T> {
+  assertSafeApiPath(path);
   const token = tokenProvider();
-  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    ...options.headers,
+  };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
 
-  const response = await fetch(API_BASE_URL + path, {
+  const baseUrl = API_BASE_URL.replace(/\/+$/, '');
+  const response = await fetch(baseUrl + path, {
     method,
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -53,13 +76,16 @@ async function request<T>(method: Method, path: string, options: RequestOptions 
     const error: ApiError = data?.error ?? { code: 'HTTP_' + response.status, message: response.statusText, retryable: response.status >= 500 };
     throw new HttpError(response.status, error);
   }
+  if (data !== null && typeof data === 'object' && Object.hasOwn(data, 'data')) {
+    return data.data as T;
+  }
   return data as T;
 }
 
 export const http = {
-  get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, options),
-  post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('POST', path, { ...options, body }),
-  put: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PUT', path, { ...options, body }),
-  patch: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('PATCH', path, { ...options, body }),
-  delete: <T>(path: string, options?: RequestOptions) => request<T>('DELETE', path, options),
+  get: <T>(path: string, options?: Omit<HttpRequestOptions, 'body'>) => request<T>('GET', path, options),
+  post: <T>(path: string, body?: unknown, options?: HttpRequestOptions) => request<T>('POST', path, { ...options, body }),
+  put: <T>(path: string, body?: unknown, options?: HttpRequestOptions) => request<T>('PUT', path, { ...options, body }),
+  patch: <T>(path: string, body?: unknown, options?: HttpRequestOptions) => request<T>('PATCH', path, { ...options, body }),
+  delete: <T>(path: string, options?: HttpRequestOptions) => request<T>('DELETE', path, options),
 };
