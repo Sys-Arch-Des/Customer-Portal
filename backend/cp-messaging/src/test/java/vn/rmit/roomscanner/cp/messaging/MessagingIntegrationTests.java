@@ -232,6 +232,24 @@ class MessagingIntegrationTests {
     }
 
     @Test
+    void ignoresAnotherOperationsReplyOnTheSameTopicBeforeTheExpectedReply() throws Exception {
+        currentKey = "qr-shared";
+        answer = request -> {
+            // Publish both replies with the same key, so Kafka delivers the wrong type first.
+            var wrong = request.reply(KafkaOperations.PP_05_CANCEL_BOOKING.replyType(),
+                    ReplyPayload.failed(new ReplyError("NOT_FOUND", "Booking not found", false)));
+            kafkaTemplate.send(REPLY_TOPIC, currentKey, codec.encode(wrong));
+            return true;
+        };
+
+        var outcome = client.request(QUOTE, currentKey, new QuoteRequest(currentKey, "room-9"), Quote.class)
+                .get(10, TimeUnit.SECONDS);
+
+        assertThat(outcome).isInstanceOf(RequestOutcome.Success.class);
+        assertThat(((RequestOutcome.Success<Quote>) outcome).data()).isEqualTo(new Quote(currentKey, "quote-77"));
+    }
+
+    @Test
     void resendsWithTheSameCorrelationIdAndBusinessIdUntilPpReplies() throws Exception {
         answer = request -> request.attempt() == 3;
 

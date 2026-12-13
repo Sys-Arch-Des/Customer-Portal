@@ -1,4 +1,3 @@
-# select
+# Select
 
-Headless module: `use*` hook for behaviour plus a `*UI` component for presentation.
-No service calls and no imports from `src/modules`. Follow `../rating-input` as the reference.
+`useSelect` handles selected values, disabled options, and required-field validation. Pages render the select/options and own all presentation. This module has no service calls or feature imports.
