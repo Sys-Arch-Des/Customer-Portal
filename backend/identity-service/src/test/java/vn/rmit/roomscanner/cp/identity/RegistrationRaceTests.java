@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.hamcrest.Matchers.containsString;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -205,6 +206,44 @@ class RegistrationRaceTests extends IdentityTestDatabases {
         assertThat(directory.queryForObject("SELECT routing_state FROM account_directory WHERE user_id = ?",
                 String.class, writer)).isEqualTo("PENDING");
         assertThat(countAccounts(shardTh, email)).isZero();
+    }
+
+    @Test
+    void aCommitThatRolledBackAfterTheWritesExplainsHowToContinueAndFreesTheEmailAfterTheTimeout() throws Exception {
+        String email = uniqueEmail();
+        AtomicBoolean failNextCommit = new AtomicBoolean(true);
+        // The VN writes succeed, then the commit itself fails and rolls back.
+        doAnswer(invocation -> {
+            Object result = invocation.callRealMethod();
+            AccountShard shard = invocation.getArgument(0);
+            if (shard.shardId() == 1 && failNextCommit.getAndSet(false)) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void beforeCommit(boolean readOnly) {
+                        throw new IllegalStateException("commit failed");
+                    }
+                });
+            }
+            return result;
+        }).when(accounts).insertActivationToken(any(), any(), any(), any(), any());
+
+        String json = """
+                {"email": "%s", "phone": "%s", "countryOfResidence": "VN", "birthday": "2000-06-15",
+                 "password": "Passw0rd!", "passportNumber": null}
+                """.formatted(email, uniquePhone());
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.retryable").value(true))
+                .andExpect(jsonPath("$.error.message").value(containsString("register again")));
+        assertThat(countAccounts(shardVn, email)).isZero();
+        assertThat(routeState(email)).isEqualTo("PENDING");
+
+        // Once the reservation is older than pending-route-timeout, registering again succeeds.
+        directory.update("UPDATE account_directory SET created_at = now() - interval '6 minutes' "
+                + "WHERE email_normalized = ?", email);
+        assertThat(register(email, "VN")).isEqualTo(201);
+        assertThat(countAccounts(shardVn, email)).isEqualTo(1);
+        assertThat(routeState(email)).isEqualTo("ACTIVE");
     }
 
     private int register(String email, String country) throws Exception {

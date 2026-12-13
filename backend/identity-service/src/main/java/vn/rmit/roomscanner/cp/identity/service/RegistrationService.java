@@ -112,8 +112,10 @@ public class RegistrationService {
                 // Failed at or after COMMIT: the account may already be on the shard. Keep the route PENDING so
                 // the email and phone stay reserved; RouteRecovery reconciles it against this shard (review P1).
                 log.warn("Shard commit outcome unknown for {}: {}", userId, shardFailure.getClass().getSimpleName());
-                throw ApiException.unavailable(
-                        "We could not confirm your registration. Wait a few minutes, then request a new activation link.");
+                // Committed or rolled back: we cannot tell, so the message covers both (review P3).
+                throw ApiException.unavailable("We could not confirm your registration. Wait a few minutes and "
+                    + "check your email for an activation link, or request a new one. If nothing arrives, "
+                    + "register again.");
             }
             // Failed before COMMIT: the transaction rolled back, so the reservation can be released.
             directory.deletePending(userId);
