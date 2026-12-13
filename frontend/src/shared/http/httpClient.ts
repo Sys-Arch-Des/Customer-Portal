@@ -6,12 +6,28 @@ export interface ApiError {
   message: string;
   retryable: boolean;
   fieldErrors?: { field: string; message: string }[];
+  /** HTTP-03 `423 ACCOUNT_LOCKED`: when sign-in unlocks (UTC ISO 8601). */
+  lockedUntil?: string;
 }
 
 export class HttpError extends Error {
-  constructor(public readonly status: number, public readonly error: ApiError) {
+  constructor(
+    public readonly status: number,
+    public readonly error: ApiError,
+    /** Seconds from the `Retry-After` header (`429`, `423`, `503`), when the server sent one. */
+    public readonly retryAfterSeconds?: number,
+  ) {
     super(error.message);
   }
+}
+
+/** Reads `Retry-After` as delay seconds or an HTTP date. */
+export function parseRetryAfter(value: string | null, now = Date.now()): number | undefined {
+  if (!value) return undefined;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const date = Date.parse(trimmed);
+  return Number.isNaN(date) ? undefined : Math.max(0, Math.ceil((date - now) / 1000));
 }
 
 type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
@@ -76,7 +92,7 @@ async function request<T>(method: Method, path: string, options: HttpRequestOpti
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const error: ApiError = data?.error ?? { code: 'HTTP_' + response.status, message: response.statusText, retryable: response.status >= 500 };
-    throw new HttpError(response.status, error);
+    throw new HttpError(response.status, error, parseRetryAfter(response.headers.get('Retry-After')));
   }
   if (data !== null && typeof data === 'object' && Object.hasOwn(data, 'data')) {
     return data.data as T;
