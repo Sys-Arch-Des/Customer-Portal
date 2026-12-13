@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useSession } from '../../../state/session/useSession';
 import { useLogin } from '../hooks/useLogin';
@@ -10,12 +10,39 @@ const fields = [
   { name: 'password', label: 'Password', type: 'password', autoComplete: 'current-password' },
 ] as const;
 
+/** Fixed policy text (CP-LOGIN-M02). No per-account remaining-attempt count, so it reveals nothing about the account. */
+export const LOCKOUT_POLICY = '5 failed attempts within 1 minute lock sign-in for 15 minutes.';
+
+/** Re-renders once a second until `until` passes; returns the milliseconds left (0 when ended). */
+function useTimeLeft(until: number | null) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (until === null) return undefined;
+    setNow(Date.now());
+    const timer = setInterval(() => {
+      const current = Date.now();
+      setNow(current);
+      if (current >= until) clearInterval(timer);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [until]);
+  return until === null ? 0 : Math.max(0, until - now);
+}
+
+function formatTimeLeft(ms: number) {
+  const seconds = Math.ceil(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 export function LoginForm() {
-  const { submit, isSubmitting, fieldErrors, error, errorCode, clearError } = useLogin();
+  const { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, clearError } = useLogin();
   const { isAuthenticated, sessionExpired, restoreStatus, retryRestore } = useSession();
   const [showForm, setShowForm] = useState(false);
   const temporarilyLocked = errorCode === 'ACCOUNT_LOCKED';
   const unavailable = errorCode === 'SIGN_IN_UNAVAILABLE';
+  const lockTimeLeft = useTimeLeft(temporarilyLocked ? lockedUntil : null);
+  // Without a known end time the lock is shown without a countdown and the form can be reopened.
+  const stillLocked = temporarilyLocked && lockedUntil !== null && lockTimeLeft > 0;
 
   function openSignInForm() {
     setShowForm(true);
@@ -71,20 +98,40 @@ export function LoginForm() {
     );
   }
 
-  if (temporarilyLocked || unavailable) {
+  if (temporarilyLocked) {
+    const unlockAt = lockedUntil === null ? null
+      : new Date(lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return (
       <AuthScreen
-        title={temporarilyLocked ? 'Try signing in again later' : 'Sign-in is temporarily unavailable'}
-        description={temporarilyLocked
-          ? 'Your account is temporarily locked after several unsuccessful attempts.'
-          : 'Your account details are unchanged.'}
-        onSignIn={openSignInForm}
+        title={stillLocked || lockedUntil === null ? 'Sign-in is locked' : 'Sign-in is available again'}
+        description={LOCKOUT_POLICY}
+        accountAction="register"
+        onSignIn={stillLocked ? undefined : openSignInForm}
       >
         <section className="rs-auth__message rs-auth__message--warning" role="alert">
-          <h2>{temporarilyLocked ? 'Too many attempts' : 'Please try again shortly'}</h2>
-          <p>{temporarilyLocked
-            ? 'Try signing in again when the lockout ends.'
-            : 'Wait a moment before attempting to sign in again.'}</p>
+          <h2>{stillLocked || lockedUntil === null ? 'Too many attempts' : 'You can sign in again'}</h2>
+          {stillLocked ? (
+            <p>
+              Try again at {unlockAt}.{' '}
+              <span className="rs-auth__countdown" aria-hidden="true">{formatTimeLeft(lockTimeLeft)} left</span>
+            </p>
+          ) : (
+            <p>{lockedUntil === null ? 'Try signing in again when the lock ends.' : 'The lock has ended.'}</p>
+          )}
+          <button className="rs-auth__secondary" type="button" onClick={openSignInForm} disabled={stillLocked}>
+            Back to sign in
+          </button>
+        </section>
+      </AuthScreen>
+    );
+  }
+
+  if (unavailable) {
+    return (
+      <AuthScreen title="Sign-in is temporarily unavailable" description="Your account details are unchanged." onSignIn={openSignInForm}>
+        <section className="rs-auth__message rs-auth__message--warning" role="alert">
+          <h2>Please try again shortly</h2>
+          <p>Wait a moment before attempting to sign in again.</p>
           <button className="rs-auth__secondary" type="button" onClick={openSignInForm}>Back to sign in</button>
         </section>
       </AuthScreen>
@@ -103,6 +150,7 @@ export function LoginForm() {
           <div className="rs-auth__message rs-auth__message--error" role="alert">
             <h2>Sign-in failed</h2>
             <p>{errorCode === 'INVALID_CREDENTIALS' ? 'Check your email or phone number and password, then try again.' : error}</p>
+            {errorCode === 'INVALID_CREDENTIALS' && <p className="rs-auth__hint">{LOCKOUT_POLICY}</p>}
             {errorCode === 'ACCOUNT_NOT_ACTIVATED' && <Link to="/activate">Activate your account</Link>}
           </div>
         )}

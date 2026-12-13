@@ -11,6 +11,8 @@ export function useLogin() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
+  // Epoch milliseconds when a 423 ACCOUNT_LOCKED ends, or null when unknown or not locked.
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
 
   useLayoutEffect(() => () => {
     pending.current?.abort();
@@ -20,6 +22,7 @@ export function useLogin() {
   function clearError() {
     setError('');
     setErrorCode('');
+    setLockedUntil(null);
   }
 
   async function submit(input: LoginInput) {
@@ -45,6 +48,11 @@ export function useLogin() {
     } catch (failure) {
       if (attempt.signal.aborted) return;
       if (failure instanceof HttpError) {
+        if (failure.status === 423 || failure.error.code === 'ACCOUNT_LOCKED') {
+          setErrorCode('ACCOUNT_LOCKED');
+          setLockedUntil(lockEnd(failure));
+          return;
+        }
         setErrorCode(failure.status >= 500 ? 'SIGN_IN_UNAVAILABLE' : failure.error.code);
         const fields = failure.error.fieldErrors ?? [];
         const matched = fields.filter(({ field }) => field === 'identifier' || field === 'password');
@@ -62,5 +70,12 @@ export function useLogin() {
     }
   }
 
-  return { submit, isSubmitting, fieldErrors, error, errorCode, clearError };
+  return { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, clearError };
+}
+
+/** Prefers the contract's `lockedUntil`; falls back to `Retry-After`. */
+function lockEnd(failure: HttpError): number | null {
+  const until = failure.error.lockedUntil ? Date.parse(failure.error.lockedUntil) : Number.NaN;
+  if (!Number.isNaN(until)) return until;
+  return failure.retryAfterSeconds === undefined ? null : Date.now() + failure.retryAfterSeconds * 1000;
 }
