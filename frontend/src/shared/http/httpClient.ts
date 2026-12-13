@@ -16,6 +16,8 @@ export class HttpError extends Error {
     public readonly error: ApiError,
     /** Seconds from the `Retry-After` header (`429`, `423`, `503`), when the server sent one. */
     public readonly retryAfterSeconds?: number,
+    /** Server time in epoch milliseconds from the response Date header, when available. */
+    public readonly serverTimeMs?: number,
   ) {
     super(error.message);
   }
@@ -92,7 +94,10 @@ async function request<T>(method: Method, path: string, options: HttpRequestOpti
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const error: ApiError = data?.error ?? { code: 'HTTP_' + response.status, message: response.statusText, retryable: response.status >= 500 };
-    throw new HttpError(response.status, error, parseRetryAfter(response.headers.get('Retry-After')));
+    const date = Date.parse(response.headers.get('Date') ?? '');
+    const serverTimeMs = Number.isFinite(date) ? date : undefined;
+    const retryAfterSeconds = parseRetryAfter(response.headers.get('Retry-After'), serverTimeMs);
+    throw new HttpError(response.status, error, retryAfterSeconds, serverTimeMs);
   }
   if (data !== null && typeof data === 'object' && Object.hasOwn(data, 'data')) {
     return data.data as T;

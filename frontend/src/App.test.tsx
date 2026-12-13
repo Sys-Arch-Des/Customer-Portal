@@ -186,7 +186,7 @@ it('counts down a 423 lock from lockedUntil and keeps sign-in disabled until it 
   request.mockResolvedValueOnce(Response.json({
     error: { code: 'ACCOUNT_LOCKED', message: 'Too many failed sign-in attempts.', retryable: true,
       lockedUntil: '2026-12-13T10:15:00Z' },
-  }, { status: 423, headers: { 'Retry-After': '900' } }));
+  }, { status: 423 }));
   await open('/login');
   await submitLogin();
 
@@ -211,12 +211,48 @@ it('counts down a 423 lock from lockedUntil and keeps sign-in disabled until it 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-it('falls back to Retry-After when a 423 has no lockedUntil', async () => {
+it.each([
+  { source: 'HTTP-date Retry-After', retry: 'Sun, 13 Dec 2026 10:15:00 GMT', lockedUntil: undefined, skew: 20 },
+  { source: 'lockedUntil alone', retry: undefined, lockedUntil: '2026-12-13T10:15:00Z', skew: -10 },
+  { source: 'delay seconds alone', retry: '900', lockedUntil: undefined, skew: -10 },
+])('uses the response Date for a 423 with $source on a skewed device', async ({ retry, lockedUntil, skew }) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(Date.parse('2026-12-13T10:00:00Z') + skew * 60_000);
+  const headers = new Headers({ Date: 'Sun, 13 Dec 2026 10:00:00 GMT' });
+  if (retry) headers.set('Retry-After', retry);
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true, lockedUntil },
+  }, { status: 423, headers }));
+  await open('/login');
+  await submitLogin();
+
+  const label = new Date('2026-12-13T10:15:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('15:00 left');
+  expect(document.body.textContent).toContain(`Try again at ${label}`);
+  await act(async () => { vi.advanceTimersByTime(899_000); });
+  expect(backToSignIn().disabled).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(1_000); });
+  expect(backToSignIn().disabled).toBe(false);
+});
+
+it('shows the lock without a countdown when the server gives no usable retry time', async () => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true },
+  }, { status: 423 }));
+  await open('/login');
+  await submitLogin();
+  expect(document.querySelector('h1')?.textContent).toBe('Sign-in is locked');
+  expect(document.querySelector('.rs-auth__countdown')).toBeNull();
+  expect(document.body.textContent).not.toContain('Try again at');
+  expect(backToSignIn().disabled).toBe(false);
+});
+
+it('uses Retry-After seconds when a 423 has no lockedUntil and an invalid Date', async () => {
   vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
   vi.setSystemTime(new Date('2026-12-13T10:00:00Z'));
   request.mockResolvedValueOnce(Response.json({
     error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true },
-  }, { status: 423, headers: { 'Retry-After': '120' } }));
+  }, { status: 423, headers: { Date: 'invalid', 'Retry-After': '120' } }));
   await open('/login');
   await submitLogin('+84 912 345 678');
   expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('2:00 left');

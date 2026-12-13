@@ -6,6 +6,18 @@ on:
     branches: [main]
 
 jobs:
+  machine4:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test deployment preflight
+        run: bash deploy/machine4/test-preflight.sh
+      - name: Test binding before Tailscale assigns the address
+        run: bash deploy/machine4/test-early-bind.sh
+      - name: Verify Machine 4 SCRAM, ACLs and persistence in an isolated broker
+        run: bash deploy/machine4/test-kafka.sh
+
   backend:
     runs-on: ubuntu-latest
     defaults:
