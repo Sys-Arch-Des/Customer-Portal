@@ -11,21 +11,20 @@ export function useActivate() {
   const [isActivating, setIsActivating] = useState(false);
   const [isActive, setIsActive] = useState(false);
   const [error, setError] = useState('');
-  const [linkUnavailable, setLinkUnavailable] = useState(false);
+  const [recovery, setRecovery] = useState<'link' | 'account' | null>(null);
 
   useEffect(() => {
     const token = readActivationLink(location.search, location.hash);
     if (token === null) return;
     setCode(token);
-    setLinkUnavailable(false);
+    setRecovery(null);
     setError('');
     navigate(location.pathname, { replace: true });
   }, [location.hash, location.pathname, location.search, navigate]);
 
   async function submit() {
-    if (isActivating || isActive) return;
+    if (isActivating || isActive || recovery) return;
     const token = code.trim();
-    setLinkUnavailable(false);
     if (!token) {
       setError('Enter the activation code from your email.');
       return;
@@ -39,14 +38,17 @@ export function useActivate() {
       setIsActive(true);
     } catch (failure) {
       const reason = failure instanceof HttpError ? failure.error.code : undefined;
-      if (reason === 'ACTIVATION_TOKEN_EXPIRED') {
-        setLinkUnavailable(true);
+      if (reason === 'ACCOUNT_NOT_PENDING_ACTIVATION') {
+        setCode('');
+        setRecovery('account');
+      } else if (reason === 'ACTIVATION_TOKEN_EXPIRED') {
+        setRecovery('link');
         setError('This activation code has expired.');
       } else if (reason === 'ACTIVATION_TOKEN_ALREADY_USED') {
-        setLinkUnavailable(true);
+        setRecovery('link');
         setError('This activation code has already been used.');
       } else if (reason === 'ACTIVATION_TOKEN_INVALID') {
-        setLinkUnavailable(true);
+        setRecovery('link');
         setError('This activation code is invalid.');
       } else {
         setError('Could not activate your account. Check the code and try again.');
@@ -59,8 +61,8 @@ export function useActivate() {
   function useDifferentCode() {
     setCode('');
     setError('');
-    setLinkUnavailable(false);
+    setRecovery(null);
   }
 
-  return { code, setCode, isActivating, isActive, error, linkUnavailable, submit, useDifferentCode };
+  return { code, setCode, isActivating, isActive, error, recovery, submit, useDifferentCode };
 }

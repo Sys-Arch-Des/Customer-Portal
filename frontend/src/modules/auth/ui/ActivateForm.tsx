@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom';
-import { activationSupportUrl } from '../../../shared/config/activationSupport';
+import { getActivationSupportUrl } from '../../../shared/config/activationSupport';
 import { useActivate } from '../hooks/useActivate';
 import { AuthScreen } from './AuthScreen';
 
 export function ActivateForm() {
-  const { code, setCode, isActivating, isActive, error, linkUnavailable, submit, useDifferentCode } = useActivate();
+  const { code, setCode, isActivating, isActive, error, recovery, submit, useDifferentCode } = useActivate();
 
   if (isActive) {
     return (
@@ -18,17 +18,26 @@ export function ActivateForm() {
     );
   }
 
-  if (linkUnavailable) {
+  if (recovery) {
+    const accountConflict = recovery === 'account';
+    const activationSupportUrl = getActivationSupportUrl();
     return (
-      <AuthScreen title="This activation link is unavailable" description="It may have expired or already been used.">
+      <AuthScreen
+        title={accountConflict ? 'This account can no longer be activated' : 'This activation link is unavailable'}
+        description={accountConflict
+          ? 'The account is no longer pending activation. A different code won’t change its status.'
+          : 'It may have expired or already been used.'}
+      >
         <section className="rs-auth__message rs-auth__message--warning" role="alert">
           <h2>Check activation status</h2>
-          <p>{error} Try signing in if your account is already active.</p>
+          <p>{error && `${error} `}Try signing in if your account is already active.</p>
           <div className="rs-auth__form-actions">
             <Link className="rs-auth__primary" to="/login">Back to sign in</Link>
-            <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
-              Enter a different code
-            </button>
+            {!accountConflict && (
+              <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
+                Enter a different code
+              </button>
+            )}
             {activationSupportUrl && <a href={activationSupportUrl}>Contact RoomScanner support</a>}
           </div>
         </section>

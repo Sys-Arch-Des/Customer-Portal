@@ -23,7 +23,11 @@ The desktop and mobile layouts follow the [RoomScanner register and sign-in fram
 
 Identity emails a link to `/activate?token=…`. Opening the link fills the activation code and replaces the browser URL with `/activate`. The endpoint is called when the customer confirms activation. Customers may also paste a code, and older links using `activationToken` still work.
 
-Activation resend is tracked separately in Identity. The failed-delivery and unavailable-link screens show a support action only when `VITE_ACTIVATION_SUPPORT_URL` is set to a valid HTTPS help page or `mailto:` address. Leave it unset until the support destination is ready. For local development, set it in `frontend/.env.local`. For a container, pass the build argument of the same name or set it in the Compose environment. The link contains no customer details or activation token.
+When HTTP-02 returns `ACCOUNT_NOT_PENDING_ACTIVATION`, the activation screen clears the code, explains the account status and offers sign-in. Only expired, used or invalid links offer entry of another code.
+
+Activation resend is tracked separately in Identity. Recovery screens show a support action only when `VITE_ACTIVATION_SUPPORT_URL` is set to a valid HTTPS help page or `mailto:` address. Leave it unset until the support destination is ready. For local development, set it in `frontend/.env.local`. For a container, pass the build argument of the same name or set it in the Compose environment. The link contains no customer details or activation token.
+
+Leaving the login form, starting a newer sign-in or signing out cancels the pending HTTP-03 request. The login hook also checks for cancellation before applying a response that was already in flight.
 
 The session provider calls HTTP-05 on reload when a refresh token is present and before the access expiry returned by the server. On reload it identifies the signed-in customer through HTTP-07 (`GET /api/v1/customers/me`). The frontend expects `accessToken` and `accessTokenExpiresAt` on refresh and replaces the refresh token only when the server supplies one. Confirm this response with Identity before live integration. The access JWE and expiry stay in memory, and only the refresh token goes in `sessionStorage`.
 

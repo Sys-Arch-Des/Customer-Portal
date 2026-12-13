@@ -1,15 +1,21 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { useSession } from '../../../state/session/useSession';
 import { authService, type LoginInput } from '../services/authService';
 import { normalizePhone, validateLogin } from './authValidation';
 
 export function useLogin() {
-  const { signIn } = useSession();
+  const { beginSignIn, signIn } = useSession();
+  const pending = useRef<AbortController | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
+
+  useLayoutEffect(() => () => {
+    pending.current?.abort();
+    pending.current = null;
+  }, []);
 
   function clearError() {
     setError('');
@@ -17,7 +23,7 @@ export function useLogin() {
   }
 
   async function submit(input: LoginInput) {
-    if (isSubmitting) return;
+    if (pending.current) return;
 
     const credentials = input.identifier.startsWith('+')
       ? { ...input, identifier: normalizePhone(input.identifier) }
@@ -27,12 +33,17 @@ export function useLogin() {
     clearError();
     if (Object.keys(validationErrors).length > 0) return;
 
+    const attempt = beginSignIn();
+    pending.current = attempt;
     setIsSubmitting(true);
     try {
-      const tokens = await authService.login(credentials);
+      const tokens = await authService.login(credentials, attempt.signal);
+      // A response can already be queued when the request is cancelled.
+      if (attempt.signal.aborted) return;
       const { customerId, role } = tokens.customer;
       signIn({ id: customerId, role }, tokens);
     } catch (failure) {
+      if (attempt.signal.aborted) return;
       if (failure instanceof HttpError) {
         setErrorCode(failure.status >= 500 ? 'SIGN_IN_UNAVAILABLE' : failure.error.code);
         const fields = failure.error.fieldErrors ?? [];
@@ -44,7 +55,10 @@ export function useLogin() {
         setError('Could not sign in. Please try again.');
       }
     } finally {
-      setIsSubmitting(false);
+      if (pending.current === attempt) {
+        pending.current = null;
+        setIsSubmitting(false);
+      }
     }
   }
 

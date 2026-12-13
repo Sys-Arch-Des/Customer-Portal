@@ -10,6 +10,7 @@ export interface SessionValue {
   sessionExpired: boolean;
   restoreStatus: 'ready' | 'restoring' | 'failed';
   retryRestore: () => void;
+  beginSignIn: () => AbortController;
   signIn: (user: SessionUser, tokens: SessionTokens & { refreshToken: string }) => void;
   signOut: () => void;
 }
@@ -38,19 +39,32 @@ export function SessionProvider({ children, refreshSession, getCurrentCustomer }
   const accessRef = useRef<ReturnType<typeof readAccess> | null>(null);
   const stopRefresh = useRef<(() => void) | null>(null);
   const restoreRequest = useRef<AbortController | null>(null);
+  const loginRequest = useRef<AbortController | null>(null);
 
   useEffect(() => {
     setTokenProvider(() => {
       const access = accessRef.current;
       return access && access.expiresAt > Date.now() ? access.token : null;
     });
-    return () => setTokenProvider(() => null);
+    return () => {
+      loginRequest.current?.abort();
+      setTokenProvider(() => null);
+    };
+  }, []);
+
+  // Different login forms share one active attempt for this session.
+  const beginSignIn = useCallback(() => {
+    loginRequest.current?.abort();
+    const request = new AbortController();
+    loginRequest.current = request;
+    return request;
   }, []);
 
   const signIn = useCallback<SessionValue['signIn']>((user, tokens) => {
     const access = readAccess(tokens);
     if (!tokens.refreshToken) throw new Error('The server did not return a refresh token.');
     sessionStore.setRefreshToken(tokens.refreshToken);
+    loginRequest.current = null;
     restoreRequest.current?.abort();
     setRestoreStatus('ready');
     stopRefresh.current?.();
@@ -60,6 +74,8 @@ export function SessionProvider({ children, refreshSession, getCurrentCustomer }
   }, []);
 
   const signOut = useCallback(() => {
+    loginRequest.current?.abort();
+    loginRequest.current = null;
     restoreRequest.current?.abort();
     setRestoreStatus('ready');
     stopRefresh.current?.();
@@ -136,9 +152,9 @@ export function SessionProvider({ children, refreshSession, getCurrentCustomer }
   const value = useMemo(
     () => ({
       user: session?.user ?? null, isAuthenticated: session !== null, sessionExpired,
-      restoreStatus, retryRestore, signIn, signOut,
+      restoreStatus, retryRestore, beginSignIn, signIn, signOut,
     }),
-    [session, sessionExpired, restoreStatus, retryRestore, signIn, signOut],
+    [session, sessionExpired, restoreStatus, retryRestore, beginSignIn, signIn, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

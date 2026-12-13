@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { useSelect } from '../../../headless/select/useSelect';
-import { activationSupportUrl } from '../../../shared/config/activationSupport';
+import { getActivationSupportUrl } from '../../../shared/config/activationSupport';
 import { passwordHint, residenceCountries } from '../hooks/authValidation';
 import { useRegister } from '../hooks/useRegister';
 import { AuthPasswordInput } from './AuthPasswordInput';
@@ -62,6 +62,7 @@ export function RegisterForm() {
   }
 
   if (registration) {
+    const activationSupportUrl = getActivationSupportUrl();
     return (
       <AuthScreen title="Your account is pending activation" description="We couldn’t send the activation email.">
         <section className="rs-auth__message rs-auth__message--warning" role="status">

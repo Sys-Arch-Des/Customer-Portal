@@ -12,4 +12,6 @@ export function readActivationSupportUrl(value: string | undefined) {
   return null;
 }
 
-export const activationSupportUrl = readActivationSupportUrl(import.meta.env.VITE_ACTIVATION_SUPPORT_URL);
+export function getActivationSupportUrl() {
+  return readActivationSupportUrl(import.meta.env.VITE_ACTIVATION_SUPPORT_URL);
+}

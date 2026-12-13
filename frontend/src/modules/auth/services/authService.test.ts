@@ -74,9 +74,10 @@ describe('auth service through shared HTTP', () => {
       tokenType: 'Bearer',
     };
     fetchMock.mockResolvedValueOnce(jsonResponse({ data: tokens }));
-    await expect(authService.login(credentials)).resolves.toEqual(tokens);
+    const login = new AbortController();
+    await expect(authService.login(credentials, login.signal)).resolves.toEqual(tokens);
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/login', expect.objectContaining({
-      method: 'POST', body: JSON.stringify(credentials),
+      method: 'POST', body: JSON.stringify(credentials), signal: login.signal,
     }));
 
     const renewed = { accessToken: 'fixture-next', accessTokenExpiresAt: '2027-01-10T12:30:00Z' };

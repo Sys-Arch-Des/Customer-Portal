@@ -50,8 +50,8 @@ export const authService = {
   activate(activationToken: string) {
     return http.post<ActivationResult>(API.auth.activate, { activationToken });
   },
-  login(input: LoginInput) {
-    return http.post<LoginResult>(API.auth.login, input);
+  login(input: LoginInput, signal: AbortSignal) {
+    return http.post<LoginResult>(API.auth.login, input, { signal });
   },
   refresh(refreshToken: string, signal: AbortSignal) {
     return http.post<RefreshResult>(API.auth.refresh, { refreshToken }, { signal });
