@@ -23,7 +23,6 @@ import vn.rmit.roomscanner.cp.identity.repository.LoginAttemptRepository;
 import vn.rmit.roomscanner.cp.identity.repository.LoginRepository;
 import vn.rmit.roomscanner.cp.identity.repository.RoutingCacheRepository;
 import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats;
-import vn.rmit.roomscanner.cp.messaging.requestreply.RequestOutcome.Success;
 
 @Service
 public class LoginService {

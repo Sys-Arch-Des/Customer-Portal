@@ -12,7 +12,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
-import io.micrometer.core.instrument.config.validate.Validated.Invalid;
 import vn.rmit.roomscanner.cp.identity.config.SessionSettings;
 import vn.rmit.roomscanner.cp.identity.domain.StoredSession;
 import vn.rmit.roomscanner.cp.identity.dto.LoginResponse;
