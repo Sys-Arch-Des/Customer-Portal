@@ -51,6 +51,7 @@ jobs:
           umask 077
           {
             echo "EUREKA_USER=eureka"
+            echo "JWE_KEY_BASE64=$(openssl rand -base64 32)"
             for key in POSTGRES_PASSWORD EUREKA_PASSWORD IDENTITY_DB_PASSWORD RATING_DB_PASSWORD \
                        MEMBERSHIP_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
               echo "$key=$(openssl rand -hex 24)"
@@ -93,6 +94,7 @@ jobs:
           umask 077
           {
             echo "EUREKA_USER=eureka"
+            echo "JWE_KEY_BASE64=$(openssl rand -base64 32)"
             for key in POSTGRES_PASSWORD EUREKA_PASSWORD IDENTITY_DB_PASSWORD RATING_DB_PASSWORD \
                        MEMBERSHIP_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENT_DB_PASSWORD NOTIFICATION_DB_PASSWORD; do
               echo "$key=$(openssl rand -hex 24)"

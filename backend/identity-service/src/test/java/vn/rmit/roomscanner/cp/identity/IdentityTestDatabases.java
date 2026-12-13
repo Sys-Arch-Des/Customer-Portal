@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.identity;
 
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Base64;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -39,6 +40,7 @@ public abstract class IdentityTestDatabases {
         registry.add("IDENTITY_DB_PASSWORD", () -> OWN_PASSWORD);
         registry.add("IDENTITY_SHARD_1_DSN", () -> shardUrl(SHARD_VN, "identity_shard_vn"));
         registry.add("IDENTITY_SHARD_2_DSN", () -> shardUrl(SHARD_TH, "identity_shard_th"));
+        registry.add("JWE_KEY_BASE64", () -> Base64.getEncoder().encodeToString(new byte[32]));
     }
 
     protected static JdbcTemplate shardJdbc(PostgreSQLContainer<?> shard, String database) {
