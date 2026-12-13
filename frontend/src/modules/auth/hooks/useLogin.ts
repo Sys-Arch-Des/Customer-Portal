@@ -11,8 +11,10 @@ export function useLogin() {
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [errorCode, setErrorCode] = useState('');
-  // Epoch milliseconds when a 423 ACCOUNT_LOCKED ends, or null when unknown or not locked.
+  // Epoch milliseconds (device clock) when a 423 ACCOUNT_LOCKED ends, or null when unknown or not locked.
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  // The server's unlock instant, shown as "Try again at"; correct even when the device clock is off.
+  const [unlockAt, setUnlockAt] = useState<number | null>(null);
 
   useLayoutEffect(() => () => {
     pending.current?.abort();
@@ -23,6 +25,7 @@ export function useLogin() {
     setError('');
     setErrorCode('');
     setLockedUntil(null);
+    setUnlockAt(null);
   }
 
   async function submit(input: LoginInput) {
@@ -51,6 +54,7 @@ export function useLogin() {
         if (failure.status === 423 || failure.error.code === 'ACCOUNT_LOCKED') {
           setErrorCode('ACCOUNT_LOCKED');
           setLockedUntil(lockEnd(failure));
+          setUnlockAt(serverUnlock(failure));
           return;
         }
         setErrorCode(failure.status >= 500 ? 'SIGN_IN_UNAVAILABLE' : failure.error.code);
@@ -70,12 +74,20 @@ export function useLogin() {
     }
   }
 
-  return { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, clearError };
+  return { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, unlockAt, clearError };
 }
 
-/** Prefers the contract's `lockedUntil`; falls back to `Retry-After`. */
+/**
+ * When the countdown ends. `Retry-After` is relative, so it is immune to a wrong device clock; `lockedUntil` is
+ * an absolute server time and is used only when `Retry-After` is missing.
+ */
 function lockEnd(failure: HttpError): number | null {
+  if (failure.retryAfterSeconds !== undefined) return Date.now() + failure.retryAfterSeconds * 1000;
   const until = failure.error.lockedUntil ? Date.parse(failure.error.lockedUntil) : Number.NaN;
-  if (!Number.isNaN(until)) return until;
-  return failure.retryAfterSeconds === undefined ? null : Date.now() + failure.retryAfterSeconds * 1000;
+  return Number.isNaN(until) ? null : until;
+}
+
+function serverUnlock(failure: HttpError): number | null {
+  const until = failure.error.lockedUntil ? Date.parse(failure.error.lockedUntil) : Number.NaN;
+  return Number.isNaN(until) ? lockEnd(failure) : until;
 }

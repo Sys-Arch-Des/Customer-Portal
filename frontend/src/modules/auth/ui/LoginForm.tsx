@@ -26,7 +26,8 @@ function useTimeLeft(until: number | null) {
     }, 1000);
     return () => clearInterval(timer);
   }, [until]);
-  return until === null ? 0 : Math.max(0, until - now);
+  // `now` can lag until the effect runs, so never count from an older time than the current one.
+  return until === null ? 0 : Math.max(0, until - Math.max(now, Date.now()));
 }
 
 function formatTimeLeft(ms: number) {
@@ -35,7 +36,7 @@ function formatTimeLeft(ms: number) {
 }
 
 export function LoginForm() {
-  const { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, clearError } = useLogin();
+  const { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, unlockAt: unlockInstant, clearError } = useLogin();
   const { isAuthenticated, sessionExpired, restoreStatus, retryRestore } = useSession();
   const [showForm, setShowForm] = useState(false);
   const temporarilyLocked = errorCode === 'ACCOUNT_LOCKED';
@@ -99,8 +100,8 @@ export function LoginForm() {
   }
 
   if (temporarilyLocked) {
-    const unlockAt = lockedUntil === null ? null
-      : new Date(lockedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    const unlockAt = unlockInstant === null ? null
+      : new Date(unlockInstant).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     return (
       <AuthScreen
         title={stillLocked || lockedUntil === null ? 'Sign-in is locked' : 'Sign-in is available again'}

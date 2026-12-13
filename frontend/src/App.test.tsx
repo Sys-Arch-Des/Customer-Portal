@@ -222,3 +222,19 @@ it('falls back to Retry-After when a 423 has no lockedUntil', async () => {
   expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('2:00 left');
   expect(backToSignIn().disabled).toBe(true);
 });
+
+it.each([['behind', -10], ['ahead', 20]])('counts down from Retry-After when the device clock is %s', async (_, skewMinutes) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  // The server locks until 10:15 UTC; the device clock is off by skewMinutes.
+  vi.setSystemTime(new Date(Date.parse('2026-12-13T10:00:00Z') + skewMinutes * 60_000));
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true, lockedUntil: '2026-12-13T10:15:00Z' },
+  }, { status: 423, headers: { 'Retry-After': '900' } }));
+  await open('/login');
+  await submitLogin();
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('15:00 left');
+  expect(backToSignIn().disabled).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(15 * 60_000); });
+  expect(backToSignIn().disabled).toBe(false);
+});
+
