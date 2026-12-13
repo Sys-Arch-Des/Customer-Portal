@@ -121,6 +121,46 @@ class RequestReplyClientTest {
     }
 
     @Test
+    void wrongReplyTypeCannotSettleABookingEvenWithTheSameCorrelationId() throws Exception {
+        var create = KafkaOperations.PP_04_CREATE_BOOKING;
+        var cancel = KafkaOperations.PP_05_CANCEL_BOOKING;
+        var payload = new CreateBooking("ord-1");
+        var pending = client.request(create, "ord-1", payload, BookingDecision.class, "c-1");
+        var request = KafkaEnvelope.request(create.requestType(), "c-1", payload);
+
+        // PP-04 and PP-05 share a reply topic. Neither a cancellation result nor its error answers PP-04.
+        assertThat(correlator.onReply(codec.encode(request.reply(cancel.replyType(),
+                ReplyPayload.ok(Map.of("orderId", "ord-1", "status", "CANCELLED")))))).isFalse();
+        assertThat(correlator.onReply(codec.encode(request.reply(cancel.replyType(),
+                ReplyPayload.failed(new ReplyError("NOT_FOUND", "Booking not found", false)))))).isFalse();
+        assertThat(correlator.outstandingRequests()).isOne();
+
+        assertThat(correlator.onReply(codec.encode(request.reply(create.replyType(), replyPayload)))).isTrue();
+        assertThat(pending.get(5, TimeUnit.SECONDS)).isEqualTo(
+                new RequestOutcome.Success<>("c-1", 1, 1, new BookingDecision("ord-1", "ACCEPTED")));
+        assertThat(correlator.outstandingRequests()).isZero();
+    }
+
+    @Test
+    void failedSerializationLeavesTheCorrelationIdAvailableForRetry() throws Exception {
+        class InvalidPayload {
+            public String getOrderId() {
+                throw new IllegalStateException("Cannot read order ID");
+            }
+        }
+        var create = KafkaOperations.PP_04_CREATE_BOOKING;
+        assertThatThrownBy(() -> client.request(create, "ord-1", new InvalidPayload(), BookingDecision.class, "c-1"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(sent).isEmpty();
+        assertThat(correlator.outstandingRequests()).isZero();
+
+        replyWhen = envelope -> true;
+        var retry = client.request(create, "ord-1", new CreateBooking("ord-1"), BookingDecision.class, "c-1");
+        assertThat(retry.get(5, TimeUnit.SECONDS)).isInstanceOf(RequestOutcome.Success.class);
+        assertThat(correlator.outstandingRequests()).isZero();
+    }
+
+    @Test
     void lateDuplicateAndUnrelatedRepliesAreIgnored() throws Exception {
         replyWhen = envelope -> true;
         RequestOutcome<BookingDecision> outcome = send();
@@ -191,7 +231,7 @@ class RequestReplyClientTest {
 
     @Test
     void onlyOneOfReplyAndFinalTimeoutCanClaimARequest() {
-        CompletableFuture<KafkaEnvelope<com.fasterxml.jackson.databind.JsonNode>> reply = correlator.register("c-1");
+        var reply = correlator.register("c-1", "booking.create.response");
         KafkaEnvelope<?> request = KafkaEnvelope.request("booking.create.request", "c-1", Map.of());
 
         assertThat(correlator.onReply(codec.encode(request.reply("booking.create.response",

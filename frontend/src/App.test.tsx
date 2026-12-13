@@ -1,0 +1,160 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { App } from './App';
+import { sessionStore } from './state/session/sessionStore';
+
+const request = vi.fn<typeof fetch>();
+let root: Root;
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('fetch', request.mockReset());
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  sessionStore.clear();
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function open(path: string) {
+  window.history.replaceState(null, '', path);
+  await act(async () => root.render(<App />));
+}
+
+it('restores the session before the first My Reviews request on a direct reload', async () => {
+  vi.useFakeTimers();
+  sessionStore.setRefreshToken('fixture-refresh');
+  request
+    .mockResolvedValueOnce(Response.json({ data: {
+      accessToken: 'fixture-restored', accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString(),
+    } }))
+    .mockResolvedValueOnce(Response.json({ data: { customerId: 'c-test' } }))
+    .mockResolvedValueOnce(Response.json({ data: { items: [], nextCursor: null } }));
+
+  await open('/reviews/me');
+  expect(document.body.textContent).toContain('Restoring your session');
+  expect(request).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/auth/refresh', '/api/v1/customers/me', '/api/v1/reviews/me',
+  ]);
+  expect(request.mock.calls[2][1]?.headers).toMatchObject({ Authorization: 'Bearer fixture-restored' });
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+});
+
+it('does not load protected reviews after a rejected refresh', async () => {
+  vi.useFakeTimers();
+  sessionStore.setRefreshToken('fixture-revoked');
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'REFRESH_TOKEN_INVALID', message: 'Expired', retryable: false },
+  }, { status: 401 }));
+  await open('/reviews/me');
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/v1/auth/refresh']);
+  expect(document.body.textContent).toContain('Sign in to continue');
+  expect(sessionStore.getRefreshToken()).toBeNull();
+});
+
+const details = { email: 'guest@example.test', phone: '+84 912 345 678', birthday: '2000-06-15' };
+const input = (name: string) => document.querySelector<HTMLInputElement>('#' + name)!;
+
+function loginResponse(id: string) {
+  return Response.json({ data: {
+    customer: { customerId: id, role: 'CUSTOMER' },
+    accessToken: 'access-' + id,
+    accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString(),
+    refreshToken: 'refresh-' + id,
+  } });
+}
+
+async function followLink(path: string) {
+  await act(async () => document.querySelector<HTMLAnchorElement>(`a[href="${path}"]`)!.click());
+}
+
+async function signInAs(id: string) {
+  input('identifier').value = id + '@example.test';
+  input('password').value = 'Example1!';
+  await act(async () => document.querySelector('form')!.requestSubmit());
+}
+
+it.each(['a newer login', 'logout'])('ignores a late login response after %s', async (event) => {
+  // Ignore abort in the mock so even a response already in flight must be discarded.
+  let release!: (response: Response) => void;
+  request.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }))
+    .mockResolvedValueOnce(loginResponse('second'))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await open('/login');
+  await signInAs('first');
+  const signal = request.mock.calls[0][1]?.signal;
+  expect(signal?.aborted).toBe(false);
+  await followLink('/register');
+  expect(signal?.aborted).toBe(true);
+  await followLink('/login');
+  await signInAs('second');
+  expect(sessionStore.getRefreshToken()).toBe('refresh-second');
+  if (event === 'logout') {
+    await followLink('/logout');
+    await act(async () => document.querySelector('form')!.requestSubmit());
+    expect(sessionStore.getRefreshToken()).toBeNull();
+  }
+
+  await act(async () => release(loginResponse('first')));
+  expect(sessionStore.getRefreshToken()).toBe(event === 'logout' ? null : 'refresh-second');
+  expect(window.location.pathname).toBe(event === 'logout' ? '/login' : '/');
+});
+
+it.each(['', 'mailto:help@example.test'])('handles a non-pending account with support set to "%s"', async (url) => {
+  vi.stubEnv('VITE_ACTIVATION_SUPPORT_URL', url);
+  request.mockResolvedValueOnce(Response.json({ error: {
+    code: 'ACCOUNT_NOT_PENDING_ACTIVATION', message: 'Account status changed', retryable: false,
+  } }, { status: 409 }));
+  await open('/activate?token=fixture-code');
+  await act(async () => document.querySelector('form')!.requestSubmit());
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(document.querySelector('h1')?.textContent).toBe('This account can no longer be activated');
+  expect(document.querySelector('form')).toBeNull();
+  expect(document.body.textContent).not.toContain('Enter a different code');
+  expect(document.querySelector('main a[href="/login"]')).not.toBeNull();
+  const support = document.querySelector('main a[href^="mailto:"]');
+  expect(support?.getAttribute('href') ?? '').toBe(url);
+  if (!url) expect(document.body.textContent).not.toContain('Contact RoomScanner support');
+});
+
+async function submitRegistration(password = 'Example1!', phone = details.phone) {
+  await open('/register');
+  for (const [name, value] of Object.entries({ ...details, phone })) input(name).value = value;
+  input('password').value = input('repeatPassword').value = password;
+  input('passportNumber').value = 'A123';
+  const country = document.querySelector('select')!;
+  country.value = 'VN';
+  act(() => { country.dispatchEvent(new Event('change', { bubbles: true })); });
+  await act(async () => document.querySelector('form')!.requestSubmit());
+}
+
+it('shows password and phone limits on the fields before sending HTTP-01', async () => {
+  await submitRegistration('Aa1!' + 'é'.repeat(35), '+84' + '9'.repeat(13));
+  expect(request).not.toHaveBeenCalled();
+  expect(document.querySelector('#password-error')?.textContent).toContain('72 UTF-8 bytes');
+  expect(document.querySelector('#phone-error')?.textContent).toContain('12 digits');
+});
+
+it.each(['email', 'phone'])('retains registration details and focuses the duplicate %s after editing', async (field) => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: field.toUpperCase() + '_ALREADY_IN_USE', message: 'Duplicate', retryable: false },
+  }, { status: 409 }));
+  await submitRegistration();
+  const edit = document.querySelector<HTMLButtonElement>('[role="alert"] button')!;
+  expect(edit.textContent).toBe('Edit registration');
+  act(() => edit.click());
+  for (const [name, value] of Object.entries(details)) expect(input(name).value).toBe(value);
+  expect(document.querySelector('select')!.value).toBe('VN');
+  expect(document.activeElement).toBe(input(field));
+  for (const name of ['password', 'repeatPassword', 'passportNumber']) expect(input(name).value).toBe('');
+});
