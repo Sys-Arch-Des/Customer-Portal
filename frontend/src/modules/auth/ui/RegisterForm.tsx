@@ -65,10 +65,17 @@ export function RegisterForm() {
     return (
       <AuthScreen title="Your account is pending activation" description="We couldn’t send the activation email.">
         <section className="rs-auth__message rs-auth__message--warning" role="status">
-          <h2>Get a new activation link</h2>
-          <p>Contact RoomScanner support and have your sign-up email ready. Once your account is active, you can sign in.</p>
+          <h2>{activationSupportUrl ? 'Get a new activation link' : 'Activation still required'}</h2>
+          <p>
+            {activationSupportUrl
+              ? 'Contact RoomScanner support and have your sign-up email ready.'
+              : 'Your account is already registered and still needs to be activated.'}
+            {' Once your account is active, you can sign in.'}
+          </p>
           <div className="rs-auth__form-actions">
-            <a className="rs-auth__primary" href={activationSupportUrl}>Contact RoomScanner support</a>
+            {activationSupportUrl && (
+              <a className="rs-auth__primary" href={activationSupportUrl}>Contact RoomScanner support</a>
+            )}
             <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
           </div>
         </section>

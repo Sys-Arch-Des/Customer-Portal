@@ -23,13 +23,13 @@ export function ActivateForm() {
       <AuthScreen title="This activation link is unavailable" description="It may have expired or already been used.">
         <section className="rs-auth__message rs-auth__message--warning" role="alert">
           <h2>Check activation status</h2>
-          <p>{error} Try signing in if your account is already active. If you still can’t sign in, contact support.</p>
+          <p>{error} Try signing in if your account is already active.</p>
           <div className="rs-auth__form-actions">
             <Link className="rs-auth__primary" to="/login">Back to sign in</Link>
             <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
               Enter a different code
             </button>
-            <a href={activationSupportUrl}>Contact RoomScanner support</a>
+            {activationSupportUrl && <a href={activationSupportUrl}>Contact RoomScanner support</a>}
           </div>
         </section>
       </AuthScreen>
