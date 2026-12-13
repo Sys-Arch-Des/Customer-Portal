@@ -11,27 +11,24 @@ Source of truth for what runs on `rs-sq7-machine4`. Change it here first (review
 
 ## Laptop checks for M2-08
 
-With Docker, Tailscale and Node 22 running, execute `node deploy/check-laptop.mjs 3` from the repo
-root. Use `1` (Dinh) or `2` (Tri) for the backend machines and `3` (Long) for the frontend.
-Attach the timestamped output to [#32](https://github.com/Sys-Arch-Des/Customer-Portal/issues/32).
-The check starts a disposable Linux container, reads Docker's memory limit and measures both the
-container filesystem and checkout drive. The proposed smoke-test minimums are 2 GiB of Docker RAM
-and 10 GiB free on each filesystem. A full-stack deployment needs a separate load test.
+Follow the [Machines 1–3 setup](../../infra/tailnet/README.md). Keep each laptop on its
+personal login. Only the Tailscale containers carry tags (`tag:cp-backend` for `cp-m1`
+and `cp-m2`, `tag:cp-frontend` for `cp-m3`). Run the shared `check-docker.ps1` or
+`check-docker.sh` with the corresponding machine ID for its resource thresholds.
+Attach the output to [#32](https://github.com/Sys-Arch-Des/Customer-Portal/issues/32).
 
-Machines 1 and 2 require `tag:cp-backend` and Machine 3 requires `tag:cp-frontend`. The tailnet
-admin should confirm the device owner and tag before changing a personal device's identity.
-Run the check again after tagging. Send [the connection guide](team13.md) privately to Team 13,
+Send [the connection guide](team13.md) privately to Team 13,
 confirm membership of `group:team13` with the tailnet admin, and record the acknowledgement
 and policy test result without posting anyone's login.
 
 ## Broker access and deployment
 
-**Hold the live cutover until both teams settle the [topic conflict](team13.md#connect-a-pp-client).**
-The shared broker enforces #32. The local development stack in `infra/` is independent.
+The shared broker follows [contract §3](team13.md#connect-a-pp-client).
+The local development stack in `infra/` is independent.
 
 | Client | Path | Authorization |
 |---|---|---|
-| CP and PP services | Tailscale → `machine4:9094` → SCRAM-SHA-512 | Write own `rs.cp.` or `rs.pp.` prefix, read named topics, use own group prefix |
+| CP and PP services | Tailscale → `machine4:9094` → SCRAM-SHA-512 | Write each outbound topic and read each inbound topic by literal name. Only consumer groups use team prefixes. |
 | Operator and single-node broker | Container loopback 9092 and controller 9093 | Ephemeral broker identity in RAM, no published ports |
 | Broker storage | `/var/lib/kafka/data` → `kafka_data` | KRaft metadata, SCRAM verifiers, ACLs and topic data survive container recreation |
 
@@ -64,14 +61,28 @@ up before starting Compose. Run the read-only preflight before replacing the con
 
 ```sh
 az vm start -g rg-roomscanner-sq7 -n rs-sq7-machine4        # if deallocated
-scp -r deploy/machine4/{compose.yaml,Caddyfile,kafka,preflight.sh} azureuser@machine4:/opt/machine4/
-ssh azureuser@machine4 'cd /opt/machine4 && bash preflight.sh && docker compose up -d'
+scp -r deploy/machine4/{compose.yaml,Caddyfile,kafka,preflight.sh,sysctl.d} azureuser@machine4:/opt/machine4/
+ssh azureuser@machine4
+```
+
+On Machine 4, record the previous value and check for an existing override before installing.
+Ubuntu applies this setting during boot, before Docker restores containers. It lets **all**
+processes in the host network namespace bind an IPv4 address before it is assigned. Kafka
+still publishes only on the configured Tailscale address. Keep the firewall rules in place.
+
+```sh
+cd /opt/machine4
+sysctl -n net.ipv4.ip_nonlocal_bind
+sudo install -m 0644 sysctl.d/90-machine4-kafka.conf /etc/sysctl.d/
+sudo sysctl -p /etc/sysctl.d/90-machine4-kafka.conf
+bash preflight.sh && docker compose up -d
 ```
 
 Generate two different secrets with `openssl rand -hex 32` and store them separately in the approved
 secret manager. From Bash on the VM in `/opt/machine4`, run this once after Kafka is ready or during
-a coordinated rotation. It updates both passwords and adds ACLs. It does not revoke old grants.
-Inspect the ACL list for existing wildcard grants before allowing clients to connect.
+a coordinated rotation. Provisioning updates both passwords, removes the previous `rs.cp.`
+and `rs.pp.` prefix Write grants for their respective users and applies the 16 topic rules.
+Inspect the ACL list for unrelated or wildcard grants before allowing clients to connect.
 
 ```bash
 admin() {
@@ -93,13 +104,25 @@ Use `admin topics --create --if-not-exists --topic <approved-topic>` for each ag
 Compare topics and offsets to the backup, then verify both teams' authorized operations and
 denied writes with non-business test data before recording the deployment in #32.
 
+### Verify an unattended boot
+
+After cutover, use the next scheduled deallocation and start or an agreed maintenance
+window. Before any manual Compose commands, check `sysctl -n net.ipv4.ip_nonlocal_bind`
+returns `1`, `docker compose ps kafka` shows a running broker and the mapping matches
+`tailscale ip -4`. From an authorized client run the [metadata check](team13.md#connect-a-pp-client)
+against `machine4:9094`. Record the start run, VM boot time, binding and client result in #32.
+If it fails, capture `journalctl -b -u systemd-sysctl -u docker -u tailscaled` privately
+before recovery. To roll back the boot change, remove only the new
+`/etc/sysctl.d/90-machine4-kafka.conf` and run `sudo sysctl -w net.ipv4.ip_nonlocal_bind=0`
+if the previous value was zero. Restore any previous override and check Kafka after each boot.
+
 ### Local and CI verification
 
-Run `node --test deploy/check-laptop.test.mjs`, `bash deploy/machine4/test-preflight.sh` (Python 3)
-and `bash deploy/machine4/test-kafka.sh` from the repo root (Docker Compose 2.24.4+).
-The Kafka test generates throwaway secrets in a unique
-Compose project with no published ports, recreates Kafka and checks allowed reads and writes,
-denied cross-prefix writes and authentication failure. It removes only the test project and its volume.
+Run `bash deploy/machine4/test-preflight.sh` (Python 3), `bash deploy/machine4/test-early-bind.sh`
+and `bash deploy/machine4/test-kafka.sh` from the repo root (Linux containers, Compose 2.24.4+).
+The bind test uses isolated network namespaces. The Kafka test uses throwaway credentials
+and no published ports. It seeds an old prefix grant, recreates Kafka and tests all 16 sender
+writes, partner reads, unauthorized writes and a wrong password. It removes only its test project and volume.
 
 ## Night stop and morning start
 

@@ -28,7 +28,9 @@ sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule require
 group.id=rs.pp.booking
 ```
 
-Tailscale encrypts the path between machines. There is no separate Kafka TLS layer in this configuration. Use a distinct `rs.pp.` consumer group per independent subscription. The operator creates topics in advance. PP can publish under `rs.pp.` and consume the specific topics listed in [provision.sh](kafka/provision.sh).
+Tailscale encrypts the path between machines. There is no separate Kafka TLS layer in this configuration. Use a distinct `rs.pp.` consumer group per independent subscription. The operator creates topics in advance.
+
+[Contract §3](https://github.com/Sys-Arch-Des/API_CONTRACT_SQUAD7/blob/8f2b6692abe924a25748a37fa1c509dc7a9d72ef/API%20Contract%20customer%20portal.md) names topics after the operation owner. PP writes only the eight topics under `grant_direction pp cp` in [provision.sh](kafka/provision.sh) and reads the eight under `grant_direction cp pp`. For example, PP consumes `rs.pp.search.request` and publishes `rs.cp.rating.request`. Keep the two team identities separate.
 
 Once the operator has created the topics, check metadata without sending a business message.
 
@@ -37,5 +39,3 @@ kafka-topics.sh --bootstrap-server machine4:9094 --command-config "$HOME/.config
 ```
 
 Record the time, client role, topic and result in the joint test record. Omit credentials and connection strings. Authentication failures require checking the PP credential. Authorization failures require checking the topic, operation and consumer group with the operator.
-
-**Contract decision required before joint testing.** [Issue #32](https://github.com/Sys-Arch-Des/Customer-Portal/issues/32) restricts writes to the sender's own prefix. The [CP contract §3](https://github.com/Sys-Arch-Des/API_CONTRACT_SQUAD7/blob/8f2b6692abe924a25748a37fa1c509dc7a9d72ef/API%20Contract%20customer%20portal.md) sends CP search requests to `rs.pp.search.request` and PP rating requests to `rs.cp.rating.request`. Both would be denied. Agree on sender-owned names or explicit topic exceptions with both teams before [the joint checkpoint](https://github.com/Sys-Arch-Des/Customer-Portal/issues/49). Never share a team identity to work around an ACL.

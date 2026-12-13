@@ -9,10 +9,24 @@ trap '"${dc[@]}" down -v' EXIT
 broker=("${dc[@]}" exec -T kafka)
 cp=$(openssl rand -hex 32)
 pp=$(openssl rand -hex 32)
+# Simulate an upgrade from prefix Write for CP and a clean install for PP.
+"${broker[@]}" /opt/kafka/bin/kafka-acls.sh --bootstrap-server 127.0.0.1:9092 \
+  --command-config /dev/shm/admin.properties --add --allow-principal User:cp \
+  --operation Write --topic rs.cp. --resource-pattern-type prefixed
 printf '%s\n' "$cp" "$pp" | "${broker[@]}" bash /machine4/provision.sh
-for topic in rs.cp.event.favorite.request rs.pp.booking.outcome; do
+# Independent sender matrix from contract §3, grouped by operation.
+cases=(
+  cp:rs.pp.search.request pp:rs.pp.search.response
+  cp:rs.pp.rooms.request pp:rs.pp.rooms.response
+  cp:rs.pp.booking.request pp:rs.pp.booking.response pp:rs.pp.booking.outcome
+  cp:rs.cp.event.favorite.request pp:rs.cp.event.favorite.response
+  pp:rs.cp.rating.request cp:rs.cp.rating.response
+  pp:rs.cp.customer.request cp:rs.cp.customer.response
+  pp:rs.cp.payment.command.request cp:rs.pp.payment.command.response cp:rs.pp.payment.command.result
+)
+for entry in "${cases[@]}"; do
   "${broker[@]}" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
-    --command-config /dev/shm/admin.properties --create --topic "$topic"
+    --command-config /dev/shm/admin.properties --create --topic "${entry#*:}"
 done
 
 # A recreated container must still have its users, ACLs and topics.
@@ -30,7 +44,7 @@ sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule require
 EOF
   done
 '
-"${broker[@]}" bash -seu <<'EOF'
+"${broker[@]}" bash -seu -- "${cases[@]}" <<'EOF'
 cd /opt/kafka/bin
 write() {
   echo "$1" | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
@@ -43,11 +57,16 @@ read_one() {
 }
 cp_topic=rs.cp.event.favorite.request
 pp_topic=rs.pp.booking.outcome
-write cp "$cp_topic"
-write pp "$pp_topic"
+for entry in "$@"; do
+  if ! log=$(write "${entry%%:*}" "${entry#*:}" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
+    echo "FAIL: expected successful write for $entry" >&2
+    exit 1
+  fi
+  echo "PASS: $entry"
+done
 [[ $(read_one cp "$pp_topic") == pp ]]
 [[ $(read_one pp "$cp_topic") == cp ]]
-echo 'PASS: each identity writes its prefix and reads the contracted partner event'
+echo 'PASS: each identity reads a contracted partner event'
 
 # Some console producer versions log a send failure but still exit zero.
 denied() {
@@ -61,6 +80,8 @@ denied() {
 }
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException
+denied cp rs.cp.rating.request TopicAuthorizationException
+denied pp rs.pp.search.request TopicAuthorizationException
 sed 's/username="cp"/username="pp"/' /dev/shm/cp.properties > /dev/shm/wrong.properties
 denied wrong "$pp_topic" SaslAuthenticationException
 EOF

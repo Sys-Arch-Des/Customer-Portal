@@ -16,6 +16,7 @@ services:
     image: apache/kafka:4.1.1
     restart: unless-stopped
     # The broker relies on Tailscale for transport encryption.
+    # Install sysctl.d/90-machine4-kafka.conf on the VM before the first boot (README).
     ports: ["${MACHINE4_TAILNET_IP:?set the VM Tailscale IPv4 address}:9094:9094"]
     entrypoint: ["/bin/bash", "/machine4/start.sh"]
     environment:
