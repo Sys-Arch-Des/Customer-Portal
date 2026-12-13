@@ -6,7 +6,8 @@
 param(
   [string]$PayoutReceiver = 'sb-mkye254513706@personal.example.com',
   [string]$OrderAmount = '10.00',
-  [string]$PayoutAmount = '5.00'
+  [string]$PayoutAmount = '5.00',
+  [int]$PollSeconds = 60
 )
 $ErrorActionPreference = 'Stop'
 
@@ -34,6 +35,11 @@ function Invoke-PayPal([string]$Method, [string]$Path, $Body, [string]$RequestId
     if ($_.ErrorDetails.Message) { Write-Host $_.ErrorDetails.Message } else { Write-Host $_.Exception.Message }
     exit 1
   }
+}
+
+function Fail([string]$Message) {
+  Write-Host "FAIL: $Message" -ForegroundColor Red
+  exit 1
 }
 
 # 1. Access token
@@ -66,6 +72,7 @@ $orderBody = @{
 }
 $order = Invoke-PayPal 'Post' '/v2/checkout/orders' $orderBody "m2-07-order-$run"
 $approve = ($order.links | Where-Object { $_.rel -eq 'payer-action' -or $_.rel -eq 'approve' } | Select-Object -First 1).href
+if (-not $order.id -or -not $approve) { Fail 'Order response has no id or approval link' }
 Write-Host "[2/6] Order created: $($order.id) ($($order.status))" -ForegroundColor Green
 Write-Host ''
 Write-Host 'Approve the order in the browser window that opens.'
@@ -77,14 +84,24 @@ Read-Host 'After approving (the page goes to example.com), press Enter here'
 # 3. Authorize
 $auth = Invoke-PayPal 'Post' "/v2/checkout/orders/$($order.id)/authorize" @{} "m2-07-auth-$run"
 $authObj = $auth.purchase_units[0].payments.authorizations[0]
+if (-not $authObj.id -or $authObj.status -ne 'CREATED') { Fail "Authorization not created (status: $($authObj.status))" }
 Write-Host "[3/6] Authorized: $($authObj.id) ($($authObj.status))" -ForegroundColor Green
 
 # 4. Capture
 $cap = Invoke-PayPal 'Post' "/v2/payments/authorizations/$($authObj.id)/capture" @{} "m2-07-capture-$run"
+if (-not $cap.id -or $cap.status -ne 'COMPLETED') { Fail "Capture not completed (status: $($cap.status))" }
 Write-Host "[4/6] Captured: $($cap.id) ($($cap.status))" -ForegroundColor Green
 
 # 5. Full refund
 $ref = Invoke-PayPal 'Post' "/v2/payments/captures/$($cap.id)/refund" @{} "m2-07-refund-$run"
+if (-not $ref.id) { Fail 'Refund response has no id' }
+$deadline = (Get-Date).AddSeconds($PollSeconds)
+while ($ref.status -eq 'PENDING') {
+  if ((Get-Date) -ge $deadline) { Fail "Refund still PENDING after $PollSeconds s" }
+  Start-Sleep -Seconds 5
+  $ref = Invoke-PayPal 'Get' "/v2/payments/refunds/$($ref.id)" $null $null
+}
+if ($ref.status -ne 'COMPLETED') { Fail "Refund not completed (status: $($ref.status))" }
 Write-Host "[5/6] Refunded: $($ref.id) ($($ref.status))" -ForegroundColor Green
 
 # 6. Payout
@@ -100,14 +117,22 @@ $payoutBody = @{
 }
 $po = Invoke-PayPal 'Post' '/v1/payments/payouts' $payoutBody $null
 $batchId = $po.batch_header.payout_batch_id
-$batch = $null
-for ($i = 0; $i -lt 12; $i++) {
+if (-not $batchId) { Fail 'Payout response has no payout_batch_id' }
+$pendingStates = @('PENDING', 'PROCESSING', 'ONHOLD')
+$deadline = (Get-Date).AddSeconds($PollSeconds)
+while ($true) {
   $batch = Invoke-PayPal 'Get' "/v1/payments/payouts/$batchId" $null $null
-  if ($batch.batch_header.batch_status -notin @('PENDING', 'PROCESSING')) { break }
+  $item = $batch.items | Select-Object -First 1
+  $batchStatus = $batch.batch_header.batch_status
+  $itemStatus = $item.transaction_status
+  $waiting = ($batchStatus -in $pendingStates) -or ($itemStatus -in $pendingStates) -or (-not $itemStatus)
+  if (-not $waiting) { break }
+  if ((Get-Date) -ge $deadline) { Fail "Payout still pending after $PollSeconds s (batch: $batchStatus, item: $itemStatus)" }
   Start-Sleep -Seconds 5
 }
-$item = $batch.items | Select-Object -First 1
-Write-Host "[6/6] Payout batch: $batchId ($($batch.batch_header.batch_status)), item $($item.payout_item_id) ($($item.transaction_status))" -ForegroundColor Green
+if (-not $item.payout_item_id) { Fail 'Payout batch has no item id' }
+if ($batchStatus -ne 'SUCCESS' -or $itemStatus -ne 'SUCCESS') { Fail "Payout not successful (batch: $batchStatus, item: $itemStatus)" }
+Write-Host "[6/6] Payout batch: $batchId ($batchStatus), item $($item.payout_item_id) ($itemStatus)" -ForegroundColor Green
 
 # Evidence (no secrets)
 Write-Host ''
@@ -121,3 +146,5 @@ Write-Host "| Payout batch ($PayoutAmount USD) | $batchId | $($batch.batch_heade
 Write-Host "| Payout item | $($item.payout_item_id) | $($item.transaction_status) |"
 Write-Host ''
 Write-Host "Run at $(Get-Date -Format 'yyyy-MM-dd HH:mm') local time, sandbox api-m.sandbox.paypal.com"
+Write-Host 'PASS: all steps completed' -ForegroundColor Green
+exit 0
