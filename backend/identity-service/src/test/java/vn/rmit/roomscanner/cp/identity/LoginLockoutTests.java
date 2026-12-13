@@ -30,6 +30,7 @@ class LoginLockoutTests extends LoginTestSupport {
         login(account.phone(), WRONG)
                 .andExpect(status().isLocked())
                 .andExpect(jsonPath("$.error.code").value("ACCOUNT_LOCKED"))
+                .andExpect(jsonPath("$.error.retryable").value(true))
                 .andExpect(jsonPath("$.error.lockedUntil").exists())
                 .andExpect(header().exists("Retry-After"));
     }

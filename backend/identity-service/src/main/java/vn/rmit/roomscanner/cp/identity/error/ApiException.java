@@ -44,7 +44,7 @@ public class ApiException extends RuntimeException {
 
     //423 is the same for a real account and an unknown identifier (no account enumeration)
     public static ApiException locked(Instant lockedUntil) {
-        return new ApiException(HttpStatus.LOCKED, "ACCOUNT_LOCKED", "Account temporarily locked", false, List.of(),
+        return new ApiException(HttpStatus.LOCKED, "ACCOUNT_LOCKED", "Account temporarily locked", true, List.of(),
                 lockedUntil);
     }
 
