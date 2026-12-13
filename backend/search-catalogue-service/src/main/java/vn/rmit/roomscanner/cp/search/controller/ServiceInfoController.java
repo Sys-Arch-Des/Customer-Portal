@@ -6,7 +6,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Smoke endpoint used to check gateway routing and discovery. Remove once real endpoints exist. */
+/** Smoke endpoint used to check gateway routing and discovery. */
 @RestController
 public class ServiceInfoController {
 
