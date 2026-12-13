@@ -23,8 +23,8 @@ import vn.rmit.roomscanner.cp.messaging.ReplyError;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
 
 /**
- * Sends a request on the operation's request topic and waits for the reply that carries the same correlationId
- * (INT-U01–U03, decision D1).
+ * Sends a request on the operation's request topic and waits for a reply matching both the correlationId
+ * and the operation's reply type (INT-U01–U03, decision D1).
  *
  * <ul>
  *   <li>The first send is followed by up to {@link RetryPolicy#maxResends()} resends, one per reply timeout.</li>
@@ -118,7 +118,9 @@ public final class RequestReplyClient implements AutoCloseable {
             throw new IllegalStateException("RequestReplyClient is shut down; " + operation.id() + " not sent");
         }
 
-        Attempt<T> request = new Attempt<>(operation, key, correlator.register(correlationId));
+        KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
+                codec.toTree(payload));
+        Attempt<T> request = new Attempt<>(operation, key, correlator.register(correlationId, operation.replyType()));
         request.reply.whenComplete((envelope, failure) -> {
             if (failure != null) {
                 request.settle(new RequestOutcome.Unknown<>(correlationId, request.attemptsSent.get()));
@@ -130,8 +132,6 @@ public final class RequestReplyClient implements AutoCloseable {
                 request.fail(e);
             }
         });
-        KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
-                codec.toTree(payload));
         afterReplyListenerReady(operation, () -> publish(request, first));
         return request.outcome;
     }

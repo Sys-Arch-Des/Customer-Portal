@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
 import { RatingInputUI } from '../../../headless/rating-input/RatingInputUI';
@@ -6,6 +6,7 @@ import { useSelect, type SelectOption } from '../../../headless/select/useSelect
 import { useTextField } from '../../../headless/text-field/useTextField';
 import { useMyReviews } from '../hooks/useMyReviews';
 import type { MyReview } from '../services/reviewService';
+import '../../../shared/styles/auth-fonts.css';
 import './my-reviews.css';
 
 const ratingOptions: SelectOption[] = [
@@ -13,15 +14,15 @@ const ratingOptions: SelectOption[] = [
   ...[5, 4, 3, 2, 1].map((rating) => ({ value: String(rating), label: `${rating} stars` })),
 ];
 
-function ArchiveButton({ review, busy, onArchive }: {
-  review: MyReview;
+function ArchiveButton({ disabled, busy, onRequestArchive }: {
+  disabled: boolean;
   busy: boolean;
-  onArchive: (reviewId: string) => void;
+  onRequestArchive: () => void;
 }) {
   const button = useButton({
-    disabled: busy,
+    disabled,
     loading: busy,
-    onPress: () => onArchive(review.reviewId),
+    onPress: onRequestArchive,
   });
 
   return (
@@ -35,6 +36,43 @@ export function MyReviewsList() {
   const { reviews, loading, loadingMore, hasMore, error, archivingReviewId, reload, loadMore, archive } = useMyReviews();
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('all');
+  const [reviewToArchive, setReviewToArchive] = useState<MyReview | null>(null);
+  const [archiveConfirmed, setArchiveConfirmed] = useState(false);
+  const archiveDialog = useRef<HTMLDialogElement>(null);
+  const keepReview = useRef<HTMLButtonElement>(null);
+  const archivePending = archivingReviewId !== null;
+
+  useEffect(() => {
+    const dialog = archiveDialog.current;
+    if (!dialog) return;
+    if (reviewToArchive && !dialog.open) {
+      dialog.showModal();
+      keepReview.current?.focus();
+    } else if (!reviewToArchive && dialog.open) {
+      dialog.close();
+    }
+  }, [reviewToArchive]);
+
+  function requestArchive(review: MyReview) {
+    setArchiveConfirmed(false);
+    setReviewToArchive(review);
+  }
+
+  async function confirmArchive() {
+    if (!reviewToArchive) return;
+    setReviewToArchive(null);
+    setArchiveConfirmed(await archive(reviewToArchive));
+  }
+
+  function retry() {
+    if (!error) return;
+    switch (error.operation) {
+      case 'archive': return requestArchive(error.review);
+      case 'loadMore': return void loadMore();
+      case 'reload': return void reload();
+    }
+  }
+
   const searchField = useTextField({
     id: 'review-search',
     name: 'review-search',
@@ -43,8 +81,8 @@ export function MyReviewsList() {
     onValueChange: setQuery,
   });
   const ratingSelect = useSelect({ value: rating, onValueChange: setRating, options: ratingOptions });
-  const retryButton = useButton({ onPress: () => void reload() });
-  const loadMoreButton = useButton({ loading: loadingMore, onPress: () => void loadMore() });
+  const retryButton = useButton({ disabled: archivePending || loadingMore, loading, onPress: retry });
+  const loadMoreButton = useButton({ disabled: archivePending, loading: loadingMore, onPress: () => void loadMore() });
   const searchInputProps = {
     id: searchField.id,
     name: searchField.name,
@@ -106,16 +144,20 @@ export function MyReviewsList() {
 
       {error && (
         <div className="my-reviews__error" role="alert">
-          <span>{error}</span>
+          <span>{error.message}</span>
           <button {...retryButton} className="my-reviews__retry">Try again</button>
         </div>
       )}
+      {archiveConfirmed && <p className="my-reviews__status" role="status">Your review was archived.</p>}
 
       {loading ? (
         <p className="my-reviews__status" role="status">Loading your reviews…</p>
       ) : error && reviews.length === 0 ? null
       : visibleReviews.length === 0 ? (
-        <p className="my-reviews__empty">No reviews match these filters.</p>
+        <p className="my-reviews__empty" role="status">
+          {hasMore ? 'No loaded reviews match these filters. Load more reviews to keep looking.'
+            : 'No reviews match these filters.'}
+        </p>
       ) : (
         <ul className="my-reviews__list">
           {visibleReviews.map((review) => (
@@ -135,9 +177,9 @@ export function MyReviewsList() {
                 {review.comment && <p className="review-card__comment">{review.comment}</p>}
               </div>
               <ArchiveButton
-                review={review}
+                disabled={archivePending || loadingMore}
                 busy={archivingReviewId === review.reviewId}
-                onArchive={(reviewId) => void archive(reviewId)}
+                onRequestArchive={() => requestArchive(review)}
               />
             </li>
           ))}
@@ -148,6 +190,32 @@ export function MyReviewsList() {
           {loadingMore ? 'Loading more…' : 'Load more reviews'}
         </button>
       )}
+      <dialog
+        ref={archiveDialog}
+        className="review-archive"
+        aria-labelledby="review-archive-title"
+        aria-describedby="review-archive-description"
+        onCancel={(event) => {
+          event.preventDefault();
+          setReviewToArchive(null);
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setReviewToArchive(null);
+        }}
+      >
+        <div className="review-archive__content">
+          <h2 id="review-archive-title">Archive this review?</h2>
+          <p id="review-archive-description">
+            Your review for {reviewToArchive?.providerName} will be hidden from the property page and your active reviews.
+          </p>
+          <div className="review-archive__actions">
+            <button ref={keepReview} type="button" onClick={() => setReviewToArchive(null)}>Keep review</button>
+            <button className="review-archive__confirm" type="button" onClick={() => void confirmArchive()}>
+              Archive review
+            </button>
+          </div>
+        </div>
+      </dialog>
     </section>
   );
 }

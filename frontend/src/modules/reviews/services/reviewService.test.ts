@@ -85,4 +85,17 @@ describe('reviewService transport integration', () => {
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual(payload);
   });
+
+  it('archives only the selected review and accepts the empty HTTP-28 response', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    setTokenProvider(() => 'memory-only-jwe');
+
+    await expect(reviewService.archive('review-2')).resolves.toBeUndefined();
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/reviews/review-2', expect.objectContaining({
+      method: 'DELETE',
+      headers: expect.objectContaining({ Authorization: 'Bearer memory-only-jwe' }),
+    }));
+  });
 });
