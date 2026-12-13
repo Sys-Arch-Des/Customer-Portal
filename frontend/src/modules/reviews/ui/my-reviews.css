@@ -191,6 +191,70 @@
   background: #fff3f2;
 }
 
+.review-archive {
+  box-sizing: border-box;
+  width: min(465px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100% - 32px);
+  padding: 0;
+  border: 1px solid #dfe0d9;
+  border-radius: 8px;
+  background: #fff;
+  color: #161616;
+}
+
+.review-archive::backdrop {
+  background: rgb(22 22 22 / 40%);
+}
+
+.review-archive__content {
+  padding: 20px 23px 23px;
+}
+
+.review-archive h2 {
+  margin: 0;
+  font: 500 30px / 33px 'Funnel Display', system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.review-archive p {
+  margin: 12px 0 0;
+  color: #555651;
+  font: 15px / 21px 'Funnel Sans', system-ui, sans-serif;
+}
+
+.review-archive__actions {
+  display: grid;
+  grid-template-columns: 132px 155px;
+  justify-content: end;
+  gap: 8px;
+  margin-top: 19px;
+  padding-top: 14px;
+  border-top: 1px solid #dfe0d9;
+}
+
+.review-archive__actions button {
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid #dfe0d9;
+  border-radius: 6px;
+  background: #fff;
+  color: #161616;
+  font: 600 13px / 17px Inter, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.review-archive__actions button:focus-visible {
+  outline: 2px solid #161616;
+  outline-offset: 2px;
+}
+
+.review-archive__actions .review-archive__confirm {
+  border-color: #a33326;
+  background: #a33326;
+  color: #fff;
+}
+
 @media (max-width: 640px) {
   .my-reviews__header,
   .review-card {
@@ -204,5 +268,18 @@
 
   .review-card__archive {
     align-self: flex-start;
+  }
+
+  .review-archive__content {
+    padding: 20px 18px 18px;
+  }
+
+  .review-archive h2 {
+    font-size: 26px;
+    line-height: 29px;
+  }
+
+  .review-archive__actions {
+    grid-template-columns: minmax(0, 126fr) minmax(0, 186fr);
   }
 }

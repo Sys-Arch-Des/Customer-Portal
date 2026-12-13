@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { reviewService, type MyReview } from '../services/reviewService';
 
@@ -15,6 +15,7 @@ export function useMyReviews() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [archivingReviewId, setArchivingReviewId] = useState<string | null>(null);
+  const archiveInProgress = useRef(false);
 
   const reload = useCallback(async () => {
     setLoading(true);
@@ -60,14 +61,19 @@ export function useMyReviews() {
   }, [reload]);
 
   const archive = useCallback(async (reviewId: string) => {
+    if (archiveInProgress.current) return false;
+    archiveInProgress.current = true;
     setArchivingReviewId(reviewId);
     setError(null);
     try {
       await reviewService.archive(reviewId);
       setReviews((current) => current.filter((review) => review.reviewId !== reviewId));
+      return true;
     } catch (cause) {
-      setError(messageFor(cause));
+      setError(cause instanceof HttpError ? cause.error.message : 'Could not archive this review. Please try again.');
+      return false;
     } finally {
+      archiveInProgress.current = false;
       setArchivingReviewId(null);
     }
   }, []);
