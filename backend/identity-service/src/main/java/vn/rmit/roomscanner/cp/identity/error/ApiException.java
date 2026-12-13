@@ -42,6 +42,12 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "TEMPORARILY_UNAVAILABLE", message, true, List.of());
     }
 
+    //423 is the same for a real account and an unknown identifier (no account enumeration)
+    public static ApiException locked(Instant lockedUntil) {
+        return new ApiException(HttpStatus.LOCKED, "ACCOUNT_LOCKED", "Account temporarily locked", false, List.of(),
+                lockedUntil);
+    }
+
     public HttpStatus status() {
         return status;
     }
@@ -53,7 +59,7 @@ public class ApiException extends RuntimeException {
         long millis = Duration.between(Instant.now(), lockedUntil).toMillis();
         return Optional.of(Math.max(1, (millis + 999) / 1000));
     }
-    
+
     public ErrorResponse toResponse() {
         return new ErrorResponse(new ErrorResponse.Body(code, getMessage(), retryable, fieldErrors, lockedUntil));
     }
