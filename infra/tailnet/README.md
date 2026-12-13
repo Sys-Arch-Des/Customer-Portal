@@ -25,7 +25,9 @@ powershell -ExecutionPolicy Bypass -File infra\tailnet\check-docker.ps1 -Machine
 | m2 | 4 GB | 20 GB |
 | m3 | 2 GB | 10 GB |
 
-Free disk is the smaller of the Docker VM's free space and the free space on the drive you run the check from. If RAM fails, raise **Settings → Resources → Memory** in Docker Desktop.
+Minimums are decimal GB (10^9 bytes) and are compared with the exact byte counts, so 3.95 GB fails a 4 GB minimum even though the table shows 4.0 GB. Free disk is the smaller of the Docker VM's free space and the free space on the drive you run the check from. If RAM fails, raise **Settings → Resources → Memory** in Docker Desktop.
+
+`tests/test-check-docker.sh` and `tests/test-check-docker.ps1` test both scripts at and just below each minimum with a stub `docker` command. CI runs them in bash, PowerShell 7 and Windows PowerShell 5.1.
 
 ## 2. Get a one-time key
 
@@ -46,9 +48,11 @@ The node state is kept in the `tailnet_state` volume. Later starts need no key. 
 docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml --env-file .env up -d --wait postgres-shared identity-shard-vn review-shard-1 tailnet
 # Machine 2
 docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml --env-file .env up -d --wait identity-shard-th review-shard-2 tailnet
-# Machine 3 (the SPA's Gateway upstream on Machine 4 is set up in M2-47)
-docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml --env-file .env --profile apps up -d --wait --no-deps frontend tailnet
+# Machine 3
+docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml --env-file .env --profile apps up -d --build --wait --no-deps frontend tailnet
 ```
+
+Machine 3 starts the SPA without a local Gateway. Until M2-47 points it at the CP Gateway on Machine 4, it serves the UI only and `/api` requests fail. Set `M3_GATEWAY_UPSTREAM` in `.env` to use another Gateway. The SPA has a health check, so `--wait` fails if Nginx cannot start. CI starts it this way and expects HTTP 200.
 
 If a host port is taken on your laptop, override its `*_HOST_PORT` in `.env`. The tailnet ports in the table do not change.
 
@@ -59,6 +63,6 @@ docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml 
 docker compose -f infra/docker-compose.yml -f infra/tailnet/compose.tailnet.yml --env-file .env exec tailnet tailscale serve status
 ```
 
-The node should appear as `cp-m1`, `cp-m2` or `cp-m3` with `tagged-devices` as its owner. From another Team 14 laptop, connect with a service role, for example `psql -h cp-m2 -p 5434 -U identity_service -d identity_shard_th`.
+The node should appear as `cp-m1`, `cp-m2` or `cp-m3` with `tagged-devices` as its owner. On Machine 3, `http://cp-m3/` from another Team 14 laptop should return the RoomScanner page (HTTP 200). From another Team 14 laptop, connect with a service role, for example `psql -h cp-m2 -p 5434 -U identity_service -d identity_shard_th`.
 
 Outbound connections from these containers to Machine 4 or another machine, such as JDBC to `cp-m2` or Kafka on `machine4:9094`, go through the laptop's own Tailscale login on Docker Desktop. M2-47 decides how deployed services address each other.

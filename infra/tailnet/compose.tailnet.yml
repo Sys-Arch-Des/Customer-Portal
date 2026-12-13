@@ -27,5 +27,18 @@ services:
       retries: 24
     restart: unless-stopped
 
+  # Machine 3 runs the SPA without the local Gateway (started with --no-deps). The base file's upstream,
+  # api-gateway, does not resolve there and Nginx would exit. Until M2-47 points the SPA at the CP Gateway on
+  # Machine 4, it serves the UI only; set M3_GATEWAY_UPSTREAM to override. The health check makes
+  # `up --wait` fail if Nginx does not serve the page.
+  frontend:
+    environment:
+      GATEWAY_UPSTREAM: ${M3_GATEWAY_UPSTREAM:-http://127.0.0.1:8080}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
 volumes:
   tailnet_state: {}
