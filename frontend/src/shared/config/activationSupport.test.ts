@@ -9,7 +9,7 @@ describe('activation support destination', () => {
 
   it.each([undefined, '', '/help', 'http://example.test', 'javascript:void(0)',
     'https://name:password@example.test', 'mailto:', 'mailto:support@example.test?subject=Activation'])(
-    'omits a missing or invalid destination %s',
-    (destination) => expect(readActivationSupportUrl(destination)).toBeNull(),
+    'uses the RoomScanner support email for a missing or invalid override %s',
+    (destination) => expect(readActivationSupportUrl(destination)).toBe('mailto:support@roomscanner.site'),
   );
 });

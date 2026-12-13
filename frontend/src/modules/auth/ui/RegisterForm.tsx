@@ -68,9 +68,7 @@ export function RegisterForm() {
           <h2>Get a new activation link</h2>
           <p>Contact RoomScanner support and have your sign-up email ready. Once your account is active, you can sign in.</p>
           <div className="rs-auth__form-actions">
-            {activationSupportUrl && (
-              <a className="rs-auth__primary" href={activationSupportUrl}>Contact RoomScanner support</a>
-            )}
+            <a className="rs-auth__primary" href={activationSupportUrl}>Contact RoomScanner support</a>
             <Link className="rs-auth__secondary" to="/login">Back to sign in</Link>
           </div>
         </section>

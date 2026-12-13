@@ -29,7 +29,7 @@ export function ActivateForm() {
             <button className="rs-auth__secondary" type="button" onClick={useDifferentCode}>
               Enter a different code
             </button>
-            {activationSupportUrl && <a href={activationSupportUrl}>Contact RoomScanner support</a>}
+            <a href={activationSupportUrl}>Contact RoomScanner support</a>
           </div>
         </section>
       </AuthScreen>
