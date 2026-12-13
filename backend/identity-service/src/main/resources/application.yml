@@ -57,6 +57,7 @@ cp:
     activation-resend-interval: 60s
     pending-route-timeout: 5m
     activation-link-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}/activate
+    passport-enabled: ${PASSPORT_ENABLED:false}
     passport-key-v1: ${PASSPORT_KEY_V1:}
     mail:
       resend-api-key: ${RESEND_API_KEY:}

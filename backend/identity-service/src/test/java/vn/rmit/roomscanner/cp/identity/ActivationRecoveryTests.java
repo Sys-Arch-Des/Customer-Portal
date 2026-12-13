@@ -179,6 +179,23 @@ class ActivationRecoveryTests extends IdentityTestDatabases {
                 """, Integer.class, email)).isZero();
     }
 
+        @Test
+    void withTheDefaultConfigurationAPassportIsRejectedBeforeAnythingIsWritten() throws Exception {
+        String email = uniqueEmail();
+        String json = """
+                {"email": "%s", "phone": "%s", "countryOfResidence": "VN", "birthday": "2000-06-15",
+                 "password": "Passw0rd!", "passportNumber": "B1234567"}
+                """.formatted(email, uniquePhone());
+
+        mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content(json))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("PASSPORT_NOT_ACCEPTED"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("passportNumber"));
+
+        assertThat(directory.queryForObject("SELECT count(*) FROM account_directory WHERE email_normalized = ?",
+                Integer.class, email)).isZero();
+    }
+
     private ResultActions register(String email, String phone) throws Exception {
         String json = """
                 {"email": "%s", "phone": "%s", "countryOfResidence": "VN", "birthday": "2000-06-15",

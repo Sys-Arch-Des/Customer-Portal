@@ -203,6 +203,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-onboarding@resend.dev}
       MAIL_LOG_LINKS: ${MAIL_LOG_LINKS:-false}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
+      PASSPORT_ENABLED: ${PASSPORT_ENABLED:-false}
       PASSPORT_KEY_V1: ${PASSPORT_KEY_V1:-}
     healthcheck:
       <<: *app-health

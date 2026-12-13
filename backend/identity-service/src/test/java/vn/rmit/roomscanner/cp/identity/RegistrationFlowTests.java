@@ -58,6 +58,7 @@ class RegistrationFlowTests extends IdentityTestDatabases {
         registry.add("ROUTING_REDIS_HOST", ROUTING_REDIS::getHost);
         registry.add("ROUTING_REDIS_PORT", () -> ROUTING_REDIS.getMappedPort(6379));
         registry.add("PASSPORT_KEY_V1", () -> "00".repeat(32));
+        registry.add("PASSPORT_ENABLED", () -> "true");
     }
 
     private final JdbcTemplate shardVn = shardJdbc(SHARD_VN, "identity_shard_vn");

@@ -11,6 +11,7 @@ public record IdentitySettings (
     Duration pendingRouteTimeout,
     String activationLinkBaseUrl,
     String passportKeyV1,
+    boolean passportEnabled,
     Mail mail) {
         public record Mail (String resendApiKey, String from, boolean logLinks) {
         }

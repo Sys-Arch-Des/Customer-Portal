@@ -12,7 +12,9 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.springframework.stereotype.Component;
+import org.springframework.http.HttpStatus;
 
+import vn.rmit.roomscanner.cp.identity.error.ApiException;
 import vn.rmit.roomscanner.cp.identity.config.IdentitySettings;
 
 @Component
@@ -25,8 +27,25 @@ public class PassportCipher {
     private final SecretKey key;
 
     public PassportCipher(IdentitySettings settings) {
-        String hex = settings.passportKeyV1();
-        this.key = (hex == null || hex.isBlank()) ? null : new SecretKeySpec(HexFormat.of().parseHex(hex), "AES");
+        this.key = settings.passportEnabled() ? loadKey(settings.passportKeyV1()) : null;
+    }
+
+    //Runs at startup: a bad key stops Identity from starting instead of failing on the first passport
+    static SecretKey loadKey(String hex) {
+        if (hex == null || hex.isBlank()) {
+            throw new IllegalStateException(
+                    "PASSPORT_ENABLED is true but PASSPORT_KEY_V1 is not set. Generate one with: openssl rand -hex 32");
+        }
+        byte[] bytes;
+        try {
+            bytes = HexFormat.of().parseHex(hex.trim());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("PASSPORT_KEY_V1 must be hex. Generate one with: openssl rand -hex 32", e);
+        }
+        if (bytes.length != 32) {
+            throw new IllegalStateException("PASSPORT_KEY_V1 must be 32 bytes (64 hex characters), got " + bytes.length);
+        }
+        return new SecretKeySpec(bytes, "AES");
     }
 
     //Null in, null out: the passport is optional
@@ -35,7 +54,8 @@ public class PassportCipher {
             return null;
         }
         if (key == null) {
-            throw new IllegalStateException("PASSPORT_KEY_V1 is not set");
+            throw ApiException.fieldError(HttpStatus.BAD_REQUEST, "PASSPORT_NOT_ACCEPTED", "passportNumber",
+                    "Passport numbers cannot be saved yet. Leave this field empty.");
         }
         try {
             byte[] iv = new byte[IV_LENGTH];
