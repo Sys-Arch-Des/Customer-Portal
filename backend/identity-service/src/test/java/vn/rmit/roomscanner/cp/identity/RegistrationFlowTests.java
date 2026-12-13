@@ -34,6 +34,10 @@ import org.testcontainers.utility.DockerImageName;
 import vn.rmit.roomscanner.cp.identity.mail.ActivationMailer;
 import vn.rmit.roomscanner.cp.identity.repository.RoutingCacheRepository;
 
+import java.net.URI;
+import java.util.Map;
+import org.springframework.web.util.UriComponentsBuilder;
+
 /**
  * M2-13 acceptance criteria end to end: HTTP-01 and HTTP-02 against the real directory, both shards and
  * Routing Redis. Only the email provider is replaced.
@@ -180,6 +184,25 @@ class RegistrationFlowTests extends IdentityTestDatabases {
         activate(token)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("ACTIVATION_TOKEN_ALREADY_USED"));
+    }
+
+    //The email link must match what the SPA's /activate page reads
+    @Test
+    void emailedLinkOpensTheActivationPageWithTheTokenParameter() throws Exception {
+        String email = uniqueEmail();
+        register(body(email, uniquePhone(), "VN", "Passw0rd!", "null")).andExpect(status().isCreated());
+
+        ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
+        verify(mailer).sendActivation(eq(email), link.capture(), any());
+        URI uri = URI.create(link.getValue());
+        Map<String, String> query = UriComponentsBuilder.fromUri(uri).build().getQueryParams().toSingleValueMap();
+
+        assertThat(uri.getPath()).isEqualTo("/activate");
+        assertThat(query).containsOnlyKeys("token");
+
+        activate(query.get("token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accountStatus").value("ACTIVE"));
     }
 
     @Test
