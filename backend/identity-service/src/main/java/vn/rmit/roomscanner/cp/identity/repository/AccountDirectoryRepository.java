@@ -52,14 +52,14 @@ public class AccountDirectoryRepository {
         }
     }
 
-    //The account is on its shard: login may now use this route
-    public void markActive(UUID userId) {
-        jdbc.sql("""
+    //The account is on its shard: login may now use this route. False if the route was not PENDING.
+    public boolean markActive(UUID userId) {
+        return jdbc.sql("""
                 UPDATE account_directory SET routing_state = 'ACTIVE', updated_at = now()
                 WHERE user_id = :userId AND routing_state = 'PENDING'
                 """)
                 .param("userId", userId)
-                .update();
+                .update() == 1;
     }
 
     //The shard write failed: free the email and phone again
@@ -97,8 +97,20 @@ public class AccountDirectoryRepository {
                 .list();
     }
 
-    //Deletes a PENDING route only if it is older than {@code timeout}, so a registration still writing its shard is never released.
-    //The age is measured with the database clock. Returns true if a row was deleted.
+    //True if the route is still PENDING and older than {@code timeout}, measured with the database clock
+    public boolean isStalePending(UUID userId, Duration timeout) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM account_directory
+                    WHERE user_id = :userId AND routing_state = 'PENDING'
+                      AND created_at < now() - (:seconds * interval '1 second'))
+                """)
+                .param("userId", userId)
+                .param("seconds", timeout.toSeconds())
+                .query(Boolean.class)
+                .single();
+    }
+
+    //Deletes a stale PENDING route. Only RouteRecovery calls it, after it holds the shard claim for this user id.
     public boolean deleteAbandonedPending(UUID userId, Duration timeout) {
         return jdbc.sql("""
                 DELETE FROM account_directory

@@ -86,6 +86,24 @@ public class UserAccountRepository {
                 .single();
     }
 
+        //True if the caller now owns this user id on the shard. Waits while another open transaction holds it.
+    public boolean claimUserId(AccountShard shard, UUID userId, String claimedBy) {
+        return shard.jdbc().sql("""
+                INSERT INTO registration_claim (user_id, claimed_by) VALUES (:userId, :by)
+                ON CONFLICT (user_id) DO NOTHING
+                """)
+                .param("userId", userId)
+                .param("by", claimedBy)
+                .update() == 1;
+    }
+
+    //Removes an account and its tokens (ON DELETE CASCADE)
+    public void deleteAccount(AccountShard shard, UUID userId) {
+        shard.jdbc().sql("DELETE FROM user_account WHERE user_id = :userId")
+                .param("userId", userId)
+                .update();
+    }
+
     public Optional<AccountForActivation> findAccount(AccountShard shard, UUID userId) {
         return shard.jdbc().sql("SELECT email, status FROM user_account WHERE user_id = :userId")
                 .param("userId", userId)

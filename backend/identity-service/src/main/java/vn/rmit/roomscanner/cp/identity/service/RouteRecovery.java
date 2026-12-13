@@ -9,6 +9,7 @@ import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
 import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.repository.UserAccountRepository;
+import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
 
 @Service
 public class RouteRecovery {
@@ -25,7 +26,8 @@ public class RouteRecovery {
         this.settings = settings;
     }
 
-    //The shard that holds the route's account, or empty if there is no account behind the route yet
+        //The shard that holds the route's account, or empty if there is no account behind the route yet.
+    //Never releases a route: the writer may still be running (review P1).
     public Optional<Short> resolveShard(DirectoryRoute route) {
         if (route.isActive()) {
             return Optional.of(route.shardId());
@@ -37,22 +39,38 @@ public class RouteRecovery {
             directory.markActive(route.userId());
             return Optional.of(route.shardId());
         }
-        directory.deleteAbandonedPending(route.userId(), settings.pendingRouteTimeout());
         return Optional.empty();
     }
 
-    //Called when registration hits a duplicate email or phone
-    //Finishes PENDING routes whose account exists and releases abandoned ones
-    //Returns true if anything was released, which means registration may try to reserve again
+    //Called when registration hits a duplicate email or phone.
+    //Finishes PENDING routes whose account exists and releases abandoned ones.
+    //Returns true if anything was released, which means registration may try to reserve again.
     public boolean releaseAbandoned(String emailNormalized, String phoneE164) {
         boolean released = false;
         for (DirectoryRoute route : directory.findPendingRoutes(emailNormalized, phoneE164)) {
-            if (accounts.exists(shards.get(route.shardId()), route.userId())) {
-                directory.markActive(route.userId());
-            } else if (directory.deleteAbandonedPending(route.userId(), settings.pendingRouteTimeout())) {
+            if (releaseIfAbandoned(route)) {
                 released = true;
             }
         }
         return released;
+    }
+
+    private boolean releaseIfAbandoned(DirectoryRoute route) {
+        AccountShard shard = shards.get(route.shardId());
+        if (accounts.exists(shard, route.userId())) {
+            directory.markActive(route.userId());
+            return false;
+        }
+        if (!directory.isStalePending(route.userId(), settings.pendingRouteTimeout())) {
+            return false;
+        }
+        // Waits for an open writer. If the writer commits, its claim wins and the route is finished instead.
+        if (!accounts.claimUserId(shard, route.userId(), "CLEANUP")) {
+            if (accounts.exists(shard, route.userId())) {
+                directory.markActive(route.userId());
+            }
+            return false;
+        }
+        return directory.deleteAbandonedPending(route.userId(), settings.pendingRouteTimeout());
     }
 }

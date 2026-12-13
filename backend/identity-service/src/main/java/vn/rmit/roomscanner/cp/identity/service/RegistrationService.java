@@ -97,6 +97,10 @@ public class RegistrationService {
         AccountShard shard = shards.get(shardId);
         try {
             shard.transaction().executeWithoutResult(status -> {
+                // Cleanup claimed this user id first: our reservation is gone, so write nothing (review P1)
+                if (!accounts.claimUserId(shard, userId, "REGISTRATION")) {
+                    throw ApiException.unavailable("We could not create your account. Try again.");
+                }
                 accounts.insertPendingAccount(shard, account);
                 accounts.insertActivationToken(shard, token.tokenId(), userId, token.hash(), expiresAt);
             });
@@ -108,13 +112,23 @@ public class RegistrationService {
             throw shardFailure;
         }
 
+        boolean routeLost = false;
         try {
-            directory.markActive(userId);
-            routingCache.putEmailRoute(emailNormalized, shardId);
+            if (!directory.markActive(userId) && directory.findRoute(userId).isEmpty()) {
+                routeLost = true;
+            } else {
+                routingCache.putEmailRoute(emailNormalized, shardId);
+            }
         } catch (DataAccessException directoryFailure) {
             // The account is safe on its shard. Activation or a resend finishes the route (RouteRecovery).
             log.warn("Directory route left PENDING after the shard commit: {}",
                     directoryFailure.getClass().getSimpleName());
+        }
+        if (routeLost) {
+            // The claim makes this unreachable; never report success for an account without its route (review P1)
+            log.error("Directory route for {} disappeared after the shard commit; removing the account", userId);
+            accounts.deleteAccount(shard, userId);
+            throw ApiException.unavailable("We could not create your account. Try again.");
         }
 
         boolean emailSent = emailSender.send(email, token);
