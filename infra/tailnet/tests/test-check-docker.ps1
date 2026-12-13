@@ -47,6 +47,8 @@ exit 0
 $failures = 0
 function Check([string]$Name, [int]$Expected, [string]$Machine, [string]$Mem, [string]$VmKb, [int]$DfExit = 0) {
   $env:FIXTURE_MEM = $Mem; $env:FIXTURE_VM_KB = $VmKb; $env:FIXTURE_DF_EXIT = "$DfExit"
+  # Windows PowerShell 5.1 turns a child's stderr into an error record; with 'Stop' that would end this test run.
+  $ErrorActionPreference = 'Continue'
   $out = & $shell -NoProfile -ExecutionPolicy Bypass -File $script -Machine $Machine 2>&1 | Out-String
   $actual = $LASTEXITCODE
   if ($actual -eq $Expected) { Write-Output "ok   $Name (exit $actual)" }
