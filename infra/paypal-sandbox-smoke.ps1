@@ -118,14 +118,19 @@ $payoutBody = @{
 $po = Invoke-PayPal 'Post' '/v1/payments/payouts' $payoutBody $null
 $batchId = $po.batch_header.payout_batch_id
 if (-not $batchId) { Fail 'Payout response has no payout_batch_id' }
-$pendingStates = @('PENDING', 'PROCESSING', 'ONHOLD')
 $deadline = (Get-Date).AddSeconds($PollSeconds)
 while ($true) {
   $batch = Invoke-PayPal 'Get' "/v1/payments/payouts/$batchId" $null $null
   $item = $batch.items | Select-Object -First 1
   $batchStatus = $batch.batch_header.batch_status
   $itemStatus = $item.transaction_status
-  $waiting = ($batchStatus -in $pendingStates) -or ($itemStatus -in $pendingStates) -or (-not $itemStatus)
+  if ($batchStatus -in @('DENIED', 'CANCELED')) { Fail "Payout batch $batchStatus" }
+  $waiting = $batchStatus -in @('PENDING', 'PROCESSING')
+  if (-not $waiting) {
+    if ($batchStatus -ne 'SUCCESS') { Fail "Payout batch has unexpected status: $batchStatus" }
+    if (-not $item) { Fail 'Payout batch SUCCESS but has no items' }
+    $waiting = $itemStatus -in @('PENDING', 'ONHOLD')
+  }
   if (-not $waiting) { break }
   if ((Get-Date) -ge $deadline) { Fail "Payout still pending after $PollSeconds s (batch: $batchStatus, item: $itemStatus)" }
   Start-Sleep -Seconds 5
