@@ -53,10 +53,24 @@ export function MyReviewsList() {
     }
   }, [reviewToArchive]);
 
+  function requestArchive(review: MyReview) {
+    setArchiveConfirmed(false);
+    setReviewToArchive(review);
+  }
+
   async function confirmArchive() {
     if (!reviewToArchive) return;
     setReviewToArchive(null);
-    setArchiveConfirmed(await archive(reviewToArchive.reviewId));
+    setArchiveConfirmed(await archive(reviewToArchive));
+  }
+
+  function retry() {
+    if (!error) return;
+    switch (error.operation) {
+      case 'archive': return requestArchive(error.review);
+      case 'loadMore': return void loadMore();
+      case 'reload': return void reload();
+    }
   }
 
   const searchField = useTextField({
@@ -67,7 +81,7 @@ export function MyReviewsList() {
     onValueChange: setQuery,
   });
   const ratingSelect = useSelect({ value: rating, onValueChange: setRating, options: ratingOptions });
-  const retryButton = useButton({ disabled: archivePending || loadingMore, loading, onPress: () => void reload() });
+  const retryButton = useButton({ disabled: archivePending || loadingMore, loading, onPress: retry });
   const loadMoreButton = useButton({ disabled: archivePending, loading: loadingMore, onPress: () => void loadMore() });
   const searchInputProps = {
     id: searchField.id,
@@ -130,7 +144,7 @@ export function MyReviewsList() {
 
       {error && (
         <div className="my-reviews__error" role="alert">
-          <span>{error}</span>
+          <span>{error.message}</span>
           <button {...retryButton} className="my-reviews__retry">Try again</button>
         </div>
       )}
@@ -165,10 +179,7 @@ export function MyReviewsList() {
               <ArchiveButton
                 disabled={archivePending || loadingMore}
                 busy={archivingReviewId === review.reviewId}
-                onRequestArchive={() => {
-                  setArchiveConfirmed(false);
-                  setReviewToArchive(review);
-                }}
+                onRequestArchive={() => requestArchive(review)}
               />
             </li>
           ))}
@@ -194,7 +205,9 @@ export function MyReviewsList() {
       >
         <div className="review-archive__content">
           <h2 id="review-archive-title">Archive this review?</h2>
-          <p id="review-archive-description">Your review will be hidden from the property page and your active reviews.</p>
+          <p id="review-archive-description">
+            Your review for {reviewToArchive?.providerName} will be hidden from the property page and your active reviews.
+          </p>
           <div className="review-archive__actions">
             <button ref={keepReview} type="button" onClick={() => setReviewToArchive(null)}>Keep review</button>
             <button className="review-archive__confirm" type="button" onClick={() => void confirmArchive()}>

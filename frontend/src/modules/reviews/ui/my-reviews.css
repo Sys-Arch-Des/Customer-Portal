@@ -130,6 +130,7 @@
 .review-card__heading h2 {
   margin: 0;
   font-size: 1.125rem;
+  overflow-wrap: anywhere;
 }
 
 .review-card__heading time {
@@ -176,6 +177,7 @@
   color: #52667d;
   line-height: 1.55;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .review-card__archive {
@@ -219,6 +221,7 @@
 
 .review-archive p {
   margin: 12px 0 0;
+  overflow-wrap: anywhere;
   color: #555651;
   font: 15px / 21px 'Funnel Sans', system-ui, sans-serif;
 }

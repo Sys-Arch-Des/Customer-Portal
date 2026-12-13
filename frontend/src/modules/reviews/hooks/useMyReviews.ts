@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { reviewService, type MyReview } from '../services/reviewService';
 
+type ReviewError =
+  | { operation: 'reload' | 'loadMore'; message: string }
+  | { operation: 'archive'; message: string; review: MyReview };
+
 function messageFor(error: unknown): string {
   if (error instanceof HttpError) return error.error.message;
   return 'Reviews could not be loaded. Please try again.';
@@ -13,7 +17,7 @@ export function useMyReviews() {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReviewError | null>(null);
   const [archivingReviewId, setArchivingReviewId] = useState<string | null>(null);
   const archiveInProgress = useRef(false);
 
@@ -25,7 +29,7 @@ export function useMyReviews() {
       setReviews(result.items);
       setNextCursor(result.nextCursor);
     } catch (cause) {
-      setError(messageFor(cause));
+      setError({ operation: 'reload', message: messageFor(cause) });
     } finally {
       setLoading(false);
     }
@@ -50,7 +54,7 @@ export function useMyReviews() {
       });
       setNextCursor(result.nextCursor);
     } catch (cause) {
-      setError(messageFor(cause));
+      setError({ operation: 'loadMore', message: messageFor(cause) });
     } finally {
       setLoadingMore(false);
     }
@@ -60,17 +64,22 @@ export function useMyReviews() {
     void reload();
   }, [reload]);
 
-  const archive = useCallback(async (reviewId: string) => {
+  const archive = useCallback(async (review: MyReview) => {
     if (archiveInProgress.current) return false;
     archiveInProgress.current = true;
+    const { reviewId } = review;
     setArchivingReviewId(reviewId);
     setError(null);
     try {
       await reviewService.archive(reviewId);
-      setReviews((current) => current.filter((review) => review.reviewId !== reviewId));
+      setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
       return true;
     } catch (cause) {
-      setError(cause instanceof HttpError ? cause.error.message : 'Could not archive this review. Please try again.');
+      setError({
+        operation: 'archive',
+        review,
+        message: cause instanceof HttpError ? cause.error.message : 'Could not archive this review. Please try again.',
+      });
       return false;
     } finally {
       archiveInProgress.current = false;

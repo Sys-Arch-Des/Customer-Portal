@@ -20,6 +20,7 @@ const archiveButtons = () => document.querySelectorAll<HTMLButtonElement>('.revi
 const dialog = () => document.querySelector('dialog')!;
 const confirmArchive = () => document.querySelector<HTMLButtonElement>('.review-archive__confirm')!;
 const loadMore = () => document.querySelector<HTMLButtonElement>('.my-reviews__load-more')!;
+const retry = () => document.querySelector<HTMLButtonElement>('[role="alert"] button')!;
 
 beforeEach(async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -85,7 +86,7 @@ it('sends one DELETE despite repeated confirmation and blocks other archives unt
   expect(loadMore().disabled).toBe(false);
 });
 
-it('keeps a review after a failed archive and allows another confirmed attempt', async () => {
+it('reopens confirmation for the failed review without sending a request until confirmed again', async () => {
   request.mockResolvedValueOnce(Response.json({
     error: { code: 'UNAVAILABLE', message: 'Archive unavailable', retryable: true },
   }, { status: 503 })).mockResolvedValueOnce(new Response(null, { status: 204 }));
@@ -93,11 +94,36 @@ it('keeps a review after a failed archive and allows another confirmed attempt',
   await act(async () => confirmArchive().click());
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Archive unavailable');
   expect(archiveButtons()).toHaveLength(2);
-  act(() => archiveButtons()[1].click());
+  act(() => retry().click());
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(dialog().open).toBe(true);
+  expect(dialog().textContent).toContain('Valley House');
+  act(() => dialog().querySelector('button')!.click());
+  expect(dialog().open).toBe(false);
+  expect(archiveButtons()).toHaveLength(2);
+  act(() => retry().click());
+  expect(request).toHaveBeenCalledTimes(1);
   await act(async () => confirmArchive().click());
-  expect(request.mock.calls.map(([url]) => url)).toEqual(['/api/v1/reviews/b', '/api/v1/reviews/b']);
+  expect(request.mock.calls.map(([url, init]) => [init?.method, url])).toEqual([
+    ['DELETE', '/api/v1/reviews/b'], ['DELETE', '/api/v1/reviews/b'],
+  ]);
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(document.body.textContent).not.toContain('Valley House');
+});
+
+it('retries the failed page with its cursor and keeps the reviews already loaded', async () => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'UNAVAILABLE', message: 'Page unavailable', retryable: true },
+  }, { status: 503 })).mockResolvedValueOnce(Response.json({ data: {
+    items: [review('c', 'Lantern Courtyard', 5)], nextCursor: null,
+  } }));
+  await act(async () => loadMore().click());
+  await act(async () => retry().click());
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    '/api/v1/reviews/me?cursor=page2', '/api/v1/reviews/me?cursor=page2',
+  ]);
+  expect(archiveButtons()).toHaveLength(3);
+  expect(document.querySelector('[role="alert"]')).toBeNull();
 });
 
 it('qualifies filter misses until the last page and shows a later match without clearing the filter', async () => {

@@ -11,4 +11,6 @@ The module demonstrates the `ui → hooks → services` boundary:
 
 UI and hooks must not call `fetch` or the HTTP helper directly (FE-L02). Headless controls provide behavior only; this module supplies their visible presentation.
 
-Run `npm test -- MyReviewsList.test.tsx` from `frontend/` to exercise cancellation, repeated confirmation, overlapping archive attempts, retry after failure and filtering across pages. The tests render the list and mock only the HTTP responses.
+Run `npm test -- MyReviewsList.test.tsx` from `frontend/` to exercise cancellation, repeated confirmation, overlapping archive attempts and filtering across pages. The tests also check that **Try again** reopens confirmation for a failed archive and reuses the cursor for a failed page request.
+
+For the mobile layout check, return a review with `comment` set to `'https://example.test/' + 'a'.repeat(84)` in the HTTP-26 fixture. Open `/reviews/me` at 390 CSS pixels. The entire URL should wrap inside the card, and `document.documentElement.scrollWidth` should equal `window.innerWidth`.
