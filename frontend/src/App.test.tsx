@@ -158,3 +158,83 @@ it.each(['email', 'phone'])('retains registration details and focuses the duplic
   expect(document.activeElement).toBe(input(field));
   for (const name of ['password', 'repeatPassword', 'passportNumber']) expect(input(name).value).toBe('');
 });
+
+async function submitLogin(identifier = 'guest@example.test') {
+  input('identifier').value = identifier;
+  input('password').value = 'Example1!';
+  await act(async () => document.querySelector('form')!.requestSubmit());
+}
+
+const lockoutPolicy = '5 failed attempts within 1 minute lock sign-in for 15 minutes.';
+const backToSignIn = () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Back to sign in')!;
+
+it('shows the fixed lockout policy, without a remaining-attempt count, after wrong credentials', async () => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'INVALID_CREDENTIALS', message: 'Invalid email, phone or password.', retryable: false },
+  }, { status: 401 }));
+  await open('/login');
+  await submitLogin();
+  const alert = document.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain('Check your email or phone number and password');
+  expect(alert.textContent).toContain(lockoutPolicy);
+  expect(alert.textContent).not.toMatch(/remaining|attempts? left/i);
+});
+
+it('counts down a 423 lock from lockedUntil and keeps sign-in disabled until it ends', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(new Date('2026-12-13T10:00:00Z'));
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Too many failed sign-in attempts.', retryable: true,
+      lockedUntil: '2026-12-13T10:15:00Z' },
+  }, { status: 423, headers: { 'Retry-After': '900' } }));
+  await open('/login');
+  await submitLogin();
+
+  expect(document.querySelector('h1')?.textContent).toBe('Sign-in is locked');
+  expect(document.body.textContent).toContain(lockoutPolicy);
+  expect(document.querySelector('form')).toBeNull();
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('15:00 left');
+  expect(backToSignIn().disabled).toBe(true);
+  expect(document.querySelector('header')?.textContent).not.toContain('Sign in');
+
+  await act(async () => { vi.advanceTimersByTime(61_000); });
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('13:59 left');
+  expect(backToSignIn().disabled).toBe(true);
+
+  await act(async () => { vi.advanceTimersByTime(14 * 60_000); });
+  expect(document.querySelector('.rs-auth__countdown')).toBeNull();
+  expect(document.body.textContent).toContain('You can sign in again');
+  expect(document.querySelector('h1')?.textContent).toBe('Sign-in is available again');
+  expect(backToSignIn().disabled).toBe(false);
+  await act(async () => backToSignIn().click());
+  expect(document.querySelector('form')).not.toBeNull();
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('falls back to Retry-After when a 423 has no lockedUntil', async () => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.setSystemTime(new Date('2026-12-13T10:00:00Z'));
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true },
+  }, { status: 423, headers: { 'Retry-After': '120' } }));
+  await open('/login');
+  await submitLogin('+84 912 345 678');
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('2:00 left');
+  expect(backToSignIn().disabled).toBe(true);
+});
+
+it.each([['behind', -10], ['ahead', 20]])('counts down from Retry-After when the device clock is %s', async (_, skewMinutes) => {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  // The server locks until 10:15 UTC; the device clock is off by skewMinutes.
+  vi.setSystemTime(new Date(Date.parse('2026-12-13T10:00:00Z') + skewMinutes * 60_000));
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ACCOUNT_LOCKED', message: 'Locked', retryable: true, lockedUntil: '2026-12-13T10:15:00Z' },
+  }, { status: 423, headers: { 'Retry-After': '900' } }));
+  await open('/login');
+  await submitLogin();
+  expect(document.querySelector('.rs-auth__countdown')?.textContent).toBe('15:00 left');
+  expect(backToSignIn().disabled).toBe(true);
+  await act(async () => { vi.advanceTimersByTime(15 * 60_000); });
+  expect(backToSignIn().disabled).toBe(false);
+});
+
