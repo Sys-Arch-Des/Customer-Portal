@@ -161,6 +161,24 @@ class ActivationRecoveryTests extends IdentityTestDatabases {
         assertThat(routeState(email)).isEqualTo("ACTIVE");
     }
 
+    @Test
+    void doesNotActivateOrUseTheTokenWhenTheAccountIsNoLongerPending() throws Exception {
+        String email = uniqueEmail();
+        register(email, uniquePhone()).andExpect(status().isCreated());
+        shardVn.update("UPDATE user_account SET status = 'DISABLED' WHERE email = ?", email);
+
+        activate(emailedTokens(email).get(0))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("ACCOUNT_NOT_PENDING_ACTIVATION"));
+
+        assertThat(shardVn.queryForObject("SELECT status FROM user_account WHERE email = ?",
+                String.class, email)).isEqualTo("DISABLED");
+        assertThat(shardVn.queryForObject("""
+                SELECT count(*) FROM account_token t JOIN user_account a USING (user_id)
+                WHERE a.email = ? AND t.used_at IS NOT NULL
+                """, Integer.class, email)).isZero();
+    }
+
     private ResultActions register(String email, String phone) throws Exception {
         String json = """
                 {"email": "%s", "phone": "%s", "countryOfResidence": "VN", "birthday": "2000-06-15",

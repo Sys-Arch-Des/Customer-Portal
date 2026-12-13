@@ -52,8 +52,11 @@ public class ActivationService {
                 throw ApiException.of(HttpStatus.BAD_REQUEST, "ACTIVATION_TOKEN_EXPIRED",
                         "This activation link has expired. Request a new one.");
             }
+            if (!accounts.activate(shard, userId, now)) {
+                throw ApiException.of(HttpStatus.CONFLICT, "ACCOUNT_NOT_PENDING_ACTIVATION",
+                        "This account can no longer be activated. Contact support.");
+            }
             accounts.markTokenUsed(shard, token.tokenId(), now);
-            accounts.activate(shard, userId, now);
         });
         return new ActivateResponse(userId.toString(), "ACTIVE", now);
     }
