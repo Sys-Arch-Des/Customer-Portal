@@ -27,7 +27,8 @@ spring:
                   args:
                     name: login
                     fallbackUri: forward:/fallback/unavailable
-                    # 5xx from Identity counts as a failure. 401/423 are normal answers and pass through.
+                    # Only outage and overload statuses count as failures. 501 and 505 mean a request Identity will
+                    # never handle, so opening the circuit would not help; they pass through like 401 and 423.
                     statusCodes: 500, 502, 503, 504
             - id: identity
               uri: lb://identity-service

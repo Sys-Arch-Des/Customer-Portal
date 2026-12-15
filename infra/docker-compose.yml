@@ -183,6 +183,7 @@ services:
       REVOCATION_REDIS_HOST: revocation-redis
       REVOCATION_REDIS_PORT: 6379
       JWE_KEY_BASE64: ${JWE_KEY_BASE64:-}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
     ports: ["127.0.0.1:${GATEWAY_HOST_PORT:-8080}:8080"]
     healthcheck:
       <<: *app-health
