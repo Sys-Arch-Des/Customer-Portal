@@ -70,7 +70,7 @@ export function ProviderResults({ criteria }: { criteria: Criteria }) {
               describe(provider.roomTypes, roomTypes)].filter(Boolean).join(' · ')}</p>
             <small>{describe(provider.amenities, amenities)}</small>
           </div>
-          <Price rate={provider.minPricePerNight} criteria={criteria} from />
+          <Price rate={provider.minPricePerNight} criteria={criteria} mode="provider" />
           <span className="stay-action">View rooms</span>
         </Link>
       ))}
@@ -78,7 +78,7 @@ export function ProviderResults({ criteria }: { criteria: Criteria }) {
       {error && <Problem error={error} retry={load} />}
       {!loading && !error && (more
         ? <button ref={button} className="stay-more" onClick={load}>Load more stays</button>
-        : !items.length && <p role="status">No stays found. Try other dates or fewer filters.</p>)}
+        : <p role="status">{items.length ? 'No more results' : 'No providers found. Try other dates or fewer filters.'}</p>)}
     </section>
   );
 }

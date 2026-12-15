@@ -119,6 +119,7 @@
 .stay-columns aside > span { font-size: 11px; }
 .stay-room { grid-template-columns: 1fr auto; gap: 6px; }
 .stay-room .stay-info { grid-row: span 2; }
+.stay-room .stay-unavailable { max-width: 15rem; font-size: 13px; color: #90352c; }
 .stay-gallery .stay-photo { height: 150px; }
 .stay-gallery .stay-photo:has(img) { height: clamp(150px, 24vw, 300px); }
 .stay-gallery > div + div { display: flex; align-items: center; justify-content: space-between; }

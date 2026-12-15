@@ -64,16 +64,23 @@ export function guests({ adults, children, rooms }: Criteria) {
   ].filter(Boolean).join(' · ');
 }
 
-export function Price({ rate, criteria, from }: { rate: Money; criteria: Criteria; from?: boolean }) {
+export function Price({ rate, criteria, mode }: {
+  rate: Money;
+  criteria: Criteria;
+  mode: 'provider' | 'room' | 'detail';
+}) {
   if (!rate || !/^[A-Z]{3}$/.test(rate.currency) || !Number.isFinite(rate.amount)) return <span>Price unavailable</span>;
   const { checkIn, checkOut, rooms } = criteria;
   const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000;
   const format = new Intl.NumberFormat('en-US', { style: 'currency', currency: rate.currency });
   const unit = 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
+  const nightly = format.format(rate.amount / unit) + ' / night';
+  const total = format.format(rate.amount * nights * rooms / unit);
+  const duration = nights + (nights === 1 ? ' night' : ' nights') + ' · ' + rooms + (rooms === 1 ? ' room' : ' rooms');
   return (
     <div className="stay-price">
-      <strong>{from && 'From '}{format.format(rate.amount * nights * rooms / unit)}</strong>
-      <small>{nights} {nights === 1 ? 'night' : 'nights'} · {rooms} {rooms === 1 ? 'room' : 'rooms'}</small>
+      <strong>{mode === 'provider' && 'From '}{mode === 'detail' ? total : nightly}</strong>
+      <small>{mode === 'detail' ? nightly : total + ' total'} · {duration}</small>
     </div>
   );
 }

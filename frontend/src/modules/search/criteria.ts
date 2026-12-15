@@ -67,6 +67,13 @@ export function validStay({ checkIn, checkOut }: Stay) {
   return validDate(checkIn) && validDate(checkOut) && checkOut > checkIn;
 }
 
+export function fitsStay(
+  { availableQuantity, capacity }: { availableQuantity: number; capacity: number },
+  { adults, children, rooms }: Criteria,
+) {
+  return availableQuantity >= rooms && capacity * rooms >= adults + children;
+}
+
 export function searchError(criteria: Criteria) {
   const { city, country, adults, children, rooms } = criteria;
   if (!city || !/^[A-Z]{2}$/.test(country)) return 'Enter a city and a two-letter country code.';

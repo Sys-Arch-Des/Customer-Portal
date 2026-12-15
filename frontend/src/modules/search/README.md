@@ -12,7 +12,9 @@ Use a partner city identifier such as `hcmc` with `VN`. Only submitted criteria 
 
 The next cursor stays in memory. Scrolling near **Load more stays** requests another page. The same button works without IntersectionObserver. A failed request preserves the previous results and allows a retry. A new search cancels pending requests.
 
-Prices are estimates based on ISO currency minor units × nights × rooms. No quote or inventory hold is created. The Machine 3 UI-only deployment needs a reachable Gateway, Search Catalogue and responding PP service for live results.
+Provider cards show the minimum nightly rate. Room listings show the nightly rate and the estimated stay total, calculated from ISO currency minor units × nights × rooms. The detail page highlights the total. Both room views suppress the estimate when the requested room count exceeds stock or the guests exceed total capacity. No quote or inventory hold is created.
+
+When a direct room link has full search criteria, HTTP-16 supplies the provider name missing from HTTP-17. Navigation from the room list reuses its name. A dates-only link or failed lookup still shows the provider ID and branch address from HTTP-17. The Machine 3 UI-only deployment needs a reachable Gateway, Search Catalogue and responding PP service for live results.
 
 Run `npm test -- src/modules/search` in `frontend` for validation and routed integration tests with mocked HTTP responses.
 

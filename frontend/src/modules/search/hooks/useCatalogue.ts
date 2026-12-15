@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { catalogueService, type Provider } from '../services/catalogueService';
-import type { Criteria } from '../criteria';
+import { searchError, type Criteria } from '../criteria';
 
 function failureMessage(error: unknown) {
   if (error instanceof HttpError) {
+    if (error.status === 503 && error.error.code === 'SEARCH_TEMPORARILY_UNAVAILABLE') {
+      return 'Search is temporarily unavailable.';
+    }
     if (error.status === 404) return 'This listing is no longer available.';
     if (error.status === 422 || error.status === 400) return 'Check the destination, dates and number of guests.';
   }
@@ -91,6 +94,23 @@ export function useProviderRooms(id: string, criteria: Criteria) {
   return useListing(useCallback((signal: AbortSignal) => catalogueService.rooms(id, criteria, signal), [id, criteria]));
 }
 
-export function useRoomDetail(id: string, criteria: Criteria) {
-  return useListing(useCallback((signal: AbortSignal) => catalogueService.room(id, criteria, signal), [id, criteria]));
+export function useRoomDetail(id: string, criteria: Criteria, knownName?: string) {
+  const listing = useListing(useCallback((signal: AbortSignal) => catalogueService.room(id, criteria, signal), [id, criteria]));
+  const providerId = listing.data?.providerId;
+  const [name, setName] = useState<string>();
+
+  // HTTP-17 omits the provider name. A shared link can recover it via HTTP-16
+  // when the search criteria are present, without blocking the room itself.
+  useEffect(() => {
+    if (knownName || !providerId || searchError(criteria)) return;
+    const request = new AbortController();
+    catalogueService.rooms(providerId, criteria, request.signal).then(({ provider }) => {
+      if (!request.signal.aborted && provider.providerId === providerId) setName(provider.name);
+    }).catch(() => {
+      // The room still has a provider ID and branch address.
+    });
+    return () => request.abort();
+  }, [knownName, providerId, criteria]);
+
+  return { ...listing, providerName: knownName || name || (providerId ? 'Provider ' + providerId : undefined) };
 }

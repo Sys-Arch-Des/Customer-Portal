@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { amenities, criteriaQuery, roomTypes, searchError, type Criteria } from '../criteria';
+import { amenities, criteriaQuery, fitsStay, roomTypes, searchError, type Criteria } from '../criteria';
 import { useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
 
 type ListingProps = { id: string; criteria: Criteria };
+
+const unavailable = 'Unavailable for your dates or group size.';
 
 function Gallery({ images, name }: { images: string[]; name: string }) {
   const [index, setIndex] = useState(0);
@@ -40,17 +42,19 @@ export function ProviderRooms({ id, criteria }: ListingProps) {
       <div className="stay-columns">
         <section>
           <Photo url={provider.logoUrl} alt={provider.name} />
-          <h2>Available rooms</h2>
+          <h2>{rooms.every(room => fitsStay(room, criteria)) ? 'Available rooms' : 'Rooms'}</h2>
           {!rooms.length && <p role="status">No rooms available for these dates. Try changing your search.</p>}
           {rooms.map(room => (
             <Link className="stay-card stay-room" key={room.roomId}
               to={'/rooms/' + encodeURIComponent(room.roomId) + '?' + query} state={{ providerName: provider.name }}>
               <div className="stay-info">
                 <h3>{room.name}</h3>
-                <p>{describe([room.roomType], roomTypes)} · Sleeps {room.capacity} · {room.availableQuantity} available</p>
+                <p>{describe([room.roomType], roomTypes)} · Sleeps {room.capacity} per room · {room.availableQuantity} in stock</p>
                 <small>{describe(room.amenities, amenities)}</small>
               </div>
-              <Price rate={room.pricePerNight} criteria={criteria} />
+              {fitsStay(room, criteria)
+                ? <Price rate={room.pricePerNight} criteria={criteria} mode="room" />
+                : <p className="stay-unavailable">{unavailable}</p>}
               <span className="stay-action">View details</span>
             </Link>
           ))}
@@ -69,8 +73,8 @@ export function ProviderRooms({ id, criteria }: ListingProps) {
 }
 
 export function RoomDetail({ id, criteria }: ListingProps) {
-  const { data: room, error, retry } = useRoomDetail(id, criteria);
-  const providerName = useLocation().state?.providerName;
+  const knownName = useLocation().state?.providerName;
+  const { data: room, error, retry, providerName } = useRoomDetail(id, criteria, knownName);
   const query = criteriaQuery(criteria);
   const providerPath = room?.providerId && !searchError(criteria)
     ? '/providers/' + encodeURIComponent(room.providerId) + '/rooms?' + query : null;
@@ -80,7 +84,7 @@ export function RoomDetail({ id, criteria }: ListingProps) {
   </Link>;
   if (!room) return <>{back}{error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>}</>;
 
-  const available = room.availableQuantity >= criteria.rooms && room.capacity * criteria.rooms >= criteria.adults + criteria.children;
+  const available = fitsStay(room, criteria);
   return (
     <>
       {back}
@@ -109,9 +113,9 @@ export function RoomDetail({ id, criteria }: ListingProps) {
           <hr />
           {available ? <>
             <p>Estimated total for your stay</p>
-            <Price rate={room.pricePerNight} criteria={criteria} />
+            <Price rate={room.pricePerNight} criteria={criteria} mode="detail" />
             <p>{room.availableQuantity} available</p>
-          </> : <p role="status">Unavailable for your dates or group size.</p>}
+          </> : <p role="status">{unavailable}</p>}
           <Link className="stay-action" to={searchPath}>Change search</Link>
         </aside>
       </div>
