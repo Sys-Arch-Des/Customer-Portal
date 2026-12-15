@@ -10,6 +10,8 @@ import java.util.UUID;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -23,7 +25,10 @@ import com.nimbusds.jwt.JWTClaimsSet;
 
 @Component
 public class AccessTokenReader {
-    private final DirectDecrypter decrypter;
+
+    private static final Logger log = LoggerFactory.getLogger(AccessTokenReader.class);
+
+    private final DirectDecrypter decrypter; // null when JWE_KEY_BASE64 is not set
     private final Clock clock;
 
     @Autowired
@@ -32,18 +37,21 @@ public class AccessTokenReader {
     }
 
     AccessTokenReader(String keyBase64, Clock clock) {
+        this.clock = clock;
+        if (keyBase64 == null || keyBase64.isBlank()) {
+            log.warn("JWE_KEY_BASE64 is not set: every access token is rejected and protected routes answer 401");
+            this.decrypter = null;
+            return;
+        }
         try {
             this.decrypter = new DirectDecrypter(key(keyBase64));
         } catch (JOSEException e) {
             throw new IllegalStateException("JWE_KEY_BASE64 was rejected", e);
         }
-        this.clock = clock;
     }
 
+    // A key that is set but wrong is a mistake to fix, so the Gateway refuses to start
     static SecretKey key(String keyBase64) {
-        if (keyBase64 == null || keyBase64.isBlank()) {
-            throw new IllegalStateException("JWE_KEY_BASE64 is not set (same value as identity-service)");
-        }
         byte[] bytes;
         try {
             bytes = Base64.getDecoder().decode(keyBase64.trim());
@@ -56,9 +64,9 @@ public class AccessTokenReader {
         return new SecretKeySpec(bytes, "AES");
     }
 
-    /** Empty when the token is malformed, not made with our key, or expired. Revocation is checked by the caller. */
+    //Empty when the token is malformed, not made with our key, or expired. Revocation is checked by the caller.
     public Optional<AccessClaims> read(String token) {
-        if (token == null || token.isBlank()) {
+        if (decrypter == null || token == null || token.isBlank()) {
             return Optional.empty();
         }
         try {

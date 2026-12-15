@@ -40,9 +40,15 @@ class AccessTokenReaderTests {
     }
 
     @Test
-    void refusesToStartWithoutAKey() {
-        assertThatThrownBy(() -> new AccessTokenReader("", Clock.systemUTC()))
+    void withoutAKeyEveryTokenIsRejected() {
+        AccessTokenReader noKey = new AccessTokenReader("", Clock.systemUTC());
+        assertThat(noKey.read(TestTokens.valid())).isEmpty();
+    }
+
+    @Test
+    void refusesToStartWithAWrongKey() {
+        assertThatThrownBy(() -> new AccessTokenReader("c2hvcnQ=", Clock.systemUTC()))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("JWE_KEY_BASE64");
+                .hasMessageContaining("32 bytes");
     }
 }
