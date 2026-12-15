@@ -14,7 +14,7 @@ src/
   state/session/         in-memory user/access token and refresh-token storage
 ```
 
-The Reviews module demonstrates `ui → hook → service → shared/http`. Service files do not call `fetch` directly. Other feature folders follow the same layout as their screens are implemented.
+The Reviews and [Search](src/modules/search/README.md) modules use `ui → hook → service → shared/http`. Search exposes public routes for providers and rooms through the Gateway (HTTP-15–17). Service files do not call `fetch` directly.
 
 The Vite development server proxies `/api/` and `/ws` to `http://localhost:8080`. The production Nginx container keeps browser calls same-origin and proxies those paths to the configurable `GATEWAY_UPSTREAM`; local Compose defaults it to `http://api-gateway:8080`, while other deployments must set the upstream reachable from the frontend container. `/` falls back to the SPA entry point.
 

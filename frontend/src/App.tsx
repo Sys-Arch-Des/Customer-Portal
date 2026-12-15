@@ -2,6 +2,7 @@ import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { SessionProvider } from './state/session/SessionProvider';
 import { useSession } from './state/session/useSession';
 import { HomePage } from './pages/HomePage';
+import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage } from './pages/MyReviewsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -22,6 +23,9 @@ export function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/search" element={<SearchPage />} />
+          <Route path="/providers/:providerId/rooms" element={<ProviderRoomsPage />} />
+          <Route path="/rooms/:roomId" element={<RoomDetailPage />} />
           <Route element={<RequireSession />}>
             <Route path="/reviews/me" element={<MyReviewsPage />} />
           </Route>
@@ -29,7 +33,6 @@ export function App() {
           <Route path="/activate" element={<ActivatePage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/logout" element={<LogoutPage />} />
-          {/* Feature pages are added per module: search, bookings, events, profile */}
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </BrowserRouter>
