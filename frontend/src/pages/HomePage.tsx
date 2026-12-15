@@ -13,7 +13,8 @@ export function HomePage() {
       <p className="home-page__intro">
         Search partner stays, manage bookings and keep the details of every trip together.
       </p>
-      <Link className="home-page__link" to="/reviews/me">View my reviews <span aria-hidden="true">→</span></Link>
+      <Link className="home-page__link" to="/search">Find a stay <span aria-hidden="true">→</span></Link>
+      <Link to="/reviews/me">View my reviews</Link>
       <nav aria-label="Account">
         {restoreStatus === 'restoring' ? (
           <span role="status">Restoring your session…</span>

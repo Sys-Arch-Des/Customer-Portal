@@ -92,7 +92,7 @@ export function LoginForm() {
           <p>Sign in to access your account or return to public room search.</p>
           <div className="rs-auth__form-actions">
             <button className="rs-auth__primary" type="button" onClick={openSignInForm}>Sign in</button>
-            <Link className="rs-auth__secondary" to="/">Find a stay</Link>
+            <Link className="rs-auth__secondary" to="/search">Find a stay</Link>
           </div>
         </section>
       </AuthScreen>

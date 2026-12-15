@@ -1,6 +1,22 @@
 # search module
 
-Provider search, provider rooms, room details.
+Public routes for guests and signed-in customers, based on the [M2-09 frames](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=226-14).
+
+| Route | Gateway request | Behaviour |
+| --- | --- | --- |
+| `/search` | HTTP-15 `GET /api/v1/providers` | Submit a city, two-letter country, dates, guest counts and optional filters. |
+| `/providers/:providerId/rooms` | HTTP-16 `GET /api/v1/providers/{providerId}/rooms` | Carry the submitted criteria into the room list. |
+| `/rooms/:roomId` | HTTP-17 `GET /api/v1/rooms/{roomId}` | Request only the dates. Display capacity, amenities, address and date-specific availability. |
+
+Use a partner city identifier such as `hcmc` with `VN`. Only submitted criteria appear in navigation links. The keyword is trimmed and lowercased. Each selected room type and amenity is a repeated query parameter. PP matches listings across the entire catalogue. The UI never filters a single page to simulate a complete search.
+
+The next cursor stays in memory. Scrolling near **Load more stays** requests another page. The same button works without IntersectionObserver. A failed request preserves the previous results and allows a retry. A new search cancels pending requests.
+
+Provider cards show the minimum nightly rate. Room listings show the nightly rate and the estimated stay total, calculated from ISO currency minor units × nights × rooms. The detail page highlights the total. Both room views suppress the estimate when the requested room count exceeds stock or the guests exceed total capacity. No quote or inventory hold is created.
+
+When a direct room link has full search criteria, HTTP-16 supplies the provider name missing from HTTP-17. Navigation from the room list reuses its name. A dates-only link or failed lookup still shows the provider ID and branch address from HTTP-17. The Machine 3 UI-only deployment needs a reachable Gateway, Search Catalogue and responding PP service for live results.
+
+Run `npm test -- src/modules/search` in `frontend` for validation and routed integration tests with mocked HTTP responses.
 
 ```
 ui/        React components (.tsx): rendering and user interaction only
