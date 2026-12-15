@@ -11,7 +11,9 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebExceptionHandler;
+
 import reactor.core.publisher.Mono;
+import reactor.netty.http.client.PrematureCloseException;
 
 @Component
 @Order(-2)
@@ -33,7 +35,7 @@ public class UpstreamUnavailableHandler implements WebExceptionHandler {
         }
         for (Throwable t = ex; t != null; t = t.getCause()) {
             if (t instanceof ConnectException || t instanceof NoRouteToHostException
-                    || t instanceof UnknownHostException){
+                    || t instanceof UnknownHostException || t instanceof PrematureCloseException){
                 return true;
             }
             if (t.getCause() == t) {
