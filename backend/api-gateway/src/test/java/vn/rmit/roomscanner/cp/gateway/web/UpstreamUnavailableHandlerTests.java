@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,15 @@ class UpstreamUnavailableHandlerTests {
         MockServerWebExchange exchange = exchange();
         handler.handle(exchange, new IllegalStateException("routing failed", new UnknownHostException("identity-service")))
                 .block();
+
+        assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    }
+
+    @Test
+    void stoppedContainerWithNoRouteToItsIpGivesOur503() {
+        MockServerWebExchange exchange = exchange();
+        handler.handle(exchange, new IllegalStateException("routing failed",
+                new NoRouteToHostException("/172.18.0.15:8002"))).block();
 
         assertThat(exchange.getResponse().getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     }

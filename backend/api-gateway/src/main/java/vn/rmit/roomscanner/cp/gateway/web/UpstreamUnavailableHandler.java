@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.gateway.web;
 
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 
 import org.slf4j.Logger;
@@ -31,7 +32,8 @@ public class UpstreamUnavailableHandler implements WebExceptionHandler {
             return true;
         }
         for (Throwable t = ex; t != null; t = t.getCause()) {
-            if (t instanceof ConnectException || t instanceof UnknownHostException){
+            if (t instanceof ConnectException || t instanceof NoRouteToHostException
+                    || t instanceof UnknownHostException){
                 return true;
             }
             if (t.getCause() == t) {
