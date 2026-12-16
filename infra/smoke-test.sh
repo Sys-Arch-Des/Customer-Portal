@@ -155,6 +155,11 @@ BOOKING-SERVICE 8005 booking_service $BOOKING_DB_PASSWORD booking_db
 PAYMENT-SERVICE 8006 payment_service $PAYMENT_DB_PASSWORD payment_db
 NOTIFICATION-SERVICE 8007 notification_service $NOTIFICATION_DB_PASSWORD notification_db
 EOF
+  for n in 1 2; do
+    views="$(psql_as "review-shard-$n" rating_service "$RATING_DB_PASSWORD" "review_shard_$n" \
+      "SELECT count(*) FROM information_schema.views WHERE table_schema='public' AND table_name IN ('review','archived_review')" 2>/dev/null)"
+    [ "$views" = "2" ] && pass "Review views ready on shard $n" || fail "Review views missing on shard $n"
+  done
 fi
 
 echo

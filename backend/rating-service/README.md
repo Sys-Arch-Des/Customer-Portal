@@ -1,0 +1,54 @@
+# Rating core (M2-24)
+
+The gateway forwards HTTP-23–27 to Rating on port 8003. Only the two public GET routes
+allow guests. Rating trusts the gateway's verified `X-User-Id` and `X-User-Role` headers
+on the internal network. Keep port 8003 private.
+
+| Route under `/api/v1` | Behaviour |
+| --- | --- |
+| GET `/providers/{providerId}/reviews` | Active public reviews with the anonymous display name Guest |
+| GET `/review-options?category=SERVICE&stars=4` | Stable option IDs and labels for the selected category and star group |
+| POST `/providers/{providerId}/reviews` | One active review per eligible booking, 201 on success |
+| GET `/reviews/me` | Active reviews for the caller, including provider names and scores |
+| PATCH / DELETE `/reviews/{reviewId}` | Owner-only partial update or archive. DELETE returns 204. Hidden or archived IDs return 404. |
+
+Both provider routes accept an optional `platformId` query parameter. The default
+`platform-14` matches the catalogue fixtures. A POST must match the verified stay.
+Both lists return `data.items` newest first and `data.nextCursor` (null at the end).
+Pass the cursor back to the same list. The default limit is 10 and the range is 1–100.
+
+POST takes `sourceBookingId`, independent integer `overall` (1–5), optional `comment`
+(up to 1,000 whitespace-separated words) and optional `categoryRatings`. Each of
+`SERVICE`, `FRIENDLINESS` and `ROOM` may occur once with a score of 1–5 and
+zero to two distinct `selectedOptionIds` from HTTP-24 for that score.
+PATCH preserves omitted fields. Explicit null clears the comment and an array replaces
+all category scores. Booking, provider and customer references are immutable.
+
+## Physical data model
+
+| Database | Relation | Key and purpose |
+| --- | --- | --- |
+| review_directory | provider_review_shard | (platform_id, provider_id) → shard_id, 1 or 2 |
+| review_directory | feedback_option | option_id → category, star_group, label |
+| review_directory | review_eligibility | source_booking_id → verified stay fixture, customer, platform, provider, eligibility instant and version |
+| review_shard_1 and review_shard_2 | review_record | review_id → provider, customer, booking, version, overall, comment, category_ratings JSONB and timestamps |
+| Both shards | review / archived_review | Complementary views filtered by archived_at |
+
+Existing routes take precedence. First lookup assigns a missing route using a hash
+and a unique directory insert, even with zero reviews. Both instances read the winning
+row. Keep routes stable for the lifetime of the provider. Review IDs carry the original
+shard for single-statement ownership checks and updates. A separate locator write
+is unnecessary. My Reviews merges at most `limit + 1` rows per shard using
+`(created_at, review_id)` as the shared keyset. Use the active `review` view for statistics.
+Archive retains the complete row and releases the partial unique index on the stay.
+
+## Verification and integration boundary
+
+Run `mvn -B -pl rating-service -am verify` from `backend` with JDK 21 and Docker.
+`RatingApplicationTests` starts the directory and two independent PostgreSQL containers.
+It seeds synthetic stays on the server. The migrations contain no eligible bookings.
+Until Booking supplies CP-01 evidence in M2-30, a missing projection returns retryable
+503 `BOOKING_PROJECTION_NOT_READY`. Mismatched or unknown evidence returns retryable
+503 `REVIEW_EVIDENCE_UNAVAILABLE`. A verified ineligible or early stay returns
+409 `REVIEW_NOT_ELIGIBLE`. The comparison uses the instant of the property's first
+stay day, including its UTC offset. The browser cannot supply the date or booking status.

@@ -2,15 +2,24 @@ package vn.rmit.roomscanner.cp.rating;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.List;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import vn.rmit.roomscanner.cp.rating.repository.ReviewShards;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.JpaTransactionManager;
@@ -34,10 +43,21 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
+@AutoConfigureMockMvc
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 class RatingApplicationTests {
 
     private static final String OWN_PASSWORD = "rating-test-password";
+
+    @Container
+    static final PostgreSQLContainer<?> FIRST = shard("review_shard_1");
+    @Container
+    static final PostgreSQLContainer<?> SECOND = shard("review_shard_2");
+
+    private static PostgreSQLContainer<?> shard(String name) {
+        return new PostgreSQLContainer<>("postgres:17-alpine").withDatabaseName(name)
+                .withUsername("rating_service").withPassword(OWN_PASSWORD);
+    }
 
     @Container
     static final PostgreSQLContainer<?> SHARED_CLUSTER = new PostgreSQLContainer<>("postgres:17-alpine")
@@ -58,6 +78,8 @@ class RatingApplicationTests {
         registry.add("RATING_DB_HOST", SHARED_CLUSTER::getHost);
         registry.add("RATING_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("RATING_DB_PASSWORD", () -> OWN_PASSWORD);
+        registry.add("REVIEW_SHARD_1_DSN", FIRST::getJdbcUrl);
+        registry.add("REVIEW_SHARD_2_DSN", SECOND::getJdbcUrl);
     }
 
     @Autowired
@@ -71,6 +93,137 @@ class RatingApplicationTests {
 
     @Autowired
     private OutboxWriter outbox;
+
+    @Autowired private MockMvc mvc;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private ReviewShards shards;
+
+    private static final String PROVIDER = "/api/v1/providers/p1/reviews";
+    private static final String MINE = "/api/v1/reviews/me";
+    private static final String CREATE = """
+            {"sourceBookingId":"b1","overall":2,"comment":"Clean",
+             "categoryRatings":[{"category":"SERVICE","score":5,"selectedOptionIds":["svc-high-1","svc-high-2"]},
+                                {"category":"ROOM","score":3,"selectedOptionIds":[]},
+                                {"category":"FRIENDLINESS","score":1,"selectedOptionIds":[]}]}
+            """;
+
+    private MockHttpServletRequestBuilder as(String user, MockHttpServletRequestBuilder request) {
+        return request.header("X-User-Id", user).header("X-User-Role", "CUSTOMER").contentType("application/json");
+    }
+
+    private void stay(String booking, String customer, String platform, String start) {
+        jdbc.update("""
+                INSERT INTO review_eligibility VALUES (?, ?, ?, 'p1', 'Hotel', 'APPROVED', 'ELIGIBLE', ?::timestamptz, 7)
+                """, booking, customer, platform, start);
+    }
+
+    @Test
+    void providerWithoutReviewsHasAStableRoute() throws Exception {
+        String path = "/api/v1/providers/empty/reviews";
+        for (int i = 0; i < 2; i++) {
+            mvc.perform(get(path)).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        }
+        assertThat(jdbc.queryForObject("SELECT shard_id FROM provider_review_shard WHERE provider_id='empty'",
+                Integer.class)).isIn(1, 2);
+    }
+
+    @Test
+    void lifecycleAcrossTwoShardsPreservesOwnershipPrivacyAndArchive() throws Exception {
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('platform-14','p1',2), ('other','p1',1)");
+        stay("b1", "alice", "platform-14", "2020-01-01");
+        stay("b2", "alice", "other", "2020-01-01");
+        String body = mvc.perform(as("alice", post(PROVIDER)).content(CREATE))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.overall").value(2))
+                .andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(body).at("/data/reviewId").asText();
+        String path = "/api/v1/reviews/" + id;
+        mvc.perform(as("alice", post(PROVIDER)).content(CREATE)).andExpect(status().isConflict());
+        mvc.perform(as("alice", post(PROVIDER).param("platformId", "other"))
+                .content(CREATE.replace("b1", "b2").replace("Clean", "Other")))
+                .andExpect(status().isCreated());
+        mvc.perform(get(PROVIDER)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].reviewId").value(id))
+                .andExpect(jsonPath("$.data.items[0].customerName").value("Guest"))
+                .andExpect(jsonPath("$.data.items[0].customerId").doesNotExist())
+                .andExpect(jsonPath("$.data.items[0].sourceBookingId").doesNotExist());
+        String first = mvc.perform(as("alice", get(MINE)).param("limit", "1"))
+                .andExpect(jsonPath("$.data.items[0].comment").value("Other"))
+                .andReturn().getResponse().getContentAsString();
+        String cursor = mapper.readTree(first).at("/data/nextCursor").asText();
+        mvc.perform(as("alice", get(MINE)).param("cursor", cursor))
+                .andExpect(jsonPath("$.data.items[0].reviewId").value(id))
+                .andExpect(jsonPath("$.data.items[0].categoryRatings[0].score").value(5))
+                .andExpect(jsonPath("$.data.nextCursor").isEmpty());
+        mvc.perform(as("bob", get(MINE))).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(as("bob", patch(path)).content("{\"overall\":4}")).andExpect(status().isNotFound());
+        mvc.perform(as("bob", delete(path))).andExpect(status().isNotFound());
+        mvc.perform(as("alice", patch(path)).content("{\"sourceBookingId\":\"b2\"}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(as("alice", patch(path)).content("{\"overall\":null}")).andExpect(status().isBadRequest());
+        mvc.perform(as("alice", patch(path)).content("""
+                {"categoryRatings":[{"category":"ROOM","score":1,"selectedOptionIds":["room-high-1"]}]}
+                """)).andExpect(status().isBadRequest());
+        mvc.perform(as("alice", patch(path)).content("{\"overall\":4}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.overall").value(4));
+        mvc.perform(get(PROVIDER)).andExpect(jsonPath("$.data.items[0].comment").value("Clean"));
+        mvc.perform(as("alice", patch(path)).content("{\"comment\":null}")).andExpect(status().isOk());
+        mvc.perform(as("alice", delete(path))).andExpect(status().isNoContent());
+        mvc.perform(as("alice", patch(path)).content("{\"overall\":3}")).andExpect(status().isNotFound());
+        mvc.perform(get(PROVIDER)).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(as("alice", get(MINE))).andExpect(jsonPath("$.data.items.length()").value(1));
+        assertThat(shards.all().get(1).db().sql("""
+                SELECT count(*) FROM archived_review WHERE review_id = ? AND customer_id = 'alice'
+                AND provider_id = 'p1' AND source_booking_id = 'b1' AND reservation_version = 7
+                AND overall = 4 AND comment IS NULL AND jsonb_array_length(category_ratings) = 3
+                """).param(id).query(Integer.class).single()).isOne();
+    }
+
+    @Test
+    void eligibilityFailsClosedAndRejectsEarlyCreation() throws Exception {
+        stay("future", "owner", "platform-14", "2100-01-01");
+        String input = CREATE.replace("b1", "future");
+        mvc.perform(as("owner", post(PROVIDER)).content(input)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("REVIEW_NOT_ELIGIBLE"));
+        mvc.perform(as("other", post(PROVIDER)).content(input)).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("REVIEW_EVIDENCE_UNAVAILABLE"));
+        mvc.perform(as("owner", post(PROVIDER)).content(CREATE.replace("b1", "missing")))
+                .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error.retryable").value(true))
+                .andExpect(jsonPath("$.error.code").value("BOOKING_PROJECTION_NOT_READY"));
+    }
+
+    @Test
+    void optionalScoresAndExplicitReplacement() throws Exception {
+        stay("simple", "guest", "partner", "2020-01-01");
+        String body = mvc.perform(as("guest", post(PROVIDER).param("platformId", "partner"))
+                .content("{\"sourceBookingId\":\"simple\",\"overall\":1}"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String path = "/api/v1/reviews/" + mapper.readTree(body).at("/data/reviewId").asText();
+        mvc.perform(as("guest", patch(path)).content("""
+                {"categoryRatings":[{"category":"ROOM","score":5,"selectedOptionIds":["room-high-1"]}]}
+                """)).andExpect(status().isOk()).andExpect(jsonPath("$.data.overall").value(1));
+        mvc.perform(as("guest", get(MINE))).andExpect(jsonPath("$.data.items[0].categoryRatings[0].score").value(5));
+        mvc.perform(as("guest", patch(path)).content("{\"categoryRatings\":[]}")).andExpect(status().isOk());
+        mvc.perform(as("guest", get(MINE))).andExpect(jsonPath("$.data.items[0].categoryRatings").isEmpty());
+    }
+
+    @Test
+    void optionsAndWriteValidation() throws Exception {
+        mvc.perform(get("/api/v1/review-options?category=SERVICE&stars=4"))
+                .andExpect(jsonPath("$.data.starGroup").value("4-5"))
+                .andExpect(jsonPath("$.data.options[0].optionId").value("svc-high-1"));
+        mvc.perform(get(MINE)).andExpect(status().isUnauthorized());
+        mvc.perform(get(MINE).header("X-User-Id", "admin").header("X-User-Role", "ADMIN"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get(PROVIDER).param("cursor", "invalid")).andExpect(status().isBadRequest());
+        for (String invalid : List.of(CREATE.replace(":2,", ":0,"), CREATE.replace(":2,", ":3.5,"),
+                CREATE.replace(":5,", ":6,"), CREATE.replace("svc-high-2", "svc-high-1"),
+                CREATE.replace("svc-high-2", "room-high-1"), CREATE.replace("svc-high-2", "svc-low-1"),
+                CREATE.replace("svc-high-2", "svc-high-2\",\"third"), CREATE.replace("Clean", "x ".repeat(1001)))) {
+            mvc.perform(as("tester", post(PROVIDER)).content(invalid))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        }
+    }
 
     @Test
     void connectsToItsOwnDatabaseWithItsOwnRole() {
@@ -93,7 +246,7 @@ class RatingApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(1);
+                .as("the service's own history holds only its own migrations").isEqualTo(2);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

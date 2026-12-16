@@ -2,6 +2,13 @@ server:
   port: ${PORT:8003}
 
 spring:
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+      fail-on-numbers-for-enums: true
+      fail-on-unknown-properties: true
+    mapper:
+      allow-coercion-of-scalars: false
   application:
     name: rating-service
   datasource:
