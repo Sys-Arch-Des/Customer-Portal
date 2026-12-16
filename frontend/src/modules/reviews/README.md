@@ -9,6 +9,11 @@ The module demonstrates the `ui → hooks → services` boundary:
 - `hooks/useMyReviews.ts` owns loading, pagination, errors and the one-at-a-time archive guard.
 - `services/reviewService.ts` owns endpoint calls and uses `shared/http/httpClient` for every request.
 
+For a partner stay, use the platform ID from the catalogue or booking with both
+`reviewService.getForProvider(providerId, { platformId })` and
+`reviewService.create(providerId, payload, { platformId })`. It belongs in the query.
+Omitting it selects `platform-14`. List limits are 1–50, defaulting to 10.
+
 UI and hooks must not call `fetch` or the HTTP helper directly (FE-L02). Headless controls provide behavior only; this module supplies their visible presentation.
 
 Run `npm test -- MyReviewsList.test.tsx` from `frontend/` to exercise cancellation, repeated confirmation, overlapping archive attempts and filtering across pages. The tests also check that **Try again** reopens confirmation for a failed archive and reuses the cursor for a failed page request.
