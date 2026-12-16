@@ -1,21 +1,27 @@
 package vn.rmit.roomscanner.cp.rating.repository;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.sql.init.dependency.DependsOnDatabaseInitialization;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.JdbcTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.zaxxer.hikari.HikariDataSource;
 
 import vn.rmit.roomscanner.cp.rating.domain.ReviewException;
 
 @Component
+@DependsOnDatabaseInitialization
 public class ReviewShards implements DisposableBean {
     private final JdbcClient directory;
     private final List<HikariDataSource> pools = List.of(new HikariDataSource(), new HikariDataSource());
+    private final List<Shard> shards = new ArrayList<>();
 
     public ReviewShards(JdbcClient directory, @Value("${spring.datasource.username}") String username,
             @Value("${spring.datasource.password}") String password,
@@ -29,7 +35,10 @@ public class ReviewShards implements DisposableBean {
                 pool.setUsername(username);
                 pool.setPassword(password);
                 pool.setMaximumPoolSize(5);
-                Flyway.configure().dataSource(pool).locations("classpath:db/shard").load().migrate();
+                Flyway.configure().dataSource(pool).locations("classpath:db/shard")
+                        .javaMigrations(new V3__BackfillReviewLocator(directory, i + 1)).load().migrate();
+                shards.add(new Shard(i + 1, JdbcClient.create(pool),
+                        new TransactionTemplate(new JdbcTransactionManager(pool))));
             }
         } catch (RuntimeException failure) {
             destroy();
@@ -37,14 +46,25 @@ public class ReviewShards implements DisposableBean {
         }
     }
 
-    public record Shard(int id, JdbcClient db) {}
+    public record Shard(int id, JdbcClient db, TransactionTemplate transaction) {}
 
-    public List<Shard> all() {
-        return List.of(shard(1), shard(2));
+    public List<Shard> forCustomer(String customer) {
+        return directory.sql("SELECT DISTINCT shard_id FROM review_locator WHERE customer_id = ?")
+                .param(customer).query(Integer.class).list().stream().map(this::shard).toList();
     }
 
     private Shard shard(int id) {
-        return new Shard(id, JdbcClient.create(pools.get(id - 1)));
+        return shards.get(id - 1);
+    }
+
+    public void locate(String id, String customer, int shard) {
+        directory.sql("INSERT INTO review_locator (review_id, customer_id, shard_id) VALUES (?, ?, ?)")
+                .params(id, customer, shard).update();
+    }
+
+    public void removeLocator(String id, String customer) {
+        directory.sql("DELETE FROM review_locator WHERE review_id = ? AND customer_id = ?")
+                .params(id, customer).update();
     }
 
     public Shard provider(String platform, String provider) {
@@ -63,7 +83,7 @@ public class ReviewShards implements DisposableBean {
         return shard(id);
     }
 
-    // The opaque ID carries the original shard so edits never need a distributed locator write.
+    // The opaque ID carries the original shard for owner-scoped edits and archives.
     public Shard review(String id) {
         if (id.startsWith("rev-1-")) return shard(1);
         if (id.startsWith("rev-2-")) return shard(2);

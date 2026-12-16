@@ -1,10 +1,16 @@
 package vn.rmit.roomscanner.cp.rating.dto;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
+import com.fasterxml.jackson.databind.DeserializationContext;
+import com.fasterxml.jackson.databind.JsonDeserializer;
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -23,7 +29,18 @@ public final class Reviews {
     public record Score(@NotNull Category category, @Min(1) @Max(5) int score,
                         @NotNull @Size(max = 2) List<@NotBlank String> selectedOptionIds) {}
 
-    public record Create(@NotBlank String sourceBookingId, @Min(1) @Max(5) int overall, String comment,
+    public static final class CommentText extends JsonDeserializer<String> {
+        @Override
+        public String deserialize(JsonParser parser, DeserializationContext context) throws IOException {
+            if (!parser.hasToken(JsonToken.VALUE_STRING)) {
+                return context.reportInputMismatch(String.class, "Expected a text comment or null");
+            }
+            return parser.getText();
+        }
+    }
+
+    public record Create(@NotBlank String sourceBookingId, @Min(1) @Max(5) int overall,
+                         @JsonDeserialize(using = CommentText.class) String comment,
                          @Size(max = 3) List<@NotNull @Valid Score> categoryRatings) {}
 
     public static class Patch {
@@ -39,6 +56,7 @@ public final class Reviews {
         private String comment;
 
         @JsonSetter
+        @JsonDeserialize(using = CommentText.class)
         public void setComment(String value) {
             commentPresent = true;
             comment = value;

@@ -14,6 +14,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -58,11 +59,20 @@ public class ReviewRepository {
     public Written create(Stay stay, Create input) {
         Shard shard = shards.provider(stay.platformId(), stay.providerId());
         String id = "rev-" + shard.id() + "-" + UUID.randomUUID();
+        // Publish the route before the shard commits. A directory failure rolls back the insert.
+        return shard.transaction().execute(status -> {
+            Written created = insert(shard, id, stay, input);
+            shards.locate(id, stay.customerId(), shard.id());
+            return created;
+        });
+    }
+
+    private Written insert(Shard shard, String id, Stay stay, Create input) {
         return shard.db().sql("""
                 INSERT INTO review_record (review_id, platform_id, provider_id, provider_name, customer_id,
                     source_booking_id, reservation_version, overall, comment, category_ratings)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS jsonb))
-                ON CONFLICT (platform_id, source_booking_id) WHERE archived_at IS NULL DO NOTHING
+                ON CONFLICT (platform_id, source_booking_id) DO NOTHING
                 RETURNING review_id, provider_id, source_booking_id, overall, created_at
                 """).params(id, stay.platformId(), stay.providerId(), stay.providerName(), stay.customerId(),
                         input.sourceBookingId(), stay.reservationVersion(), input.overall(), input.comment(),
@@ -76,24 +86,35 @@ public class ReviewRepository {
                 UPDATE review_record SET overall = COALESCE(?, overall),
                     comment = CASE WHEN ? THEN ? ELSE comment END,
                     category_ratings = COALESCE(CAST(? AS jsonb), category_ratings), updated_at = now()
-                WHERE review_id = ? AND customer_id = ? AND archived_at IS NULL
+                WHERE review_id = ? AND customer_id = ?
                 RETURNING review_id, provider_id, source_booking_id, overall, created_at
                 """).params(patch.overall, patch.hasComment(), patch.comment(),
                         patch.categoryRatings == null ? null : encode(patch.categoryRatings), id, customer)
                 .query(this::written).optional().orElseThrow(ReviewException::notFound);
     }
 
+    @Transactional
     public void archive(String customer, String id) {
-        int changed = shards.review(id).db().sql("""
-                UPDATE review_record SET archived_at = now(), updated_at = now()
-                WHERE review_id = ? AND customer_id = ? AND archived_at IS NULL
+        Shard shard = shards.review(id);
+        // The directory deletion stays uncommitted until the shard-local move succeeds.
+        shards.removeLocator(id, customer);
+        int changed = shard.db().sql("""
+                WITH moved AS (
+                    DELETE FROM review_record WHERE review_id = ? AND customer_id = ? RETURNING *
+                )
+                INSERT INTO archived_review (review_id, platform_id, provider_id, provider_name, customer_id,
+                    source_booking_id, reservation_version, overall, comment, category_ratings,
+                    created_at, updated_at, archived_at)
+                SELECT review_id, platform_id, provider_id, provider_name, customer_id, source_booking_id,
+                    reservation_version, overall, comment, category_ratings, created_at, updated_at, now()
+                FROM moved
                 """).params(id, customer).update();
         if (changed == 0) throw ReviewException.notFound();
     }
 
     private record Cursor(Instant created, String id) {
         static Cursor parse(String cursor, int limit) {
-            if (limit < 1 || limit > 100) throw ReviewException.invalid();
+            if (limit < 1 || limit > 50) throw ReviewException.invalid();
             if (cursor == null) return null;
             try {
                 if (cursor.length() > 160) throw ReviewException.invalid();
@@ -155,7 +176,7 @@ public class ReviewRepository {
         Cursor after = Cursor.parse(cursor, limit);
         // Each shard contributes at most limit + 1 candidates. Use the same order as PostgreSQL COLLATE "C".
         var order = Comparator.comparing(Cursor::created).thenComparing(Cursor::id).reversed();
-        var entries = shards.all().stream()
+        var entries = shards.forCustomer(customer).stream()
                 .flatMap(shard -> read(shard, customer, null, null, after, limit).stream())
                 .sorted(Comparator.comparing(Entry::key, order));
         return page(entries, limit, e -> new OwnReview(e.key.id(), e.provider, e.name, e.overall, e.comment,

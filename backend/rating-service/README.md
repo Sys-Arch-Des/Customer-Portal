@@ -15,13 +15,15 @@ on the internal network. Keep port 8003 private.
 Both provider routes accept an optional `platformId` query parameter. The default
 `platform-14` matches the catalogue fixtures. A POST must match the verified stay.
 Both lists return `data.items` newest first and `data.nextCursor` (null at the end).
-Pass the cursor back to the same list. The default limit is 10 and the range is 1–100.
+Pass the cursor back to the same list. The default limit is 10 and the range is 1–50.
+Temporary failures return HTTP 503 with `Retry-After: 10` and `error.retryable=true`.
 
 POST takes `sourceBookingId`, independent integer `overall` (1–5), optional `comment`
 (up to 1,000 whitespace-separated words) and optional `categoryRatings`. Each of
 `SERVICE`, `FRIENDLINESS` and `ROOM` may occur once with a score of 1–5 and
 zero to two distinct `selectedOptionIds` from HTTP-24 for that score.
-PATCH preserves omitted fields. Explicit null clears the comment and an array replaces
+Comments accept only JSON strings or null. PATCH preserves omitted fields.
+Explicit null clears the comment and an array replaces
 all category scores. Booking, provider and customer references are immutable.
 
 ## Physical data model
@@ -29,18 +31,32 @@ all category scores. Booking, provider and customer references are immutable.
 | Database | Relation | Key and purpose |
 | --- | --- | --- |
 | review_directory | provider_review_shard | (platform_id, provider_id) → shard_id, 1 or 2 |
+| review_directory | review_locator | review_id → customer_id, shard_id. Indexed by customer and shard |
 | review_directory | feedback_option | option_id → category, star_group, label |
 | review_directory | review_eligibility | source_booking_id → verified stay fixture, customer, platform, provider, eligibility instant and version |
 | review_shard_1 and review_shard_2 | review_record | review_id → provider, customer, booking, version, overall, comment, category_ratings JSONB and timestamps |
-| Both shards | review / archived_review | Complementary views filtered by archived_at |
+| Both shards | review | View of active rows in review_record |
+| Both shards | archived_review | Separate table with the original fields and archived_at |
 
 Existing routes take precedence. First lookup assigns a missing route using a hash
 and a unique directory insert, even with zero reviews. Both instances read the winning
 row. Keep routes stable for the lifetime of the provider. Review IDs carry the original
-shard for single-statement ownership checks and updates. A separate locator write
-is unnecessary. My Reviews merges at most `limit + 1` rows per shard using
-`(created_at, review_id)` as the shared keyset. Use the active `review` view for statistics.
-Archive retains the complete row and releases the partial unique index on the stay.
+shard for ownership checks and updates. My Reviews reads the caller's distinct
+shards from `review_locator`, then merges at most `limit + 1` active rows per
+selected shard using `(created_at, review_id)` as the shared keyset. A required
+shard failure fails the page. Use the active `review` view for statistics.
+
+DELETE moves the owned row into `archived_review` with one shard-local
+`DELETE ... RETURNING` and `INSERT` statement. The original creation and update
+times stay intact. The booking can receive another review once archived.
+Shard V2 moves pre-existing archives and V3 backfills active locators once.
+
+The directory and shards have separate transactions. Creation records the locator
+before committing the shard insert. Archive commits the locator removal only after
+the shard move succeeds. This ordering favours an extra route over a missing review
+if a process stops between commits. The shard still enforces ownership and active
+status. A stale locator can be removed after verifying the ID is absent from the
+active table on its recorded shard with writes paused.
 
 ## Verification and integration boundary
 

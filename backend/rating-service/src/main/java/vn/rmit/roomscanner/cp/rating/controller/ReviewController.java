@@ -9,21 +9,15 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import vn.rmit.roomscanner.cp.rating.domain.ReviewException;
 import vn.rmit.roomscanner.cp.rating.dto.Reviews.*;
-import vn.rmit.roomscanner.cp.rating.repository.ReviewRepository;
-import vn.rmit.roomscanner.cp.rating.service.BookingEligibility;
-import vn.rmit.roomscanner.cp.rating.service.ReviewRules;
+import vn.rmit.roomscanner.cp.rating.service.ReviewService;
 
 @RestController
 @RequestMapping("/api/v1")
 public class ReviewController {
-    private final ReviewRepository reviews;
-    private final BookingEligibility eligibility;
-    private final ReviewRules rules;
+    private final ReviewService reviews;
 
-    public ReviewController(ReviewRepository reviews, BookingEligibility eligibility, ReviewRules rules) {
+    public ReviewController(ReviewService reviews) {
         this.reviews = reviews;
-        this.eligibility = eligibility;
-        this.rules = rules;
     }
 
     public record Response<T>(T data) {}
@@ -40,7 +34,7 @@ public class ReviewController {
 
     @GetMapping("/review-options")
     public Response<Options> options(@RequestParam Category category, @RequestParam int stars) {
-        return new Response<>(rules.options(category, stars));
+        return new Response<>(reviews.options(category, stars));
     }
 
     @GetMapping("/providers/{providerId}/reviews")
@@ -56,10 +50,7 @@ public class ReviewController {
             @PathVariable @NotBlank @Size(max = 255) String providerId,
             @RequestParam(defaultValue = "platform-14") @NotBlank @Size(max = 255) String platformId,
             @Valid @RequestBody Create input) {
-        String customer = customer(headers);
-        rules.validate(input.comment(), input.categoryRatings());
-        var stay = eligibility.require(input.sourceBookingId(), customer, platformId, providerId);
-        return new Response<>(reviews.create(stay, input));
+        return new Response<>(reviews.create(customer(headers), platformId, providerId, input));
     }
 
     @GetMapping("/reviews/me")
@@ -71,12 +62,7 @@ public class ReviewController {
     @PatchMapping("/reviews/{id}")
     public Response<Written> patch(@RequestHeader HttpHeaders headers, @PathVariable String id,
             @Valid @RequestBody Patch patch) {
-        String customer = customer(headers);
-        if (patch.overall == null && !patch.hasComment() && patch.categoryRatings == null) {
-            throw ReviewException.invalid();
-        }
-        rules.validate(patch.comment(), patch.categoryRatings);
-        return new Response<>(reviews.edit(customer, id, patch));
+        return new Response<>(reviews.edit(customer(headers), id, patch));
     }
 
     @DeleteMapping("/reviews/{id}")

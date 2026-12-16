@@ -8,34 +8,38 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
-import java.util.Map;
 import java.util.List;
+import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import vn.rmit.roomscanner.cp.rating.repository.ReviewShards;
-
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
+import vn.rmit.roomscanner.cp.rating.repository.ReviewShards;
+import vn.rmit.roomscanner.cp.rating.repository.V3__BackfillReviewLocator;
 
 /**
  * M2-05: the service starts against the shared cluster built by {@code infra/postgres/init-shared.sh},
@@ -117,6 +121,134 @@ class RatingApplicationTests {
                 """, booking, customer, platform, start);
     }
 
+    private String createOn(String platform, String customer, int shard) throws Exception {
+        jdbc.update("INSERT INTO provider_review_shard VALUES (?, 'p1', ?)", platform, shard);
+        stay(platform, customer, platform, "2020-01-01");
+        String body = mvc.perform(as(customer, post(PROVIDER).param("platformId", platform))
+                .content(CREATE.replace("b1", platform)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return mapper.readTree(body).at("/data/reviewId").asText();
+    }
+
+    @Test
+    void upgradesExistingReviewsAndBackfillsOnlyActiveLocators() {
+        var source = new DriverManagerDataSource(FIRST.getJdbcUrl(), FIRST.getUsername(), FIRST.getPassword());
+        var legacy = new JdbcTemplate(source);
+        Flyway.configure().dataSource(source).schemas("legacy").locations("classpath:db/shard")
+                .target("1").load().migrate();
+        legacy.update("""
+                INSERT INTO legacy.review_record (review_id, platform_id, provider_id, provider_name, customer_id,
+                    source_booking_id, reservation_version, overall, category_ratings, archived_at)
+                VALUES ('rev-1-old', 'partner', 'hotel', 'Hotel', 'former', 'stay', 2, 3, '[]', '2026-01-01T00:00Z'),
+                       ('rev-1-live', 'partner', 'hotel', 'Hotel', 'current', 'stay', 3, 5, '[]', null)
+                """);
+        Flyway.configure().dataSource(source).schemas("legacy").locations("classpath:db/shard")
+                .javaMigrations(new V3__BackfillReviewLocator(JdbcClient.create(jdbc), 1)).load().migrate();
+        assertThat(legacy.queryForList("SELECT review_id FROM legacy.review_record", String.class))
+                .containsExactly("rev-1-live");
+        assertThat(legacy.queryForList("""
+                SELECT review_id FROM legacy.archived_review WHERE archived_at = '2026-01-01T00:00Z'
+                """, String.class)).containsExactly("rev-1-old");
+        assertThat(jdbc.queryForList("""
+                SELECT review_id FROM review_locator WHERE customer_id IN ('former', 'current') AND shard_id = 1
+                """, String.class)).containsExactly("rev-1-live");
+    }
+
+    @Test
+    void archiveMovesTheOriginalRowAndRollsBackOnInsertFailure() throws Exception {
+        String id = createOn("archive", "archiver", 1);
+        String path = "/api/v1/reviews/" + id;
+        var db = shards.review(id).db();
+        var original = db.sql("SELECT * FROM review_record WHERE review_id = ?").param(id).query().singleRow();
+        assertThat(db.sql("""
+                SELECT table_type FROM information_schema.tables
+                WHERE table_schema = 'public' AND table_name = 'archived_review'
+                """).query(String.class).single()).isEqualTo("BASE TABLE");
+        db.sql("ALTER TABLE archived_review ADD CONSTRAINT reject_archive CHECK (customer_id <> 'archiver')").update();
+        try {
+            mvc.perform(as("archiver", delete(path))).andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "10"));
+            assertThat(db.sql("SELECT * FROM review_record WHERE review_id = ?").param(id).query().singleRow())
+                    .isEqualTo(original);
+            mvc.perform(as("archiver", get(MINE))).andExpect(jsonPath("$.data.items[0].reviewId").value(id));
+        } finally {
+            db.sql("ALTER TABLE archived_review DROP CONSTRAINT reject_archive").update();
+        }
+
+        mvc.perform(as("archiver", delete(path))).andExpect(status().isNoContent());
+        assertThat(db.sql("SELECT count(*) FROM review_record WHERE review_id = ?")
+                .param(id).query(Integer.class).single()).isZero();
+        var archived = db.sql("SELECT * FROM archived_review WHERE review_id = ?").param(id).query().singleRow();
+        assertThat(archived).containsAllEntriesOf(original).containsKey("archived_at");
+        assertThat(archived.get("archived_at")).isNotNull();
+        assertThat(shards.forCustomer("archiver")).isEmpty();
+        mvc.perform(as("archiver", get(MINE))).andExpect(jsonPath("$.data.items").isEmpty());
+        mvc.perform(get(PROVIDER).param("platformId", "archive")).andExpect(jsonPath("$.data.items").isEmpty());
+    }
+
+    @Test
+    void myReviewsSkipsUnrelatedShardsButSurfacesRequiredFailures() throws Exception {
+        String id = createOn("only-first", "one", 1);
+        createOn("both-first", "two", 1);
+        String other = createOn("both-second", "two", 2);
+        var db = shards.review(other).db();
+        db.sql("ALTER VIEW review RENAME TO offline_review").update();
+        try {
+            mvc.perform(as("one", get(MINE))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items[0].reviewId").value(id));
+            mvc.perform(as("two", get(MINE))).andExpect(status().isServiceUnavailable())
+                    .andExpect(header().string("Retry-After", "10")).andExpect(jsonPath("$.error.retryable").value(true));
+            mvc.perform(as("two", delete("/api/v1/reviews/" + other))).andExpect(status().isNoContent());
+            mvc.perform(as("two", get(MINE))).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items.length()").value(1));
+        } finally {
+            db.sql("ALTER VIEW offline_review RENAME TO review").update();
+        }
+    }
+
+    @Test
+    void locatorInsertFailureRollsBackTheActiveReview() throws Exception {
+        stay("unindexed", "unindexed", "unindexed", "2020-01-01");
+        jdbc.execute("ALTER TABLE review_locator ADD CONSTRAINT reject_locator CHECK (customer_id <> 'unindexed')");
+        try {
+            mvc.perform(as("unindexed", post(PROVIDER).param("platformId", "unindexed"))
+                    .content(CREATE.replace("b1", "unindexed"))).andExpect(status().isServiceUnavailable());
+            mvc.perform(get(PROVIDER).param("platformId", "unindexed"))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        } finally {
+            jdbc.execute("ALTER TABLE review_locator DROP CONSTRAINT reject_locator");
+        }
+    }
+
+    @Test
+    void rejectsNonTextCommentsOnBothWritesWithoutChangingText() throws Exception {
+        stay("comment", "writer", "comment", "2020-01-01");
+        String input = CREATE.replace("b1", "comment");
+        for (String value : List.of("true", "123")) {
+            mvc.perform(as("writer", post(PROVIDER).param("platformId", "comment"))
+                    .content(input.replace("\"Clean\"", value))).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        }
+        String body = mvc.perform(as("writer", post(PROVIDER).param("platformId", "comment")).content(input))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String path = "/api/v1/reviews/" + mapper.readTree(body).at("/data/reviewId").asText();
+        for (String value : List.of("false", "123")) {
+            mvc.perform(as("writer", patch(path)).content("{\"comment\":" + value + "}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        }
+        mvc.perform(as("writer", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value("Clean"));
+    }
+
+    @Test
+    void bothListsEnforceTheSharedPageLimit() throws Exception {
+        for (int limit : List.of(50, 51, 100)) {
+            var expected = limit == 50 ? status().isOk() : status().isBadRequest();
+            mvc.perform(get("/api/v1/providers/page-test/reviews").param("limit", String.valueOf(limit)))
+                    .andExpect(expected);
+            mvc.perform(as("pages", get(MINE)).param("limit", String.valueOf(limit))).andExpect(expected);
+        }
+    }
+
     @Test
     void providerWithoutReviewsHasAStableRoute() throws Exception {
         String path = "/api/v1/providers/empty/reviews";
@@ -141,6 +273,9 @@ class RatingApplicationTests {
         mvc.perform(as("alice", post(PROVIDER).param("platformId", "other"))
                 .content(CREATE.replace("b1", "b2").replace("Clean", "Other")))
                 .andExpect(status().isCreated());
+        mvc.perform(get(PROVIDER).param("platformId", "other")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items.length()").value(1))
+                .andExpect(jsonPath("$.data.items[0].comment").value("Other"));
         mvc.perform(get(PROVIDER)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items.length()").value(1))
                 .andExpect(jsonPath("$.data.items[0].reviewId").value(id))
@@ -172,7 +307,7 @@ class RatingApplicationTests {
         mvc.perform(as("alice", patch(path)).content("{\"overall\":3}")).andExpect(status().isNotFound());
         mvc.perform(get(PROVIDER)).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(as("alice", get(MINE))).andExpect(jsonPath("$.data.items.length()").value(1));
-        assertThat(shards.all().get(1).db().sql("""
+        assertThat(shards.review(id).db().sql("""
                 SELECT count(*) FROM archived_review WHERE review_id = ? AND customer_id = 'alice'
                 AND provider_id = 'p1' AND source_booking_id = 'b1' AND reservation_version = 7
                 AND overall = 4 AND comment IS NULL AND jsonb_array_length(category_ratings) = 3
@@ -184,10 +319,13 @@ class RatingApplicationTests {
         stay("future", "owner", "platform-14", "2100-01-01");
         String input = CREATE.replace("b1", "future");
         mvc.perform(as("owner", post(PROVIDER)).content(input)).andExpect(status().isConflict())
+                .andExpect(header().doesNotExist("Retry-After"))
                 .andExpect(jsonPath("$.error.code").value("REVIEW_NOT_ELIGIBLE"));
         mvc.perform(as("other", post(PROVIDER)).content(input)).andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "10"))
                 .andExpect(jsonPath("$.error.code").value("REVIEW_EVIDENCE_UNAVAILABLE"));
         mvc.perform(as("owner", post(PROVIDER)).content(CREATE.replace("b1", "missing")))
+                .andExpect(header().string("Retry-After", "10"))
                 .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error.retryable").value(true))
                 .andExpect(jsonPath("$.error.code").value("BOOKING_PROJECTION_NOT_READY"));
     }
@@ -246,7 +384,7 @@ class RatingApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(2);
+                .as("the service's own history holds only its own migrations").isEqualTo(3);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
