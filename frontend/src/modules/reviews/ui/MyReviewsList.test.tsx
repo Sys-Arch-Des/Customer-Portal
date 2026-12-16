@@ -111,6 +111,36 @@ it('reopens confirmation for the failed review without sending a request until c
   expect(document.body.textContent).not.toContain('Valley House');
 });
 
+it('drops only the unavailable review when an archive retry returns REVIEW_NOT_FOUND', async () => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'SERVICE_UNAVAILABLE', message: 'Try again later', retryable: true },
+  }, { status: 503 })).mockResolvedValueOnce(Response.json({
+    error: { code: 'REVIEW_NOT_FOUND', message: 'Review not found.', retryable: false },
+  }, { status: 404 }));
+
+  act(() => archiveButtons()[0].click());
+  await act(async () => confirmArchive().click());
+  expect(archiveButtons()).toHaveLength(2);
+  act(() => retry().click());
+  await act(async () => confirmArchive().click());
+
+  expect(document.querySelector('[role="alert"]')).toBeNull();
+  expect(document.body.textContent).not.toContain('Pine House');
+  expect(document.body.textContent).toContain('Valley House');
+  expect(document.body.textContent).not.toContain('Your review was archived.');
+  expect(loadMore().disabled).toBe(false);
+});
+
+it('keeps the review and error on an unrelated 404', async () => {
+  request.mockResolvedValueOnce(Response.json({
+    error: { code: 'ROUTE_NOT_FOUND', message: 'Route missing', retryable: false },
+  }, { status: 404 }));
+  act(() => archiveButtons()[0].click());
+  await act(async () => confirmArchive().click());
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('Route missing');
+  expect(archiveButtons()).toHaveLength(2);
+});
+
 it('retries the failed page with its cursor and keeps the reviews already loaded', async () => {
   request.mockResolvedValueOnce(Response.json({
     error: { code: 'UNAVAILABLE', message: 'Page unavailable', retryable: true },

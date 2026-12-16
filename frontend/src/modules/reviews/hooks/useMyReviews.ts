@@ -68,13 +68,19 @@ export function useMyReviews() {
     if (archiveInProgress.current) return false;
     archiveInProgress.current = true;
     const { reviewId } = review;
+    const removeRow = () => setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
     setArchivingReviewId(reviewId);
     setError(null);
     try {
       await reviewService.archive(reviewId);
-      setReviews((current) => current.filter((item) => item.reviewId !== reviewId));
+      removeRow();
       return true;
     } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 404 && cause.error.code === 'REVIEW_NOT_FOUND') {
+        // A prior attempt may have succeeded. Reconcile the list without claiming a new archive.
+        removeRow();
+        return false;
+      }
       setError({
         operation: 'archive',
         review,

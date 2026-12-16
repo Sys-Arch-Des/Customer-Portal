@@ -263,6 +263,8 @@ services:
       kafka: { condition: service_healthy }
       postgres-shared: { condition: service_healthy }
       rating-cache-redis: { condition: service_healthy }
+      review-shard-1: { condition: service_healthy }
+      review-shard-2: { condition: service_healthy }
 
   membership-event-service:
     profiles: [apps]

@@ -86,7 +86,22 @@ describe('reviewService transport integration', () => {
     expect(JSON.parse(String(init?.body))).toEqual(payload);
   });
 
-  it('archives only the selected review and accepts the empty HTTP-28 response', async () => {
+  it('scopes both HTTP-23 and HTTP-25 to the selected platform without changing the write body', async () => {
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ data: { items: [], nextCursor: null } }))
+      .mockResolvedValueOnce(Response.json({ data: { reviewId: 'review-1' } }, { status: 201 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const scope = { platformId: 'partner & 2' };
+    const payload = { sourceBookingId: 'booking-1', overall: 5, categoryRatings: [] };
+    await reviewService.getForProvider('p1', { ...scope, limit: 50 });
+    await reviewService.create('p1', payload, scope);
+    const path = '/api/v1/providers/p1/reviews?platformId=partner+%26+2';
+    expect(String(fetchMock.mock.calls[0][0])).toBe(path + '&limit=50');
+    expect(String(fetchMock.mock.calls[1][0])).toBe(path);
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toEqual(payload);
+  });
+
+  it('archives only the selected review and accepts the empty HTTP-27 response', async () => {
     const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
     setTokenProvider(() => 'memory-only-jwe');
