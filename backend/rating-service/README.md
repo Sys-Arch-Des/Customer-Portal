@@ -10,7 +10,7 @@ on the internal network. Keep port 8003 private.
 | GET `/review-options?category=SERVICE&stars=4` | Stable option IDs and labels for the selected category and star group |
 | POST `/providers/{providerId}/reviews` | One active review per eligible booking, 201 on success |
 | GET `/reviews/me` | Active reviews for the caller, including provider names and scores |
-| PATCH / DELETE `/reviews/{reviewId}` | Owner-only partial update or archive. DELETE returns 204. Hidden or archived IDs return 404. |
+| PATCH / DELETE `/reviews/{reviewId}` | Owner-only partial update or archive. DELETE returns 204 on archive or locator repair. Hidden or already reconciled IDs return 404. |
 
 Both provider routes accept an optional `platformId` query parameter. The default
 `platform-14` matches the catalogue fixtures. A POST must match the verified stay.
@@ -52,11 +52,15 @@ times stay intact. The booking can receive another review once archived.
 Shard V2 moves pre-existing archives and V3 backfills active locators once.
 
 The directory and shards have separate transactions. Creation records the locator
-before committing the shard insert. Archive commits the locator removal only after
-the shard move succeeds. This ordering favours an extra route over a missing review
-if a process stops between commits. The shard still enforces ownership and active
-status. A stale locator can be removed after verifying the ID is absent from the
-active table on its recorded shard with writes paused.
+before committing the shard insert. If commit fails, Rating checks the generated
+ID on the shard and removes its locator only when no active row exists. If the
+check or cleanup fails, the original failure is returned. A process crash or a
+second outage can still require manual reconciliation with writes paused.
+
+Archive commits the locator removal after the shard move succeeds. If the directory
+commit fails, the owner's DELETE retry checks the archive, removes the stale locator
+and returns 204. A repeat DELETE with no locator and a request from another customer
+both return 404. My Reviews removes stale rows on `404 REVIEW_NOT_FOUND`.
 
 ## Verification and integration boundary
 

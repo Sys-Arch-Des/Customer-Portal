@@ -207,6 +207,73 @@ class RatingApplicationTests {
     }
 
     @Test
+    void archiveRetryRepairsLocatorAfterDirectoryCommitFailure() throws Exception {
+        String id = createOn("archive-retry", "archive-owner", 2);
+        String path = "/api/v1/reviews/" + id;
+        var db = shards.review(id).db();
+        jdbc.execute("""
+                CREATE FUNCTION fail_locator_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'test directory commit failure'; END $$;
+                CREATE CONSTRAINT TRIGGER fail_locator_commit AFTER DELETE ON review_locator
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_locator_commit()
+                """);
+        try {
+            mvc.perform(as("archive-owner", delete(path))).andExpect(status().isServiceUnavailable())
+                    .andExpect(jsonPath("$.error.retryable").value(true));
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_locator_commit ON review_locator; DROP FUNCTION fail_locator_commit()");
+        }
+        assertThat(db.sql("SELECT count(*) FROM review_record WHERE review_id = ?")
+                .param(id).query(Integer.class).single()).isZero();
+        assertThat(db.sql("SELECT count(*) FROM archived_review WHERE review_id = ?")
+                .param(id).query(Integer.class).single()).isOne();
+        mvc.perform(as("someone-else", delete(path))).andExpect(status().isNotFound());
+        assertThat(shards.forCustomer("archive-owner")).hasSize(1);
+        mvc.perform(as("archive-owner", delete(path))).andExpect(status().isNoContent());
+        mvc.perform(as("archive-owner", delete(path))).andExpect(status().isNotFound());
+        assertNoShardDependency("archive-owner", db);
+    }
+
+    @Test
+    void failedShardCommitCleansNewLocatorBeforeCreateRetry() throws Exception {
+        String customer = "create-owner";
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('create-retry', 'p1', 2)");
+        stay("create-retry", customer, "create-retry", "2020-01-01");
+        String input = CREATE.replace("b1", "create-retry");
+        var db = shards.provider("create-retry", "p1").db();
+        db.sql("""
+                CREATE FUNCTION fail_review_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'test shard commit failure'; END $$;
+                CREATE CONSTRAINT TRIGGER fail_review_commit AFTER INSERT ON review_record
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION fail_review_commit()
+                """).update();
+        try {
+            mvc.perform(as(customer, post(PROVIDER).param("platformId", "create-retry")).content(input))
+                    .andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.error.retryable").value(true));
+        } finally {
+            db.sql("DROP TRIGGER fail_review_commit ON review_record; DROP FUNCTION fail_review_commit()").update();
+        }
+        assertNoShardDependency(customer, db);
+        String response = mvc.perform(as(customer, post(PROVIDER).param("platformId", "create-retry")).content(input))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String id = mapper.readTree(response).at("/data/reviewId").asText();
+        assertThat(jdbc.queryForList("SELECT review_id FROM review_locator WHERE customer_id = ?", String.class, customer))
+                .containsExactly(id);
+        mvc.perform(as(customer, delete("/api/v1/reviews/" + id))).andExpect(status().isNoContent());
+        assertNoShardDependency(customer, db);
+    }
+
+    private void assertNoShardDependency(String customer, JdbcClient db) throws Exception {
+        assertThat(shards.forCustomer(customer)).isEmpty();
+        db.sql("ALTER VIEW review RENAME TO offline_review").update();
+        try {
+            mvc.perform(as(customer, get(MINE))).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty());
+        } finally {
+            db.sql("ALTER VIEW offline_review RENAME TO review").update();
+        }
+    }
+
+    @Test
     void locatorInsertFailureRollsBackTheActiveReview() throws Exception {
         stay("unindexed", "unindexed", "unindexed", "2020-01-01");
         jdbc.execute("ALTER TABLE review_locator ADD CONSTRAINT reject_locator CHECK (customer_id <> 'unindexed')");

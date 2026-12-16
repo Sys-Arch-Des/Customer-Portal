@@ -62,9 +62,9 @@ public class ReviewShards implements DisposableBean {
                 .params(id, customer, shard).update();
     }
 
-    public void removeLocator(String id, String customer) {
-        directory.sql("DELETE FROM review_locator WHERE review_id = ? AND customer_id = ?")
-                .params(id, customer).update();
+    public boolean removeLocator(String id, String customer) {
+        return directory.sql("DELETE FROM review_locator WHERE review_id = ? AND customer_id = ?")
+                .params(id, customer).update() == 1;
     }
 
     public Shard provider(String platform, String provider) {

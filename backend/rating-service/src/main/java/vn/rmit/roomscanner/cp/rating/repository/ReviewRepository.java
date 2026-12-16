@@ -13,7 +13,9 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -60,11 +62,23 @@ public class ReviewRepository {
         Shard shard = shards.provider(stay.platformId(), stay.providerId());
         String id = "rev-" + shard.id() + "-" + UUID.randomUUID();
         // Publish the route before the shard commits. A directory failure rolls back the insert.
-        return shard.transaction().execute(status -> {
-            Written created = insert(shard, id, stay, input);
-            shards.locate(id, stay.customerId(), shard.id());
-            return created;
-        });
+        try {
+            return shard.transaction().execute(status -> {
+                Written created = insert(shard, id, stay, input);
+                shards.locate(id, stay.customerId(), shard.id());
+                return created;
+            });
+        } catch (DataAccessException | TransactionException failure) {
+            // A lost commit acknowledgement can also throw. Never remove a committed review's route.
+            try {
+                boolean active = shard.db().sql("SELECT EXISTS (SELECT 1 FROM review_record WHERE review_id = ?)")
+                        .param(id).query(Boolean.class).single();
+                if (!active) shards.removeLocator(id, stay.customerId());
+            } catch (DataAccessException | TransactionException cleanupFailure) {
+                failure.addSuppressed(cleanupFailure);
+            }
+            throw failure;
+        }
     }
 
     private Written insert(Shard shard, String id, Stay stay, Create input) {
@@ -97,7 +111,7 @@ public class ReviewRepository {
     public void archive(String customer, String id) {
         Shard shard = shards.review(id);
         // The directory deletion stays uncommitted until the shard-local move succeeds.
-        shards.removeLocator(id, customer);
+        boolean hadLocator = shards.removeLocator(id, customer);
         int changed = shard.db().sql("""
                 WITH moved AS (
                     DELETE FROM review_record WHERE review_id = ? AND customer_id = ? RETURNING *
@@ -109,7 +123,16 @@ public class ReviewRepository {
                     reservation_version, overall, comment, category_ratings, created_at, updated_at, now()
                 FROM moved
                 """).params(id, customer).update();
-        if (changed == 0) throw ReviewException.notFound();
+        if (changed == 0) {
+            // Retry after the archive committed but the directory deletion rolled back.
+            // Commit the repair only for the owner. Ordinary repeat deletes still return 404.
+            if (hadLocator && shard.db().sql("""
+                    SELECT EXISTS (SELECT 1 FROM archived_review WHERE review_id = ? AND customer_id = ?)
+                    """).params(id, customer).query(Boolean.class).single()) {
+                return;
+            }
+            throw ReviewException.notFound();
+        }
     }
 
     private record Cursor(Instant created, String id) {

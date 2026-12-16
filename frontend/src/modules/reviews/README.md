@@ -18,4 +18,7 @@ UI and hooks must not call `fetch` or the HTTP helper directly (FE-L02). Headles
 
 Run `npm test -- MyReviewsList.test.tsx` from `frontend/` to exercise cancellation, repeated confirmation, overlapping archive attempts and filtering across pages. The tests also check that **Try again** reopens confirmation for a failed archive and reuses the cursor for a failed page request.
 
+If DELETE returns `404 REVIEW_NOT_FOUND`, the hook removes that row without showing
+a new archive confirmation. Other errors keep the row visible for retry.
+
 For the mobile layout check, return a review with `comment` set to `'https://example.test/' + 'a'.repeat(84)` in the HTTP-26 fixture. Open `/reviews/me` at 390 CSS pixels. The entire URL should wrap inside the card, and `document.documentElement.scrollWidth` should equal `window.innerWidth`.
