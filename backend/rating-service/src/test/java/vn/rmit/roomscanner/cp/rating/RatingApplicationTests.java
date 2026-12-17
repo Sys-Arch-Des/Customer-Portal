@@ -153,7 +153,7 @@ class RatingApplicationTests {
                 """, String.class)).containsExactly("rev-1-old");
         assertThat(jdbc.queryForList("""
                 SELECT review_id FROM review_locator WHERE customer_id IN ('former', 'current') AND shard_id = 1
-                  AND platform_code = 'partner' AND pp_provider_id = 'hotel'
+                  AND platform_id = 'partner' AND provider_id = 'hotel'
                 """, String.class)).containsExactly("rev-1-live");
     }
 
@@ -161,13 +161,13 @@ class RatingApplicationTests {
     void locatorRequiresTheExactPlatformProviderPair() throws Exception {
         String id = createOn("fk-partner", "fk-owner", 2);
         assertThat(jdbc.queryForList("""
-                SELECT review_id FROM review_locator WHERE platform_code = 'fk-partner'
-                  AND pp_provider_id = 'p1' AND shard_id = 2
+                SELECT review_id FROM review_locator WHERE platform_id = 'fk-partner'
+                  AND provider_id = 'p1' AND shard_id = 2
                 """, String.class)).containsExactly(id);
         jdbc.update("INSERT INTO provider_review_shard VALUES ('fk-other', 'another', 2)");
-        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET pp_provider_id = 'another' WHERE review_id = ?", id))
+        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET provider_id = 'another' WHERE review_id = ?", id))
                 .hasMessageContaining("fk_locator_provider_route");
-        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET platform_code = NULL WHERE review_id = ?", id))
+        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET platform_id = NULL WHERE review_id = ?", id))
                 .hasMessageContaining("fk_locator_provider_route");
         assertThatThrownBy(() -> jdbc.update("DELETE FROM provider_review_shard WHERE platform_id = 'fk-partner'"))
                 .hasMessageContaining("fk_locator_provider_route");

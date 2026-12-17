@@ -31,7 +31,7 @@ public class V4__BackfillLocatorProviders extends BaseJavaMigration {
                             VALUES (?, ?, ?) ON CONFLICT DO NOTHING
                             """).params(platform, provider, shard).update();
                     int matched = directory.sql("""
-                            UPDATE review_locator l SET platform_code = p.platform_id, pp_provider_id = p.provider_id
+                            UPDATE review_locator l SET platform_id = p.platform_id, provider_id = p.provider_id
                             FROM provider_review_shard p
                             WHERE l.review_id = ? AND l.customer_id = ? AND l.shard_id = ?
                               AND p.platform_id = ? AND p.provider_id = ? AND p.shard_id = l.shard_id

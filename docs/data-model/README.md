@@ -33,7 +33,7 @@ The ledger covers 16 SQL migrations and two Java migrations. SQL paths are relat
 
 ## Rating foreign key and upgrade
 
-The design calls the parent key (platform_code, pp_provider_id). In PostgreSQL the corresponding parent columns are (platform_id, provider_id). The new locator FK uses both columns in that order within review_directory. There is no FK across databases. New locator inserts copy the pair and shard from the matching persisted route. Archive removes the locator.
+The design pair (platform_code, pp_provider_id) maps to (platform_id, provider_id) on review_locator, provider_review_shard and review_record. The FK links the first two tables inside review_directory. New locator inserts copy the pair and shard from the matching persisted route. Archive removes the locator.
 
 Run the directory migration first and pause writes while upgrading both shards. V4 uses MATCH FULL so existing V3 rows can start with both fields null, while half keys and unknown pairs are rejected. The shard migration then fills active locators, creating absent routes from the owning shard and refusing a conflicting route. Replay is safe after a partial run. Investigate any rows returned by this check before sign-off. Missing active rows can indicate stale locators from an interrupted write.
 
@@ -41,9 +41,11 @@ Run the directory migration first and pause writes while upgrading both shards. 
 SELECT l.review_id, l.shard_id
 FROM review_locator l
 LEFT JOIN provider_review_shard p
-  ON (l.platform_code, l.pp_provider_id) = (p.platform_id, p.provider_id)
+  USING (platform_id, provider_id)
 WHERE p.shard_id IS DISTINCT FROM l.shard_id;
 ```
+
+**Follow-up after V4 on Machines 1 and 2** (tracked in [#50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50)). V4 still allows an entirely null pair and does not enforce shard agreement. Retire old writers, verify both shard backfills and reconcile any rows above against active reviews. Require zero rows before sign-off. In a later release, repeat the check with writes paused, set both locator columns `NOT NULL`, add `UNIQUE (platform_id, provider_id, shard_id)` to provider_review_shard and replace the pair FK with a three-column FK. Test that a null pair and a wrong shard both fail. Directory migrations run before shard backfills, so enforcing this in the same upgrade would reject legacy locators.
 
 Run `mvn -B -pl rating-service -am verify` from `backend` with Java 21 and Docker. In `RatingApplicationTests`, `locatorRequiresTheExactPlatformProviderPair` checks a normal write, an invalid combination of existing keys, a partial key and deletion of the referenced route. `upgradesExistingReviewsAndBackfillsOnlyActiveLocators` checks the V1 upgrade path and archived rows.
 

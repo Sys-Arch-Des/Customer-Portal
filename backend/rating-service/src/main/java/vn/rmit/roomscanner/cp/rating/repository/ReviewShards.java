@@ -60,7 +60,7 @@ public class ReviewShards implements DisposableBean {
 
     public void locate(String id, String customer, int shard, String platform, String provider) {
         int added = directory.sql("""
-                INSERT INTO review_locator (review_id, customer_id, shard_id, platform_code, pp_provider_id)
+                INSERT INTO review_locator (review_id, customer_id, shard_id, platform_id, provider_id)
                 SELECT ?, ?, shard_id, platform_id, provider_id FROM provider_review_shard
                 WHERE shard_id = ? AND platform_id = ? AND provider_id = ?
                 """).params(id, customer, shard, platform, provider).update();
