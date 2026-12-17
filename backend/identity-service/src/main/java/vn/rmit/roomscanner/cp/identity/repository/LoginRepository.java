@@ -14,7 +14,8 @@ import vn.rmit.roomscanner.cp.identity.domain.StoredSession;
 public class LoginRepository {
     private static final String ACCOUNT_COLUMNS = """
             SELECT user_id, role, email, password_hash, status,
-                   CASE WHEN locked_until > now() THEN locked_until END AS active_lock_until
+                   CASE WHEN locked_until > now() THEN locked_until END AS active_lock_until,
+                   auth_provider, sso_subject
             FROM user_account
             """;
 
@@ -84,7 +85,8 @@ public class LoginRepository {
     public Optional<StoredSession> lockSession(AccountShard shard, UUID sessionId) {
         return shard.jdbc().sql("""
                 SELECT s.session_id, s.user_id, u.role, u.email, u.status, s.refresh_token_hash,
-                       s.refresh_expires_at, s.revoked_at, (s.refresh_expires_at > now()) AS unexpired
+                       s.refresh_expires_at, s.revoked_at, (s.refresh_expires_at > now()) AS unexpired,
+                       u.auth_provider, u.sso_subject
                 FROM auth_session s
                 JOIN user_account u ON u.user_id = s.user_id
                 WHERE s.session_id = :sessionId

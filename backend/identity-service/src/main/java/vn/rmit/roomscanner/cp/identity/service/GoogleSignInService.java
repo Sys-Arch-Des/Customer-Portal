@@ -171,7 +171,8 @@ public class GoogleSignInService {
             RefreshTokens.Issued refresh = RefreshTokens.issue(shard.shardId(), sessionId);
             Instant refreshExpiresAt = logins.insertSession(shard, sessionId, userId, refresh.hash(), refreshTtl)
                     .toInstant();
-            AccessTokens.Issued access = accessTokens.issue(userId, account.role(), sessionId);
+            AccessTokens.Issued access = accessTokens.issue(userId, account.role(), sessionId,
+                    account.googleSubject());
             return LoginResponse.bearer(new LoginResponse.Customer(userId, account.role(), account.email()),
                     access.token(), access.expiresAt(), refresh.value(), refreshExpiresAt);
         });

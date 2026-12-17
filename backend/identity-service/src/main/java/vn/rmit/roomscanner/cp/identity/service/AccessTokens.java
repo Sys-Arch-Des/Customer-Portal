@@ -74,15 +74,24 @@ public class AccessTokens {
     }
 
     public Issued issue(UUID userId, String role, UUID sessionId) {
+        return issue(userId, role, sessionId, null);
+    }
+
+    //googleSubject is null for a local account. For a Google SSO account the token also carries the Google
+    //identity (HTTP-04, M2-21 AC3): idp = GOOGLE and google_sub = Google's stable account ID.
+    public Issued issue(UUID userId, String role, UUID sessionId, String googleSubject) {
         Instant now = clock.instant().truncatedTo(ChronoUnit.SECONDS); //JWT times are whole seconds
         Instant expiresAt = now.plus(ttl);
-        JWTClaimsSet claims = new JWTClaimsSet.Builder()
+        JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder()
                 .subject(userId.toString())
                 .claim("role", role)
                 .claim("sid", sessionId.toString())
                 .issueTime(Date.from(now))
-                .expirationTime(Date.from(expiresAt))
-                .build();
+                .expirationTime(Date.from(expiresAt));
+        if (googleSubject != null) {
+            builder.claim("idp", "GOOGLE").claim("google_sub", googleSubject);
+        }
+        JWTClaimsSet claims = builder.build();
         EncryptedJWT jwt = new EncryptedJWT(HEADER, claims);
         try {
             jwt.encrypt(encrypter);
