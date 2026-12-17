@@ -93,8 +93,8 @@ pay-now path.
 
 - PP sends `RELEASE` after the approval commits, with the full `totalAmount`. At most one
   release per booking can succeed.
-- CP matches the command to the accepted-booking binding (CP §8.8), resolves the receiver by
-  `(platform_code, pp_provider_id, PAYPAL)` and creates a single-item payout with
+- CP matches the command to the accepted-booking binding (CP §8.8), resolves the `ACTIVE` receiver from rule 6 by
+  `(platform_code, pp_provider_id, PAYPAL, RELEASE_PAYEE)`, never a `RETURN_SOURCE` row, and creates a single-item payout with
   `sender_item_id = operationId`.
 - Payout item status mapping:
 
@@ -162,11 +162,17 @@ account. The M2 report should state this limitation.
   as described above.
 - **Refund deadline.** CP stores `refund_deadline = capture time + 180 days`. Escrow is offered
   only when check-in is at most 150 days after capture, which leaves at least 30 days for release
-  reconciliation after the last allowed cancellation. If a refund is still waiting 14 days before
-  the deadline, Payment raises an operator alert (Dinh) to settle the release by hand. If the
-  deadline passes, CP-05 reports `REFUND` `FAILED` with `failureCode=REFUND_WINDOW_EXPIRED`, and
-  the customer sees the failed refund with that cause. Any later return is a manual platform
-  payout agreed with Team 13, outside M2 automation.
+  reconciliation after the last allowed cancellation. If a refund is still unsubmitted 14 days before
+  the deadline, Payment raises an operator alert (Dinh) to settle the release by hand.
+  The deadline only limits **submission**. `REFUND_WINDOW_EXPIRED` applies in two cases: the
+  refund was never submitted before the deadline, or PayPal conclusively rejected it as outside
+  the refund window. Only then does CP-05 report `REFUND` `FAILED` with that code, and the
+  customer sees the cause. A refund that was submitted, is `PENDING`, or has an unknown outcome is
+  never failed by the clock. CP keeps reconciling the original operation (D19) until PayPal
+  reports `COMPLETED` or a definitive failure. No replacement return may start while it is
+  unresolved. Any return after a definitive expiry or failure is a manual platform payout agreed
+  with Team 13, outside M2 automation, and it starts only after the operator has verified that the
+  original refund did not pay.
 - Refund status follows CP §8.10: `REFUND_PENDING` until PayPal reports `COMPLETED`, then
   `REFUNDED`, or `REFUND_FAILED` with the cause. The booking stays cancelled in every case.
 
@@ -211,7 +217,9 @@ demo runs these cases against the PayPal sandbox:
 9. Refund first: `REFUND` arrives before a delayed `RELEASE`, then the `RELEASE` is resent.
    Result: zero payouts and CP-05 `RELEASE_SUPERSEDED_BY_REFUND`.
 10. Refund deadline: with an injected clock, a refund blocked near day 166 raises the alert, and
-    one past day 180 reports `REFUND_WINDOW_EXPIRED`.
+    one still unsubmitted past day 180 reports `REFUND_WINDOW_EXPIRED`. A refund submitted on day
+    179, still `PENDING` on day 180 and `COMPLETED` on day 181 produces exactly one CP-05
+    `SUCCEEDED`, with no failure before completion and no manual payout.
 
 Cases 1–6 run against the PayPal sandbox. The terminal steps of case 6 and cases 7–10 run as
 Payment Service integration tests with a stubbed PayPal client, because the sandbox cannot be
