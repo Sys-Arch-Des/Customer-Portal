@@ -54,6 +54,7 @@ export interface GoogleProfileInput {
   phone: string;
   countryOfResidence: string;
   birthday: string;
+  passportNumber?: string;
 }
 
 export function needsGoogleRegistration(result: GoogleExchangeResult): result is GoogleRegistrationRequired {

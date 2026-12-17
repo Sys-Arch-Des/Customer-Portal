@@ -64,6 +64,13 @@ export function validateGoogleProfile(input: GoogleProfileInput): Record<string,
     errors.countryOfResidence = 'Choose your country of residence.';
   }
   if (!input.birthday) errors.birthday = 'Enter your date of birth.';
+  if (input.passportNumber) {
+    if (input.passportNumber.length > 20) {
+      errors.passportNumber = 'Passport number has at most 20 characters.';
+    } else if (!/^[a-z0-9]+$/i.test(input.passportNumber)) {
+      errors.passportNumber = 'Passport number uses letters and digits only.';
+    }
+  }
   return errors;
 }
 
