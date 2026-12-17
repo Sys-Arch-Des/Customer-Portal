@@ -36,7 +36,8 @@ public class ReviewShards implements DisposableBean {
                 pool.setPassword(password);
                 pool.setMaximumPoolSize(5);
                 Flyway.configure().dataSource(pool).locations("classpath:db/shard")
-                        .javaMigrations(new V3__BackfillReviewLocator(directory, i + 1)).load().migrate();
+                        .javaMigrations(new V3__BackfillReviewLocator(directory, i + 1),
+                                new V4__BackfillLocatorProviders(directory, i + 1)).load().migrate();
                 shards.add(new Shard(i + 1, JdbcClient.create(pool),
                         new TransactionTemplate(new JdbcTransactionManager(pool))));
             }
@@ -57,9 +58,13 @@ public class ReviewShards implements DisposableBean {
         return shards.get(id - 1);
     }
 
-    public void locate(String id, String customer, int shard) {
-        directory.sql("INSERT INTO review_locator (review_id, customer_id, shard_id) VALUES (?, ?, ?)")
-                .params(id, customer, shard).update();
+    public void locate(String id, String customer, int shard, String platform, String provider) {
+        int added = directory.sql("""
+                INSERT INTO review_locator (review_id, customer_id, shard_id, platform_code, pp_provider_id)
+                SELECT ?, ?, shard_id, platform_id, provider_id FROM provider_review_shard
+                WHERE shard_id = ? AND platform_id = ? AND provider_id = ?
+                """).params(id, customer, shard, platform, provider).update();
+        if (added != 1) throw new ReviewException(503, "SERVICE_UNAVAILABLE", "Review route unavailable.");
     }
 
     public boolean removeLocator(String id, String customer) {

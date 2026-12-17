@@ -40,6 +40,7 @@ import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 import vn.rmit.roomscanner.cp.rating.repository.ReviewShards;
 import vn.rmit.roomscanner.cp.rating.repository.V3__BackfillReviewLocator;
+import vn.rmit.roomscanner.cp.rating.repository.V4__BackfillLocatorProviders;
 
 /**
  * M2-05: the service starts against the shared cluster built by {@code infra/postgres/init-shared.sh},
@@ -143,7 +144,8 @@ class RatingApplicationTests {
                        ('rev-1-live', 'partner', 'hotel', 'Hotel', 'current', 'stay', 3, 5, '[]', null)
                 """);
         Flyway.configure().dataSource(source).schemas("legacy").locations("classpath:db/shard")
-                .javaMigrations(new V3__BackfillReviewLocator(JdbcClient.create(jdbc), 1)).load().migrate();
+                .javaMigrations(new V3__BackfillReviewLocator(JdbcClient.create(jdbc), 1),
+                        new V4__BackfillLocatorProviders(JdbcClient.create(jdbc), 1)).load().migrate();
         assertThat(legacy.queryForList("SELECT review_id FROM legacy.review_record", String.class))
                 .containsExactly("rev-1-live");
         assertThat(legacy.queryForList("""
@@ -151,7 +153,24 @@ class RatingApplicationTests {
                 """, String.class)).containsExactly("rev-1-old");
         assertThat(jdbc.queryForList("""
                 SELECT review_id FROM review_locator WHERE customer_id IN ('former', 'current') AND shard_id = 1
+                  AND platform_code = 'partner' AND pp_provider_id = 'hotel'
                 """, String.class)).containsExactly("rev-1-live");
+    }
+
+    @Test
+    void locatorRequiresTheExactPlatformProviderPair() throws Exception {
+        String id = createOn("fk-partner", "fk-owner", 2);
+        assertThat(jdbc.queryForList("""
+                SELECT review_id FROM review_locator WHERE platform_code = 'fk-partner'
+                  AND pp_provider_id = 'p1' AND shard_id = 2
+                """, String.class)).containsExactly(id);
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('fk-other', 'another', 2)");
+        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET pp_provider_id = 'another' WHERE review_id = ?", id))
+                .hasMessageContaining("fk_locator_provider_route");
+        assertThatThrownBy(() -> jdbc.update("UPDATE review_locator SET platform_code = NULL WHERE review_id = ?", id))
+                .hasMessageContaining("fk_locator_provider_route");
+        assertThatThrownBy(() -> jdbc.update("DELETE FROM provider_review_shard WHERE platform_id = 'fk-partner'"))
+                .hasMessageContaining("fk_locator_provider_route");
     }
 
     @Test
@@ -451,7 +470,7 @@ class RatingApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(3);
+                .as("the service's own history holds only its own migrations").isEqualTo(4);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
