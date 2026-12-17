@@ -1,6 +1,6 @@
 # Escrow design (M2-27)
 
-Status: **CP proposal for Team 13**, 16 Dec 2026. The rules below become binding once Team 13
+Status: **CP proposal for Team 13**, 16 Dec 2026, revised 17 Dec after review. The rules below become binding once Team 13
 accepts them and both API contracts are updated (see [Contract changes](#contract-changes)).
 Refs [#51](https://github.com/Sys-Arch-Des/Customer-Portal/issues/51).
 
@@ -16,7 +16,7 @@ account (batch and item `SUCCESS`).
 | Topic | Decision |
 |---|---|
 | Gateway | PayPal only. VNPAY stays pay-now (D17): standard VNPAY PAY has no pre-authorization. |
-| When escrow applies | A PayPal checkout for a provider that has a verified PayPal receiver in `provider_account_registry` (R4), with check-in at most 170 days after checkout. Other PayPal checkouts and all VNPAY checkouts use pay-now. |
+| When escrow applies | A PayPal checkout for a provider that has a verified PayPal receiver in `provider_account_registry` (R4), with check-in at most 150 days after capture (rule 4). Other PayPal checkouts and all VNPAY checkouts use pay-now. |
 | Before PP review | CP authorizes, confirms the quote is still held, and captures before PP-04. PP-04 carries `paymentStatus=CAPTURED_HELD` (R7). |
 | Release trigger | Receptionist approval. PP sends one PP-09 `RELEASE` with `reasonCode=PROVIDER_APPROVED`. |
 | Release mechanism | PayPal Payouts from the platform merchant account to the provider's registered PayPal receiver. |
@@ -67,9 +67,22 @@ sequenceDiagram
 4. If the quote expired first, CP voids the authorization and closes the order. No PP-04 is sent
    and no refund is needed. This is the reason to authorize first instead of using
    `intent=CAPTURE`.
-5. A failed or incomplete capture is `FAILED`. It is never shown as paid and never reaches PP-04
-   (CP-MONEY-U04). A capture timeout is `UNKNOWN_REQUIRES_RECONCILIATION` until a PayPal query
-   settles it.
+5. CP maps the [capture status](https://developer.paypal.com/api/payments/v2/definitions/capture_status_details)
+   as follows. Only `COMPLETED` reaches PP-04 (CP-MONEY-U04).
+
+   | Capture result | CP payment status | Next step |
+   |---|---|---|
+   | `COMPLETED` | `CAPTURED_HELD` | Send PP-04. |
+   | `PENDING` | `PAYMENT_PENDING` | Store the capture ID. Settle by a verified `PAYMENT.CAPTURE.*` webhook or a capture query. |
+   | `DECLINED` or `FAILED` | `FAILED` | Show the cause. The customer may retry while the hold is valid. |
+   | No response or timeout | `UNKNOWN_REQUIRES_RECONCILIATION` | Query the authorization and its captures. |
+
+   While a capture is `PAYMENT_PENDING` or unknown, CP blocks another attempt and a provider
+   switch for the order, sends no PP-04 and never shows the order as paid. A pending capture that
+   completes before `expiresAt` continues to PP-04. One that completes after `expiresAt` still goes
+   to PP-04, which answers `QUOTE_EXPIRED` by PP's clock (D20), and CP refunds it once (CP §8.6).
+   A pending capture that ends `DECLINED` becomes `FAILED`, and retry is allowed again while the
+   hold is valid.
 6. A captured payment is `CAPTURED_HELD` in the platform merchant account. PP keeps that status
    in its mirror until `RELEASE` succeeds (PP §4.11). `VOID` never applies after capture.
 
@@ -95,9 +108,18 @@ pay-now path.
 - An unclaimed payout is returned to the sender after
   [30 days](https://developer.paypal.com/api/payments.payouts-batch/v1/payouts-item-cancel).
   CP reports that as `FAILED`.
+- **Idempotent submission.** Before the first call CP stores the operation with
+  `sender_batch_id = rs-release-<operationId>` and the exact payout payload, then submits. Every
+  retry, restart and PP-09 resend reuses both. PayPal
+  [rejects a reused `sender_batch_id` for 30 days](https://developer.paypal.com/api/payments.payouts-batch/v1/payouts-post)
+  and links the original batch in the error, so a lost create response cannot pay twice: CP
+  follows the link and reconciles from the original batch. After 30 days CP never resubmits an
+  unresolved release automatically. It stays `UNKNOWN_REQUIRES_RECONCILIATION` for the operator
+  (Dinh), who settles it from the stored IDs.
 - After a final `FAILED` the booking stays `APPROVED` and the payment stays `CAPTURED_HELD`.
-  PP may send a new `RELEASE` with a new `operationId` once Team 13 has corrected the receiver.
-  A resend with the same key returns the stored result (PP §4.9).
+  PP may send a new `RELEASE` with a new `operationId` once Team 13 has corrected the receiver,
+  unless a refund guard exists (rule 4). A resend with the same key returns the stored result
+  (PP §4.9).
 - No platform fee is deducted in M2. The provider receives the full amount.
 
 ### 3. Payout to a bank
@@ -129,10 +151,22 @@ account. The M2 report should state this limitation.
   - CP holds no credentials to send money from a provider's PayPal account.
   - PayPal accepts a refund for
     [180 days after payment](https://www.paypal.com/sg/cshelp/article/how-do-i-issue-a-refund-help101).
-    Escrow is offered only when check-in is at most 170 days after checkout, so every
-    cancellation allowed by the cutoff falls inside that window.
-- CP processes operations for one `cpPaymentId` one at a time, so a refund and a release never
-  run concurrently.
+    The 150-day limit and the refund deadline below keep every allowed cancellation inside
+    that window.
+- **Refund guard.** PP-09 is keyed by `operationId`, so a `REFUND` can reach CP before an earlier
+  `RELEASE`. When CP accepts a `REFUND`, it records a refund guard on the `cpPaymentId` under the
+  payment's row lock before doing anything else. Every `RELEASE` checks the guard under the same
+  lock before submission. A `RELEASE` that is unsubmitted or arrives after the guard ends with
+  CP-05 `FAILED` and `failureCode=RELEASE_SUPERSEDED_BY_REFUND`. This also applies to its resends
+  and to a new `operationId`, so CP submits no new payout. A release already submitted is settled
+  as described above.
+- **Refund deadline.** CP stores `refund_deadline = capture time + 180 days`. Escrow is offered
+  only when check-in is at most 150 days after capture, which leaves at least 30 days for release
+  reconciliation after the last allowed cancellation. If a refund is still waiting 14 days before
+  the deadline, Payment raises an operator alert (Dinh) to settle the release by hand. If the
+  deadline passes, CP-05 reports `REFUND` `FAILED` with `failureCode=REFUND_WINDOW_EXPIRED`, and
+  the customer sees the failed refund with that cause. Any later return is a manual platform
+  payout agreed with Team 13, outside M2 automation.
 - Refund status follows CP §8.10: `REFUND_PENDING` until PayPal reports `COMPLETED`, then
   `REFUNDED`, or `REFUND_FAILED` with the cause. The booking stays cancelled in every case.
 
@@ -148,11 +182,12 @@ account. The M2 report should state this limitation.
 
 ### 6. Provider registration
 
-Team 13 sends Team 14 the PayPal sandbox receiver for each escrow provider through a private
-channel. Team 14 stores it in `provider_account_registry` with `gateway=PAYPAL` and marks it
-verified after a test payout to that receiver reaches `SUCCESS`. A provider without a verified
-receiver gets pay-now, and so does a stay whose check-in is more than 170 days away. PP-09
-still carries only `providerId` (R4).
+Agreed with Team 13 on 17 Dec in CP contract §8.8 (API_CONTRACT_SQUAD7 #3, `68e0639`). The
+registry key is `(platform_code, pp_provider_id, gateway, purpose)`. `RELEASE` uses
+`purpose=RELEASE_PAYEE`, which holds the PayPal receiver and `receiverType`. Team 13 sends one
+JSON file over the private channel by 26 Dec, and Team 14 loads and tests it by 30 Dec. A
+provider without an `ACTIVE` `RELEASE_PAYEE` gets pay-now, and so does a stay whose check-in is
+more than 150 days after capture. PP-09 still carries only `providerId` (R4).
 
 ## Demonstration (SRS evidence)
 
@@ -166,15 +201,32 @@ demo runs these cases against the PayPal sandbox:
 3. Cancellation while held, refund `COMPLETED`.
 4. Cancellation after release, refund `COMPLETED`.
 5. Failed capture: no PP-04 and not shown as paid.
-6. Unclaimed or failed payout: booking `APPROVED`, payment still `CAPTURED_HELD`, CP-05 `FAILED`.
+6. Unclaimed payout: while the item is `UNCLAIMED`, `RELEASE` stays `PENDING` with no CP-05, and
+   the payment stays `CAPTURED_HELD`. Then either the receiver claims it (`SUCCESS`, CP-05
+   `SUCCEEDED`), or the item is returned or fails (CP-05 `FAILED`, booking still `APPROVED`).
+7. Pending capture: `PENDING → COMPLETED` before and after `expiresAt`, and `PENDING → DECLINED`.
+   Retry and PP-04 are blocked while pending. The late completion is refunded once.
+8. Lost payout response: the create call succeeds at PayPal but CP loses the reply, then restarts
+   and receives a PP-09 resend. Result: one payout and one CP-05.
+9. Refund first: `REFUND` arrives before a delayed `RELEASE`, then the `RELEASE` is resent.
+   Result: zero payouts and CP-05 `RELEASE_SUPERSEDED_BY_REFUND`.
+10. Refund deadline: with an injected clock, a refund blocked near day 166 raises the alert, and
+    one past day 180 reports `REFUND_WINDOW_EXPIRED`.
+
+Cases 1–6 run against the PayPal sandbox. The terminal steps of case 6 and cases 7–10 run as
+Payment Service integration tests with a stubbed PayPal client, because the sandbox cannot be
+made to return them on demand.
 
 ## Contract changes
 
-After Team 13 agrees, apply these changes in API_CONTRACT_SQUAD7:
+Already in CP contract v0.6 on API_CONTRACT_SQUAD7 #3: the pending-release rule during
+cancellation and the D18 proposal in §8.13, CP-05 for every terminal outcome in §8.8 (`4dc97a0`),
+and provider registration in §8.8 (`68e0639`). After Team 13 agrees, apply the rest:
 
 - **CP §8.13:** replace the "Escrow already released" row with `REFUND` of the original capture
   from the platform merchant account, without reclaiming funds from the provider.
-- **CP §8.15:** add the PayPal specifics from rules 1–3 and the provider registration rule.
+- **CP §8.15:** add the PayPal specifics from rules 1–4: capture status mapping, idempotent
+  payout submission, the refund guard, the 150-day limit and the refund deadline.
 - **CP §8.8:** add escrow after release to the `REFUND` row and the payout status mapping to
   `RELEASE`. State that `PAYOUT` is `UNSUPPORTED` for PayPal in M2.
 - **CP D17:** resolved for PayPal by the #104 sandbox run. VNPAY escrow stays disabled.
