@@ -39,9 +39,10 @@ public class UserAccountRepository {
     public void insertGoogleAccount(AccountShard shard, NewGoogleAccount account, Instant activatedAt) {
         shard.jdbc().sql("""
                 INSERT INTO user_account (user_id, email, phone_dial_code, phone_number, country_of_residence,
-                                          birthday, display_name, auth_provider, sso_subject, status, activated_at)
+                                          birthday, display_name, passport_ciphertext, auth_provider, sso_subject,
+                                          status, activated_at)
                 VALUES (:userId, :email, :dialCode, :number, :country,
-                        :birthday, :displayName, 'GOOGLE', :subject, 'ACTIVE', :activatedAt)
+                        :birthday, :displayName, :passport, 'GOOGLE', :subject, 'ACTIVE', :activatedAt)
                 """)
                 .param("userId", account.userId())
                 .param("email", account.email())
@@ -51,6 +52,7 @@ public class UserAccountRepository {
                 .param("birthday", account.birthday())
                 .param("displayName", account.displayName())
                 .param("subject", account.googleSubject())
+                .param("passport", account.passportCiphertext())
                 .param("activatedAt", utc(activatedAt))
                 .update();
     }

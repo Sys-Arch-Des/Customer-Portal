@@ -46,12 +46,13 @@ public class GoogleSignInService {
     private final RoutingCacheRepository routingCache;
     private final RouteRecovery recovery;
     private final AccessTokens accessTokens;
+    private final PassportCipher passportCipher;
     private final Duration refreshTtl;
 
     public GoogleSignInService(GoogleIdentityVerifier google, GoogleRegistrationTokens registrationTokens,
             AccountDirectoryRepository directory, AccountShardRegistry shards, UserAccountRepository accounts,
             LoginRepository logins, RoutingCacheRepository routingCache, RouteRecovery recovery,
-            AccessTokens accessTokens, SessionSettings settings) {
+            AccessTokens accessTokens, PassportCipher passportCipher, SessionSettings settings) {
         this.google = google;
         this.registrationTokens = registrationTokens;
         this.directory = directory;
@@ -61,6 +62,7 @@ public class GoogleSignInService {
         this.routingCache = routingCache;
         this.recovery = recovery;
         this.accessTokens = accessTokens;
+        this.passportCipher = passportCipher;
         this.refreshTtl = settings.session().refreshTtl();
     }
 
@@ -104,7 +106,8 @@ public class GoogleSignInService {
 
         UUID userId = UUID.randomUUID();
         NewGoogleAccount account = new NewGoogleAccount(userId, email, phone.dialCode(), phone.nationalNumber(),
-                country, request.birthday(), identity.name(), identity.subject());
+                country, request.birthday(), identity.name(), identity.subject(),
+                passportCipher.encrypt(request.passportNumber()));
         reserve(userId, emailNormalized, phone.e164(), shardId, identity.subject());
 
         AccountShard shard = shards.get(shardId);

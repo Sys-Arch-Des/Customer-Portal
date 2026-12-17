@@ -11,5 +11,6 @@ public record NewGoogleAccount(
         String countryOfResidence,
         LocalDate birthday,
         String displayName,
-        String googleSubject) {
+        String googleSubject,
+        byte[] passportCiphertext) {
 }
