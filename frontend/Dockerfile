@@ -4,6 +4,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci
 COPY . .
 ARG VITE_ACTIVATION_SUPPORT_URL
+ARG VITE_GOOGLE_CLIENT_ID
 RUN npm run build
 
 FROM nginx:1.27-alpine

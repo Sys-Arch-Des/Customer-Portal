@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizePhone, validateLogin, validateRegistration } from './authValidation';
+import { normalizePhone, validateGoogleProfile, validateLogin, validateRegistration } from './authValidation';
 
 describe('auth form validation', () => {
   const registration = {
@@ -68,5 +68,14 @@ describe('auth form validation', () => {
     expect(validateRegistration({ ...input, passportNumber: 'A'.repeat(21) }, input.password)).toHaveProperty(
       'passportNumber', 'Passport number has at most 20 characters.',
     );
+  });
+
+  it('asks a new Google customer only for the details Google does not provide (HTTP-04)', () => {
+    const profile = { phone: '+84912345678', countryOfResidence: 'VN', birthday: '2000-06-15' };
+    expect(validateGoogleProfile(profile)).toEqual({});
+    expect(validateGoogleProfile({ ...profile, passportNumber: 'A123' })).toEqual({});
+    expect(Object.keys(validateGoogleProfile({ phone: '0912', countryOfResidence: 'US', birthday: '' })).sort())
+      .toEqual(['birthday', 'countryOfResidence', 'phone']);
+    expect(validateGoogleProfile({ ...profile, passportNumber: 'A-123' })).toHaveProperty('passportNumber');
   });
 });
