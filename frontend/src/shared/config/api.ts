@@ -8,6 +8,8 @@ export const API = {
     login: '/api/v1/auth/login',
     refresh: '/api/v1/auth/refresh',
     logout: '/api/v1/auth/logout',
+    googleExchange: '/api/v1/auth/google/exchange',
+    googleRegister: '/api/v1/auth/google/register',
   },
   currentCustomer: '/api/v1/customers/me',
   catalogue: {
