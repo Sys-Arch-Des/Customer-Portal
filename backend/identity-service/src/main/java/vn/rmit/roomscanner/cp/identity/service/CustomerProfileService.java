@@ -29,13 +29,15 @@ public class CustomerProfileService {
     private final AccountShardRegistry shards;
     private final UserAccountRepository accounts;
     private final PassportCipher passportCipher;
+    private final AccountMigrationService migration;
 
     public CustomerProfileService(AccountDirectoryRepository directory, AccountShardRegistry shards,
-            UserAccountRepository accounts, PassportCipher passportCipher) {
+            UserAccountRepository accounts, PassportCipher passportCipher, AccountMigrationService migration) {
         this.directory = directory;
         this.shards = shards;
         this.accounts = accounts;
         this.passportCipher = passportCipher;
+        this.migration = migration;
     }
 
     //Reads only the account's own shard, found through the directory
@@ -70,13 +72,19 @@ public class CustomerProfileService {
         ProfileChanges changes = new ProfileChanges(phone.dialCode(), phone.nationalNumber(), country,
                 request.birthday(), keepPassport, keepPassport ? null : passportCipher.encrypt(passport));
 
+        String oldPhone = current.phoneDialCode() + current.phoneNumber();
         if (targetShardId != route.shardId()) {
-            // CP-PROFILE-U02: the country decides the shard. Part 2 replaces this with the account migration.
-            throw ApiException.fieldError(HttpStatus.CONFLICT, "SHARD_MIGRATION_NOT_READY", "countryOfResidence",
-                    "Changing your country of residence is not available yet.");
+            // CP-PROFILE-U02: the country decides the shard, so the whole account moves
+            try {
+                migration.migrate(userId, current.email(), route.shardId(), targetShardId, oldPhone, changes);
+            } catch (DuplicateIdentifierException duplicate) {
+                throw phoneInUse();
+            }
+            return accounts.findProfile(shards.get(targetShardId), userId)
+                    .map(CustomerProfileResponse::of)
+                    .orElseThrow(AccessTokenGuard::unauthenticated);
         }
 
-        String oldPhone = current.phoneDialCode() + current.phoneNumber();
         boolean phoneChanged = !oldPhone.equals(phone.e164());
         if (phoneChanged) {
             // The directory owns phone uniqueness across shards, so it is updated first
@@ -85,8 +93,7 @@ public class CustomerProfileService {
                     throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
                 }
             } catch (DuplicateIdentifierException duplicate) {
-                throw ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
-                        "This phone number is already registered.");
+                throw phoneInUse();
             }
         }
 
@@ -110,5 +117,10 @@ public class CustomerProfileService {
         return accounts.findProfile(shard, userId)
                 .map(CustomerProfileResponse::of)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
+    }
+
+    private static ApiException phoneInUse() {
+        return ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
+                "This phone number is already registered.");
     }
 }

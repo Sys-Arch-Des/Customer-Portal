@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.identity.repository;
 
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -37,6 +38,38 @@ public class RoutingCacheRepository {
             return value == null ? Optional.empty() : Optional.of(Short.valueOf(value));
         } catch (RuntimeException e) {
             log.warn("Routing Redis unavailable, using the directory: {}", e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    //Before a shard move: login must not follow the old shard from the cache
+    public void evictEmailRoute(String emailNormalized) {
+        try {
+            redis.delete(emailKey(emailNormalized));
+        } catch (RuntimeException e) {
+            log.warn("Routing Redis unavailable, route not evicted: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    public static String sessionKey(UUID sessionId) {
+        return "identity:route:session:" + sessionId;
+    }
+
+    //After a shard move: refresh tokens issued before it still name the old shard (CP-PROFILE-U02)
+    public void putMovedSession(UUID sessionId, short shardId, Duration ttl) {
+        try {
+            redis.opsForValue().set(sessionKey(sessionId), Short.toString(shardId), ttl);
+        } catch (RuntimeException e) {
+            log.warn("Routing Redis unavailable, moved session not cached: {}", e.getClass().getSimpleName());
+        }
+    }
+
+    public Optional<Short> findMovedSession(UUID sessionId) {
+        try {
+            String value = redis.opsForValue().get(sessionKey(sessionId));
+            return value == null ? Optional.empty() : Optional.of(Short.valueOf(value));
+        } catch (RuntimeException e) {
+            log.warn("Routing Redis unavailable, moved session not found: {}", e.getClass().getSimpleName());
             return Optional.empty();
         }
     }

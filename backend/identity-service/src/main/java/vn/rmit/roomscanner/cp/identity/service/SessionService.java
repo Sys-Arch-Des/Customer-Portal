@@ -21,6 +21,7 @@ import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.repository.LoginRepository;
 import vn.rmit.roomscanner.cp.identity.repository.RevocationRepository;
+import vn.rmit.roomscanner.cp.identity.repository.RoutingCacheRepository;
 
 @Service
 public class SessionService {
@@ -31,16 +32,19 @@ public class SessionService {
     private final LoginRepository logins;
     private final AccessTokens accessTokens;
     private final RevocationRepository revocation;
+    private final RoutingCacheRepository routingCache;
     private final Duration accessTtl;
     private final Duration refreshTtl;
 
     public SessionService(AccountShardRegistry shards, AccountDirectoryRepository directory, LoginRepository logins,
-            AccessTokens accessTokens, RevocationRepository revocation, SessionSettings settings) {
+            AccessTokens accessTokens, RevocationRepository revocation, RoutingCacheRepository routingCache,
+            SessionSettings settings) {
         this.shards = shards;
         this.directory = directory;
         this.logins = logins;
         this.accessTokens = accessTokens;
         this.revocation = revocation;
+        this.routingCache = routingCache;
         this.accessTtl = settings.session().accessTtl();
         this.refreshTtl = settings.session().refreshTtl();
     }
@@ -49,6 +53,14 @@ public class SessionService {
         RefreshTokens.Parsed presented = RefreshTokens.parse(refreshToken).orElseThrow(SessionService::invalidRefresh);
         AccountShard shard = shard(presented.shardId()).orElseThrow(SessionService::invalidRefresh);
         RefreshOutcome outcome = shard.transaction().execute(status -> rotate(shard, presented));
+        if (outcome instanceof Invalid) {
+            // The account moved shard after this token was issued (CP-PROFILE-U02)
+            Optional<AccountShard> moved = movedShard(presented);
+            if (moved.isPresent()) {
+                AccountShard current = moved.get();
+                outcome = current.transaction().execute(status -> rotate(current, presented));
+            }
+        }
         return switch (outcome) {
             case Rotated rotated -> rotated.response();
             case Reused reused -> {
@@ -81,8 +93,8 @@ public class SessionService {
     public void logout(String refreshToken, String authorizationHeader) {
         Map<UUID, Short> sessions = new LinkedHashMap<>(); //session id -> shard id
         RefreshTokens.parse(refreshToken)
-                .filter(this::ownsSession)
-                .ifPresent(presented -> sessions.put(presented.sessionId(), presented.shardId()));
+                .ifPresent(presented -> owningShard(presented)
+                        .ifPresent(shardId -> sessions.put(presented.sessionId(), shardId)));
         accessTokens.read(AccessTokenGuard.bearerToken(authorizationHeader))
                 .ifPresent(claims -> directory.findRoute(claims.userId())
                         .ifPresent(route -> sessions.putIfAbsent(claims.sessionId(), route.shardId())));
@@ -95,8 +107,23 @@ public class SessionService {
         });
     }
 
-    private boolean ownsSession(RefreshTokens.Parsed presented) {
-        return shard(presented.shardId())
+    private Optional<Short> owningShard(RefreshTokens.Parsed presented) {
+        if (ownsSession(presented, presented.shardId())) {
+            return Optional.of(presented.shardId());
+        }
+        return movedShard(presented)
+                .map(AccountShard::shardId)
+                .filter(shardId -> ownsSession(presented, shardId));
+    }
+
+    private Optional<AccountShard> movedShard(RefreshTokens.Parsed presented) {
+        return routingCache.findMovedSession(presented.sessionId())
+                .filter(shardId -> shardId != presented.shardId())
+                .flatMap(this::shard);
+    }
+
+    private boolean ownsSession(RefreshTokens.Parsed presented, short shardId) {
+        return shard(shardId)
                 .flatMap(shard -> logins.lockSession(shard, presented.sessionId()))
                 .filter(session -> RefreshTokens.matches(session.refreshTokenHash(), presented.hash()))
                 .isPresent();

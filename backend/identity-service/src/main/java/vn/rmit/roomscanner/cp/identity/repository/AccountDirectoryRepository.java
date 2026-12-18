@@ -117,6 +117,45 @@ public class AccountDirectoryRepository {
         }
     }
 
+    //CP-PROFILE-U02 step 1: freezes the route while the account moves. Login skips a MIGRATING route.
+    //The new phone is reserved here too, so the unique constraint still decides duplicates.
+    public boolean beginMigration(UUID userId, short fromShardId, String phoneE164) {
+        try {
+            return jdbc.sql("""
+                    UPDATE account_directory SET routing_state = 'MIGRATING', phone_e164 = :phone, updated_at = now()
+                    WHERE user_id = :userId AND shard_id = :from AND routing_state = 'ACTIVE'
+                    """)
+                    .param("phone", phoneE164)
+                    .param("userId", userId)
+                    .param("from", fromShardId)
+                    .update() == 1;
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateIdentifierException("phone");
+        }
+    }
+
+    //Step 2: the copy is on the target shard. From here profile, login and refresh use the target shard.
+    public boolean finishMigration(UUID userId, short toShardId) {
+        return jdbc.sql("""
+                UPDATE account_directory SET shard_id = :to, routing_state = 'ACTIVE', updated_at = now()
+                WHERE user_id = :userId AND routing_state = 'MIGRATING'
+                """)
+                .param("to", toShardId)
+                .param("userId", userId)
+                .update() == 1;
+    }
+
+    //The move failed before step 2: the account stays where it was, with its old phone
+    public void abortMigration(UUID userId, String oldPhoneE164) {
+        jdbc.sql("""
+                UPDATE account_directory SET routing_state = 'ACTIVE', phone_e164 = :phone, updated_at = now()
+                WHERE user_id = :userId AND routing_state = 'MIGRATING'
+                """)
+                .param("phone", oldPhoneE164)
+                .param("userId", userId)
+                .update();
+    }
+
     public Optional<DirectoryRoute> findRoute(UUID userId) {
         return jdbc.sql("SELECT user_id, shard_id, routing_state FROM account_directory WHERE user_id = :userId")
                 .param("userId", userId)
