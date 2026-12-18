@@ -102,6 +102,20 @@ public class AccountDirectoryRepository {
                 .param("userId", userId)
                 .update();
     }
+    
+    public boolean updatePhone(UUID userId, String phoneE164) {
+        try {
+            return jdbc.sql("""
+                    UPDATE account_directory SET phone_e164 = :phone, updated_at = now()
+                    WHERE user_id = :userId AND routing_state = 'ACTIVE'
+                    """)
+                    .param("phone", phoneE164)
+                    .param("userId", userId)
+                    .update() == 1;
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateIdentifierException("phone");
+        }
+    }
 
     public Optional<DirectoryRoute> findRoute(UUID userId) {
         return jdbc.sql("SELECT user_id, shard_id, routing_state FROM account_directory WHERE user_id = :userId")

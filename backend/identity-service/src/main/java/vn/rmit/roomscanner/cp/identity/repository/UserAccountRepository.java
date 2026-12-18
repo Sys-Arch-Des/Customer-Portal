@@ -14,6 +14,7 @@ import java.time.Duration;
 import vn.rmit.roomscanner.cp.identity.domain.AccountForActivation;
 import vn.rmit.roomscanner.cp.identity.domain.CustomerProfile;
 import vn.rmit.roomscanner.cp.identity.domain.NewGoogleAccount;
+import vn.rmit.roomscanner.cp.identity.domain.ProfileChanges;
 
 @Repository
 public class UserAccountRepository {
@@ -194,6 +195,25 @@ public class UserAccountRepository {
                 .optional();
     }
     
+    public boolean updateProfile(AccountShard shard, UUID userId, ProfileChanges changes) {
+        String passportSet = changes.keepPassport() ? "" : ", passport_ciphertext = :passport";
+        var statement = shard.jdbc().sql("""
+                UPDATE user_account
+                SET phone_dial_code = :dialCode, phone_number = :number, country_of_residence = :country,
+                    birthday = :birthday%s, updated_at = now(), version = version + 1
+                WHERE user_id = :userId AND status = 'ACTIVE'
+                """.formatted(passportSet))
+                .param("dialCode", changes.phoneDialCode())
+                .param("number", changes.phoneNumber())
+                .param("country", changes.countryOfResidence())
+                .param("birthday", changes.birthday())
+                .param("userId", userId);
+        if (!changes.keepPassport()) {
+            statement = statement.param("passport", changes.passportCiphertext(), java.sql.Types.BINARY);
+        }
+        return statement.update() == 1;
+    }
+
     private static OffsetDateTime utc(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
     }

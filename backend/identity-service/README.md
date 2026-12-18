@@ -14,6 +14,7 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 | HTTP-05 | `POST /api/v1/auth/refresh` | rotates the refresh token |
 | HTTP-06 | `POST /api/v1/auth/logout` | 204; body refresh token, optional `Authorization` |
 | HTTP-07 | `GET /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>` |
+| HTTP-08 | `PATCH /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>`; body `phone`, `countryOfResidence`, `birthday`, optional `passportNumber` |
 
 ## Access token (shared with the Gateway, M2-18)
 
