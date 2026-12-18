@@ -9,6 +9,9 @@ import {
 import { normalizePhone, validateGoogleProfile } from './authValidation';
 import { readGoogleCallback, takeGoogleState } from './googleAuth';
 
+const EDITABLE_FIELDS = new Set(['phone', 'countryOfResidence', 'birthday', 'passportNumber']);
+const ENDS_REGISTRATION = new Set(['GOOGLE_REGISTRATION_EXPIRED', 'EMAIL_ALREADY_IN_USE', 'GOOGLE_ACCOUNT_ALREADY_REGISTERED']);
+
 type Step =
   | { kind: 'exchanging' }
   | { kind: 'profile'; registration: GoogleRegistrationRequired }
@@ -83,13 +86,16 @@ export function useGoogleSignIn() {
       signIn({ id: tokens.customer.customerId, role: tokens.customer.role }, tokens);
     } catch (failure) {
       if (attempt.signal.aborted || !mounted.current) return;
-      if (failure instanceof HttpError && failure.error.code === 'GOOGLE_REGISTRATION_EXPIRED') {
+      if (failure instanceof HttpError && ENDS_REGISTRATION.has(failure.error.code)) {
         setStep({ kind: 'failed', message: failure.message });
         return;
       }
       const fields = failure instanceof HttpError ? failure.error.fieldErrors ?? [] : [];
-      setFieldErrors(Object.fromEntries(fields.map(({ field, message }) => [field, message])));
-      if (fields.length === 0) setFormError(messageFor(failure));
+      const editable = fields.filter(({ field }) => EDITABLE_FIELDS.has(field));
+      const other = fields.filter(({ field }) => !EDITABLE_FIELDS.has(field));
+      setFieldErrors(Object.fromEntries(editable.map(({ field, message }) => [field, message])));
+      if (other.length > 0) setFormError(other.map(({ message }) => message).join(' '));
+      else if (editable.length === 0) setFormError(messageFor(failure));
     } finally {
       if (pending.current === attempt) {
         pending.current = null;
