@@ -10,7 +10,7 @@ services/  API calls through shared/http/httpClient only
 
 UI must not call `fetch` or the HTTP helper directly (FE-L02).
 
-The desktop and mobile layouts follow the [RoomScanner register and sign-in frames](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=221-5501). The auth styles bundle Funnel Display, Funnel Sans and Inter with their SIL Open Font Licenses. Repeat password is checked locally and omitted from the registration request. Google sign-in is tracked separately in M2-21.
+The desktop and mobile layouts follow the [RoomScanner register and sign-in frames](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=221-5501). The auth styles bundle Funnel Display, Funnel Sans and Inter with their SIL Open Font Licenses. Repeat password is checked locally and omitted from the registration request. Google sign-in (M2-21) is described below..
 
 ## Routes and API
 
@@ -20,6 +20,7 @@ The desktop and mobile layouts follow the [RoomScanner register and sign-in fram
 | `/activate` | HTTP-02, submit the activation code in the JSON body |
 | `/login` | HTTP-03, sign in using email or international phone |
 | `/logout` | HTTP-06, request server revocation and immediately clear local session state |
+| `/auth/google/callback` | HTTP-04, exchange Google's code, then sign in or complete the missing details |
 
 Identity emails a link to `/activate?token=…`. Opening the link fills the activation code and replaces the browser URL with `/activate`. The endpoint is called when the customer confirms activation. Customers may also paste a code, and older links using `activationToken` still work.
 
@@ -38,6 +39,12 @@ The session provider calls HTTP-05 on reload when a refresh token is present and
 `RequireSession` keeps the requested route while showing restoration, retry or sign-in. My Reviews mounts only after authentication succeeds.
 
 Registration limits passwords to 72 UTF-8 bytes and phone numbers to 1–12 digits after the international calling code. When Identity updates libphonenumber, compare `hooks/callingCodes.ts` with the sorted output of `PhoneNumberUtil.getInstance().getSupportedCallingCodes()`. After a duplicate email or phone response, editing restores the contact details, birthday and country in memory. Passwords and passport numbers must be entered again.
+
+## Google sign-in (M2-21)
+
+"Continue with Google" appears on `/register` and `/login` only when `VITE_GOOGLE_CLIENT_ID` is set (the same public value as `GOOGLE_CLIENT_ID`; Compose passes it to the build). It sends the browser to Google with a one-time `state` kept in `sessionStorage`. Google returns to `/auth/google/callback`, which checks the `state`, removes the code from the URL and sends it to HTTP-04 once.
+
+An existing Google account is signed in directly. A new Google identity sees "Complete your details" (CP-UI-02): the Google email is read-only and the form asks for phone, country of residence, birthday and an optional passport number, with no password fields. "Save and continue" creates the account and signs in. Cancelling on Google's consent screen shows "Google sign-in was cancelled" and creates nothing.
 
 ## Verification
 

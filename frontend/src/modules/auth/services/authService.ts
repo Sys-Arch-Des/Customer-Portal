@@ -37,6 +37,30 @@ interface ActivationResult {
   activatedAt: string;
 }
 
+/** HTTP-04 `202`: a new Google identity must add the details Google does not provide. */
+export interface GoogleRegistrationRequired {
+  status: 'REGISTRATION_REQUIRED';
+  registrationToken: string;
+  registrationTokenExpiresAt: string;
+  email: string;
+  displayName: string | null;
+  requiredFields: string[];
+}
+
+/** HTTP-04 exchange: `200` is the HTTP-03 sign-in body, `202` asks for the missing profile details. */
+export type GoogleExchangeResult = LoginResult | GoogleRegistrationRequired;
+
+export interface GoogleProfileInput {
+  phone: string;
+  countryOfResidence: string;
+  birthday: string;
+  passportNumber?: string;
+}
+
+export function needsGoogleRegistration(result: GoogleExchangeResult): result is GoogleRegistrationRequired {
+  return 'registrationToken' in result;
+}
+
 export interface RefreshResult {
   accessToken: string;
   accessTokenExpiresAt: string;
@@ -52,6 +76,12 @@ export const authService = {
   },
   login(input: LoginInput, signal: AbortSignal) {
     return http.post<LoginResult>(API.auth.login, input, { signal });
+  },
+  googleExchange(authorizationCode: string, redirectUri: string, signal: AbortSignal) {
+    return http.post<GoogleExchangeResult>(API.auth.googleExchange, { authorizationCode, redirectUri }, { signal });
+  },
+  googleRegister(registrationToken: string, profile: GoogleProfileInput, signal: AbortSignal) {
+    return http.post<LoginResult>(API.auth.googleRegister, { registrationToken, ...profile }, { signal });
   },
   refresh(refreshToken: string, signal: AbortSignal) {
     return http.post<RefreshResult>(API.auth.refresh, { refreshToken }, { signal });

@@ -4,6 +4,7 @@ import { useSession } from '../../../state/session/useSession';
 import { useLogin } from '../hooks/useLogin';
 import { AuthPasswordInput } from './AuthPasswordInput';
 import { AuthScreen } from './AuthScreen';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 const fields = [
   { name: 'identifier', label: 'Email or phone', type: 'text', autoComplete: 'username' },
@@ -180,6 +181,7 @@ export function LoginForm() {
           </button>
           <Link className="rs-auth__secondary rs-auth__create-account" to="/register">Create account</Link>
         </div>
+        <GoogleSignInButton disabled={isSubmitting} />
       </form>
     </AuthScreen>
   );

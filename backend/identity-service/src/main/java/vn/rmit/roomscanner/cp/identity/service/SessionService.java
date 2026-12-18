@@ -71,7 +71,8 @@ public class SessionService {
         }
         RefreshTokens.Issued next = RefreshTokens.issue(shard.shardId(), session.sessionId());
         Instant refreshExpiresAt = logins.rotateSession(shard, session.sessionId(), next.hash(), refreshTtl).toInstant();
-        AccessTokens.Issued access = accessTokens.issue(session.userId(), session.role(), session.sessionId());
+        AccessTokens.Issued access = accessTokens.issue(session.userId(), session.role(), session.sessionId(),
+                session.googleSubject());
         return new Rotated(LoginResponse.bearer(
                 new LoginResponse.Customer(session.userId(), session.role(), session.email()),
                 access.token(), access.expiresAt(), next.value(), refreshExpiresAt));

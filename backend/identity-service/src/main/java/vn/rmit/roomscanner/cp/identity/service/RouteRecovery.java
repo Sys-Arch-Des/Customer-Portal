@@ -55,7 +55,7 @@ public class RouteRecovery {
         return released;
     }
 
-    private boolean releaseIfAbandoned(DirectoryRoute route) {
+    public boolean releaseIfAbandoned(DirectoryRoute route) {
         AccountShard shard = shards.get(route.shardId());
         if (accounts.exists(shard, route.userId())) {
             directory.markActive(route.userId());
