@@ -76,9 +76,21 @@ public class GoogleSignInService {
 
         Optional<DirectoryRoute> route = directory.findRouteByGoogleSubject(identity.subject());
         if (route.isPresent()) {
-            short shardId = recovery.resolveShard(route.get()).orElseThrow(() -> ApiException.unavailable(
-                    "Your Google account is still being set up. Try again in a few minutes."));
-            return new SignedIn(signIn(shards.get(shardId), route.get().userId()));
+            Optional<Short> shardId = recovery.resolveShard(route.get());
+            if (shardId.isPresent()) {
+                return new SignedIn(signIn(shards.get(shardId.get()), route.get().userId()));
+            }
+            // A PENDING route with no account behind it. A registration that stopped before its shard commit
+            // is released once stale, under the same shard claim as local registration, and this identity
+            // registers again. A registration still in progress keeps its route.
+            if (!recovery.releaseIfAbandoned(route.get())) {
+                Optional<DirectoryRoute> current = directory.findRouteByGoogleSubject(identity.subject());
+                Optional<Short> committed = current.flatMap(recovery::resolveShard);
+                if (committed.isPresent()) {
+                    return new SignedIn(signIn(shards.get(committed.get()), current.get().userId()));
+                }
+                throw ApiException.unavailable("Your Google account is still being set up. Try again in a few minutes.");
+            }
         }
 
         // Contract HTTP-04: an email that already belongs to another account is a conflict, never a merge.

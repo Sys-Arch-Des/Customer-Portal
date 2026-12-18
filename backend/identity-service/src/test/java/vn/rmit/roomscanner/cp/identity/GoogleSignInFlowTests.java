@@ -15,9 +15,11 @@ import java.util.concurrent.ThreadLocalRandom;
 import javax.crypto.spec.SecretKeySpec;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
@@ -36,6 +38,9 @@ class GoogleSignInFlowTests extends LoginTestSupport {
 
     @MockitoBean
     private GoogleIdentityVerifier google;
+
+    @Autowired
+    private JdbcTemplate directory;
 
     //AC1: a new Google identity is asked for the missing fields, then gets a persistent account on its shard
     @Test
@@ -130,6 +135,55 @@ class GoogleSignInFlowTests extends LoginTestSupport {
         register(field(first, "$.data.registrationToken"), local.phone(), "VN")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PHONE_ALREADY_IN_USE"));
+    }
+
+    @Test
+    void staleGoogleReservationWithoutAccountIsReleasedAndRegistrationStartsAgain() throws Exception {
+        GoogleIdentity identity = googleSignsIn();
+        seedGoogleRoute(identity, "now() - interval '1 hour'");
+
+        exchange()
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.status").value("REGISTRATION_REQUIRED"));
+        assertThat(googleRoutes(identity)).isZero();
+    }
+
+    @Test
+    void freshGoogleReservationStaysUnavailableWhileItsWriterMayStillCommit() throws Exception {
+        GoogleIdentity identity = googleSignsIn();
+        seedGoogleRoute(identity, "now()");
+
+        exchange()
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("TEMPORARILY_UNAVAILABLE"));
+        assertThat(googleRoutes(identity)).isOne();
+    }
+
+    @Test
+    void committedGoogleAccountBehindAPendingRouteRecoversTo200() throws Exception {
+        GoogleIdentity identity = registeredWithGoogle(vietnamesePhone(), "VN");
+        // The shard commit succeeded but marking the route ACTIVE did not.
+        directory.update("UPDATE account_directory SET routing_state = 'PENDING' WHERE sso_subject = ?",
+                identity.subject());
+
+        exchange()
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.customer.email").value(identity.email()));
+        assertThat(directory.queryForObject("SELECT routing_state FROM account_directory WHERE sso_subject = ?",
+                String.class, identity.subject())).isEqualTo("ACTIVE");
+    }
+
+    private void seedGoogleRoute(GoogleIdentity identity, String createdAt) {
+        directory.update("""
+                INSERT INTO account_directory (user_id, email_normalized, phone_e164, shard_id,
+                                               sso_provider, sso_subject, routing_state, created_at)
+                VALUES (?, ?, ?, 1, 'GOOGLE', ?, 'PENDING', %s)
+                """.formatted(createdAt), UUID.randomUUID(), identity.email(), vietnamesePhone(), identity.subject());
+    }
+
+    private int googleRoutes(GoogleIdentity identity) {
+        return directory.queryForObject("SELECT count(*) FROM account_directory WHERE sso_subject = ?",
+                Integer.class, identity.subject());
     }
 
     private GoogleIdentity googleSignsIn() {
