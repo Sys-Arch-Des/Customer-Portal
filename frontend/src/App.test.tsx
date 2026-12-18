@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -272,5 +272,46 @@ it.each([['behind', -10], ['ahead', 20]])('counts down from Retry-After when the
   expect(backToSignIn().disabled).toBe(true);
   await act(async () => { vi.advanceTimersByTime(15 * 60_000); });
   expect(backToSignIn().disabled).toBe(false);
+});
+
+async function openGoogleCallback() {
+  sessionStorage.setItem('rs.googleSignIn.state', 'state-1');
+  window.history.replaceState(null, '', '/auth/google/callback?code=code-1&state=state-1');
+  await act(async () => root.render(<StrictMode><App /></StrictMode>));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+}
+
+function googleExchanges() {
+  return request.mock.calls.filter(([url]) => url === '/api/v1/auth/google/exchange');
+}
+
+it('exchanges the Google code once under StrictMode and asks a new identity for its details (202)', async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValueOnce(Response.json({ data: {
+    status: 'REGISTRATION_REQUIRED', registrationToken: 'reg-1', registrationTokenExpiresAt: '2030-01-01T00:00:00Z',
+    email: 'guest@gmail.test', displayName: 'Guest', requiredFields: ['phone', 'countryOfResidence', 'birthday'],
+  } }, { status: 202 }));
+
+  await openGoogleCallback();
+
+  expect(googleExchanges()).toHaveLength(1);
+  expect(googleExchanges()[0][1]?.signal?.aborted).toBe(false);
+  expect(window.location.search).toBe('');
+  expect(document.body.textContent).toContain('Complete your details');
+  expect(document.body.textContent).toContain('guest@gmail.test');
+});
+
+it('exchanges the Google code once under StrictMode and signs an existing account in (200)', async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValueOnce(loginResponse('c-google'));
+  request.mockResolvedValue(Response.json({ data: { items: [], nextCursor: null } }));
+
+  await openGoogleCallback();
+
+  expect(googleExchanges()).toHaveLength(1);
+  expect(googleExchanges()[0][1]?.signal?.aborted).toBe(false);
+  expect(sessionStore.getRefreshToken()).toBe('refresh-c-google');
+  expect(window.location.pathname).toBe('/');
+  expect(document.body.textContent).not.toContain('Signing in with Google');
 });
 

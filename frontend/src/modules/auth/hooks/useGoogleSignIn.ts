@@ -35,33 +35,35 @@ export function useGoogleSignIn() {
   }, []);
 
   useEffect(() => {
-    // Google's code is single-use, so it is exchanged once even when React runs effects twice.
-    if (started.current) return;
-    started.current = true;
-    const callback = readGoogleCallback(search, takeGoogleState());
-    navigate('/auth/google/callback', { replace: true }); // keep the code out of the address bar and history
-    if ('error' in callback) {
-      setStep({ kind: 'failed', message: callback.error });
-      return;
-    }
-    const attempt = beginSignIn();
-    pending.current = attempt;
-    authService.googleExchange(callback.code, googleRedirectUri(), attempt.signal)
-      .then((result) => {
-        if (attempt.signal.aborted || !mounted.current) return;
-        if (needsGoogleRegistration(result)) {
-          setStep({ kind: 'profile', registration: result });
-        } else {
-          signIn({ id: result.customer.customerId, role: result.customer.role }, result);
-        }
-      })
-      .catch((failure: unknown) => {
-        if (attempt.signal.aborted || !mounted.current) return;
-        setStep({ kind: 'failed', message: messageFor(failure) });
-      })
-      .finally(() => {
-        if (pending.current === attempt) pending.current = null;
-      });
+    const timer = window.setTimeout(() => {
+      if (started.current) return;
+      started.current = true;
+      const callback = readGoogleCallback(search, takeGoogleState());
+      navigate('/auth/google/callback', { replace: true }); // keep the code out of the address bar and history
+      if ('error' in callback) {
+        setStep({ kind: 'failed', message: callback.error });
+        return;
+      }
+      const attempt = beginSignIn();
+      pending.current = attempt;
+      authService.googleExchange(callback.code, googleRedirectUri(), attempt.signal)
+        .then((result) => {
+          if (attempt.signal.aborted || !mounted.current) return;
+          if (needsGoogleRegistration(result)) {
+            setStep({ kind: 'profile', registration: result });
+          } else {
+            signIn({ id: result.customer.customerId, role: result.customer.role }, result);
+          }
+        })
+        .catch((failure: unknown) => {
+          if (attempt.signal.aborted || !mounted.current) return;
+          setStep({ kind: 'failed', message: messageFor(failure) });
+        })
+        .finally(() => {
+          if (pending.current === attempt) pending.current = null;
+        });
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [search, navigate, beginSignIn, signIn]);
 
   async function completeProfile(input: GoogleProfileInput) {
