@@ -44,7 +44,8 @@ class LoginLockoutTests extends LoginTestSupport {
         login(account.email(), WRONG).andExpect(status().isLocked());
 
         login(account.email(), PASSWORD).andExpect(status().isLocked());
-        login(account.phone(), PASSWORD).andExpect(status().isLocked()); //the account lock covers the phone too
+        login(account.phone(), PASSWORD).andExpect(status().isUnauthorized()); 
+        //the account lock refuses the phone, but as a 401 so it does not reveal the email-phone link
 
         Thread.sleep(2_500); //attempts during the lock did not extend it
         login(account.email(), PASSWORD).andExpect(status().isOk());
