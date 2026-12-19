@@ -5,6 +5,7 @@ export interface MyReview {
   reviewId: string;
   providerId: string;
   providerName: string;
+  categoryRatings: ReviewCategoryRating[];
   overall: number;
   comment: string | null;
   createdAt: string;
