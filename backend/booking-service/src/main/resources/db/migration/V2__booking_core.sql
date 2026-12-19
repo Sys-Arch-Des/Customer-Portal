@@ -75,6 +75,10 @@ CREATE TABLE booking_order (
                                 'BOOKING_SUBMISSION_PENDING', 'BOOKING_ACCEPTED', 'BOOKING_REJECTED',
                                 'COMPENSATION_PENDING', 'COMPENSATED', 'COMPENSATION_FAILED',
                                 'RECONCILIATION_REQUIRED')),
+    -- Set when Payment definitively refused the checkout (no money taken): the quote hold is released with
+    -- PP-10 ORDER_CLOSED_NO_PAYMENT and the customer requests a new quote (§8.9).
+    closed_at               timestamptz,
+    close_reason            varchar(60),
     last_pp_outcome_version bigint NOT NULL DEFAULT 0,
     version                 bigint NOT NULL DEFAULT 0,
     created_at              timestamptz NOT NULL DEFAULT now(),
@@ -82,7 +86,9 @@ CREATE TABLE booking_order (
     CHECK (check_out_date > check_in_date),
     CHECK (adult_count >= 1 AND child_count >= 0 AND room_quantity >= 1
         AND room_quantity <= adult_count + child_count),
-    CHECK (discount_minor >= 0 AND total_minor >= 0 AND subtotal_minor - discount_minor = total_minor)
+    CHECK (discount_minor >= 0 AND total_minor >= 0 AND subtotal_minor - discount_minor = total_minor),
+    CHECK ((closed_at IS NULL) = (close_reason IS NULL)),
+    CHECK (closed_at IS NULL OR (status = 'PAYMENT_PENDING' AND payment_id IS NULL))
 );
 CREATE UNIQUE INDEX booking_order_reservation ON booking_order (platform_code, pp_reservation_id)
     WHERE pp_reservation_id IS NOT NULL;

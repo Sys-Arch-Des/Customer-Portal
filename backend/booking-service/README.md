@@ -47,8 +47,15 @@ Request: `quoteId`, `quoteRequestId`, `paymentProvider: PAYPAL` (contract §8.4)
    `422 AMOUNT_BELOW_MINIMUM`. In both cases Booking queues PP-10 with `ORDER_CLOSED_NO_PAYMENT`.
 4. Booking commits the order in `PAYMENT_PENDING` with fulfilment route `SQUAD_PP` and the first status history
    row, then asks Payment for the first attempt (below).
-5. Payment unavailable: `503 PAYMENT_TEMPORARILY_UNAVAILABLE` with `Retry-After: 10`. The key keeps the order, and
-   a retry with the same key resumes it with the same payment `attemptKey`. A failed attempt never sends PP-10.
+5. Payment gave no usable answer (unreachable, timeout, `5xx`, a reply Booking cannot use, or an attempt Payment
+   still reports as open): `503 PAYMENT_TEMPORARILY_UNAVAILABLE` with `Retry-After: 10`. Nothing is stored, so a
+   retry with the same key resumes the order with the same payment `attemptKey`, and Payment returns the attempt it
+   already created. A failed attempt never sends PP-10.
+6. Payment definitively refused the attempt (`400`, `422`, `409 QUOTE_EXPIRED` or `409 PAYMENT_ATTEMPT_CLOSED`):
+   no money can follow, so Booking closes the order (`closed_at`, `close_reason`), queues PP-10 with
+   `ORDER_CLOSED_NO_PAYMENT` and stores the refusal for the key. A new key on that quote gets `409 QUOTE_EXPIRED`
+   and the customer requests a new quote. `409 PAYMENT_ALREADY_SUCCEEDED` is returned but neither stored nor
+   closed: the order is paid.
 
 ### Internal call to Payment Service (implemented in M2-19)
 
@@ -74,8 +81,8 @@ through the inbox, and move the quote to `RELEASED`, `EXPIRED` or `CONVERTED`. A
 with the same `correlationId` and payload every 5 s, four attempts in total, and then marked `FAILED`. PP's expiry
 job still releases the hold at `expiresAt`.
 
-A quote with an order cannot be released here (`409 ORDER_IN_PROGRESS`): closing an order depends on its payment
-attempts (M2-31).
+A quote with an open order cannot be released here (`409 ORDER_IN_PROGRESS`): closing an order depends on its
+payment attempts (M2-31). After Payment refused the checkout the order is closed, and the route returns the hold status.
 
 ## Physical data model (`booking_db`, Flyway V2)
 
@@ -90,7 +97,8 @@ attempts (M2-31).
 Differences from the ERD page "CP · Booking", to be applied with M2-26: the new `booking_quote` table (the ERD keeps
 quote fields only on the order), `partner_request.quote_request_id` (quote requests precede the order),
 `booking_order.subtotal_minor` instead of `unit_price_minor` (PP-08 returns totals only) and platform codes as
-`varchar(32)` (`platform-14` does not fit `VARCHAR(10)`). Display snapshots and lead-guest fields join PP-04 (M2-30).
+`varchar(32)` (`platform-14` does not fit `VARCHAR(10)`), and `booking_order.closed_at` / `close_reason` for a checkout
+Payment refused (§8.10 has no closed status, so the order stays `PAYMENT_PENDING`). Display snapshots and lead-guest fields join PP-04 (M2-30).
 
 `OrderStatus` encodes the allowed moves of contract §8.10. For example, `RECONCILIATION_REQUIRED` can never move to
 compensation, because an unknown PP-04 outcome is never refunded.

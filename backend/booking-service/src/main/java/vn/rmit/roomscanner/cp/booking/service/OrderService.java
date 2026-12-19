@@ -3,6 +3,7 @@ package vn.rmit.roomscanner.cp.booking.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -31,6 +32,7 @@ import vn.rmit.roomscanner.cp.booking.repository.QuoteRepository.QuoteRecord;
 import vn.rmit.roomscanner.cp.booking.service.HoldReleaseService.Reason;
 import vn.rmit.roomscanner.cp.booking.service.PaymentCheckouts.Checkout;
 import vn.rmit.roomscanner.cp.booking.service.PaymentCheckouts.CheckoutRequest;
+import vn.rmit.roomscanner.cp.booking.service.PaymentCheckouts.PaymentRefused;
 import vn.rmit.roomscanner.cp.booking.service.PaymentCheckouts.PaymentUnavailable;
 
 /**
@@ -109,10 +111,21 @@ public class OrderService {
             // Not stored: the same key resumes this order once Payment answers.
             throw BookingException.unavailable("PAYMENT_TEMPORARILY_UNAVAILABLE",
                     "Checkout is temporarily unavailable. Your room is still held; try again in a moment.");
-        } catch (BookingException refused) {
-            Reply reply = error(refused);
-            transaction.executeWithoutResult(status -> store(customer, idempotencyKey, reply));
+        } catch (PaymentRefused refused) {
+            // No money can follow this attempt: close the order, release the hold and replay the refusal.
+            log.info("Payment refused order {}: {}", order.orderId(), refused.code());
+            Reply reply = error(new BookingException(HttpStatus.valueOf(refused.status()), refused.code(),
+                    refused.getMessage() + " Your room hold has been released; request a new quote."));
+            transaction.executeWithoutResult(status -> {
+                orders.close(order.orderId(), refused.code());
+                quotes.lockByQuoteId(order.quoteId()).filter(quote -> quote.status() == QuoteStatus.HELD)
+                        .ifPresent(quote -> releases.enqueue(quote, Reason.ORDER_CLOSED_NO_PAYMENT));
+                store(customer, idempotencyKey, reply);
+            });
             return reply;
+        } catch (BookingException paid) {
+            // PAYMENT_ALREADY_SUCCEEDED: the order is paid and moves on when Payment's event arrives (M2-30).
+            return error(paid);
         }
         OrderCheckout result = new OrderCheckout(order.orderId(), checkout.cpPaymentId(), order.quoteId(),
                 order.paymentProvider(), order.status().name(), checkout.paymentStatus(), checkout.checkoutUrl(),
@@ -178,7 +191,13 @@ public class OrderService {
             return new BookingException(HttpStatus.CONFLICT, "QUOTE_MISMATCH",
                     "This quote doesn't match your request. Request a new quote.");
         }
-        if (orders.findByQuoteId(quote.quoteId()).isPresent()) {
+        Optional<OrderRecord> existing = orders.findByQuoteId(quote.quoteId());
+        if (existing.filter(OrderRecord::closed).isPresent()) {
+            // Payment refused the earlier checkout and the hold was released.
+            return new BookingException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
+                    "This room hold has ended. Request a new quote.");
+        }
+        if (existing.isPresent()) {
             return new BookingException(HttpStatus.CONFLICT, "QUOTE_ALREADY_ORDERED",
                     "Checkout has already started for this quote. Check My bookings.");
         }

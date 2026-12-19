@@ -9,7 +9,8 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 /**
  * Booking settings under {@code cp.booking}.
  *
- * @param platformId CP's platform code sent as {@code platformId} on PP-08 and PP-10 (PP v0.6 §1.4)
+ * @param platformId CP's platform code sent as {@code platformId} on PP-08 (PP v0.6 §1.4); the PP-10
+ *                   request has no {@code platformId}
  * @param payment    where Booking starts the first payment attempt of an order (Payment Service, M2-19)
  * @param release    resend policy for PP-10 requests queued in the outbox
  * @param idempotencyRetention how long an HTTP-19 {@code Idempotency-Key} replays its first response

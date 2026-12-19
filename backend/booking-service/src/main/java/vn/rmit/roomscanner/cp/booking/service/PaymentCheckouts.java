@@ -23,16 +23,43 @@ public interface PaymentCheckouts {
                     Instant expiresAt) {
     }
 
-    /** Payment could not be reached or did not answer; the same request may be retried. */
+    /**
+     * No usable answer: Payment could not be reached, timed out, failed, sent a reply Booking cannot use, or
+     * reports an attempt state Booking cannot settle here. Payment may already hold the attempt, so the same
+     * request (same {@code attemptKey}) is retried and nothing is stored.
+     */
     final class PaymentUnavailable extends RuntimeException {
         public PaymentUnavailable(String message, Throwable cause) {
             super(message, cause);
         }
     }
 
+    /** Payment definitively refused this attempt and took no money: the order can be closed. */
+    final class PaymentRefused extends RuntimeException {
+        private final int status;
+        private final String code;
+
+        public PaymentRefused(int status, String code, String message) {
+            super(message);
+            this.status = status;
+            this.code = code;
+        }
+
+        public int status() {
+            return status;
+        }
+
+        public String code() {
+            return code;
+        }
+    }
+
     /**
-     * @throws PaymentUnavailable on a connection failure, timeout or 5xx response
-     * @throws vn.rmit.roomscanner.cp.booking.domain.BookingException for a definitive refusal or invalid reply
+     * @throws PaymentUnavailable on a connection failure, timeout, 5xx, an unusable reply or an open attempt
+     * @throws PaymentRefused     for a definitive refusal ({@code 400}, {@code 422}, {@code 409 QUOTE_EXPIRED} or
+     *                            {@code 409 PAYMENT_ATTEMPT_CLOSED})
+     * @throws vn.rmit.roomscanner.cp.booking.domain.BookingException {@code 409 PAYMENT_ALREADY_SUCCEEDED}: the
+     *                            order is paid, so it is neither closed nor stored as a failure
      */
     Checkout start(CheckoutRequest request);
 }

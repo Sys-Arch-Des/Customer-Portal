@@ -17,7 +17,12 @@ import vn.rmit.roomscanner.cp.booking.repository.QuoteRepository.QuoteRecord;
 public class OrderRepository {
 
     public record OrderRecord(UUID orderId, UUID customerId, String quoteId, OrderStatus status, String currency,
-                              long totalMinor, Instant quoteExpiresAt, String paymentProvider, UUID paymentId) {
+                              long totalMinor, Instant quoteExpiresAt, String paymentProvider, UUID paymentId,
+                              Instant closedAt, String closeReason) {
+
+        public boolean closed() {
+            return closedAt != null;
+        }
     }
 
     private final JdbcClient db;
@@ -63,14 +68,27 @@ public class OrderRepository {
                 """).params(paymentId, orderId).update();
     }
 
+    /**
+     * Closes an unpaid order after Payment's definitive refusal. Its status stays {@code PAYMENT_PENDING}
+     * (contract §8.10 has no closed status); {@code closed_at} records that no payment can follow.
+     */
+    public void close(UUID orderId, String reason) {
+        db.sql("""
+                UPDATE booking_order SET closed_at = now(), close_reason = ?, version = version + 1, updated_at = now()
+                WHERE booking_id = ? AND closed_at IS NULL AND payment_id IS NULL AND status = 'PAYMENT_PENDING'
+                """).params(reason, orderId).update();
+    }
+
     private static final String SELECT = """
             SELECT booking_id, customer_id, pp_quote_id, status, currency, total_minor, quote_expires_at,
-                payment_provider, payment_id FROM booking_order""";
+                payment_provider, payment_id, closed_at, close_reason FROM booking_order""";
 
     private OrderRecord map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        OffsetDateTime closedAt = rs.getObject("closed_at", OffsetDateTime.class);
         return new OrderRecord(rs.getObject("booking_id", UUID.class), rs.getObject("customer_id", UUID.class),
                 rs.getString("pp_quote_id"), OrderStatus.valueOf(rs.getString("status")), rs.getString("currency"),
                 rs.getLong("total_minor"), rs.getObject("quote_expires_at", OffsetDateTime.class).toInstant(),
-                rs.getString("payment_provider"), rs.getObject("payment_id", UUID.class));
+                rs.getString("payment_provider"), rs.getObject("payment_id", UUID.class),
+                closedAt == null ? null : closedAt.toInstant(), rs.getString("close_reason"));
     }
 }

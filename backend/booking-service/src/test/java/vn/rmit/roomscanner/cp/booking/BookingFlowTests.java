@@ -394,6 +394,63 @@ class BookingFlowTests {
     }
 
     @Test
+    void aPaymentRefusalClosesTheOrderAndReleasesTheHold() throws Exception {
+        String customer = UUID.randomUUID().toString();
+        JsonNode quote = data(quote(customer, stay("room-h2", 1, 2, 0, null)));
+        String quoteId = quote.path("quoteId").asText();
+        PAYMENT.status = 422;
+        PAYMENT.body = "{\"error\":{\"code\":\"PAYMENT_PROVIDER_REJECTED\",\"message\":\"PayPal refused the order.\"}}";
+
+        MockHttpServletResponse refused = book(customer, "key-refused-01", order(quote, "PAYPAL"));
+        assertThat(refused.getStatus()).isEqualTo(422);
+        assertThat(code(refused)).isEqualTo("PAYMENT_PROVIDER_REJECTED");
+        assertThat(jdbc.queryForObject("SELECT close_reason FROM booking_order WHERE pp_quote_id = ?", String.class,
+                quoteId)).isEqualTo("PAYMENT_PROVIDER_REJECTED");
+
+        waitUntil(() -> status(quoteId).equals("RELEASED"), "hold released");
+        Received release = pp.stream().filter(r -> r.key().equals(quoteId)).findFirst().orElseThrow();
+        assertThat(release.envelope().payload().path("reasonCode").asText()).isEqualTo("ORDER_CLOSED_NO_PAYMENT");
+
+        assertThat(body(book(customer, "key-refused-01", order(quote, "PAYPAL"))))
+                .as("the refusal is replayed for the key").isEqualTo(body(refused));
+        assertThat(PAYMENT.requests).hasSize(1);
+        MockHttpServletResponse again = perform(post("/api/v1/booking-quotes/" + quoteId + "/release")
+                .headers(as(customer)));
+        assertThat(again.getStatus()).as("a closed order no longer blocks the release route").isEqualTo(202);
+        assertThat(data(again).path("holdStatus").asText()).isEqualTo("RELEASED");
+        MockHttpServletResponse newKey = book(customer, "key-refused-02", order(quote, "PAYPAL"));
+        assertThat(code(newKey)).as("the customer requests a new quote").isEqualTo("QUOTE_EXPIRED");
+    }
+
+    @Test
+    void anUnusablePaymentReplyIsNotStoredAndTheSameKeyResumes() throws Exception {
+        String customer = UUID.randomUUID().toString();
+        JsonNode quote = data(quote(customer, stay("room-h3", 1, 2, 0, null)));
+        String order = order(quote, "PAYPAL");
+        PAYMENT.body = """
+                {"cpPaymentId":"%s","paymentProvider":"PAYPAL","paymentStatus":"PAYER_ACTION_REQUIRED",
+                 "checkoutUrl":"http://www.sandbox.paypal.com/checkoutnow?token=ORDER-1"}""".formatted(UUID.randomUUID());
+
+        MockHttpServletResponse unusable = book(customer, "key-unusable-01", order);
+        assertThat(unusable.getStatus()).isEqualTo(503);
+        assertThat(code(unusable)).isEqualTo("PAYMENT_TEMPORARILY_UNAVAILABLE");
+        assertThat(jdbc.queryForObject("SELECT closed_at IS NULL FROM booking_order WHERE pp_quote_id = ?",
+                Boolean.class, quote.path("quoteId").asText())).isTrue();
+
+        PAYMENT.status = 409;
+        PAYMENT.body = "{\"error\":{\"code\":\"PAYMENT_ATTEMPT_IN_PROGRESS\",\"message\":\"Open.\"}}";
+        assertThat(book(customer, "key-unusable-01", order).getStatus())
+                .as("an open attempt is not a refusal").isEqualTo(503);
+
+        PAYMENT.reset();
+        MockHttpServletResponse resumed = book(customer, "key-unusable-01", order);
+        assertThat(resumed.getStatus()).isEqualTo(202);
+        assertThat(PAYMENT.requests).extracting(r -> r.path("attemptKey").asText()).hasSize(1);
+        assertThat(pp).noneMatch(r -> r.envelope().type().equals("booking.quote.release.request")
+                && r.key().equals(quote.path("quoteId").asText()));
+    }
+
+    @Test
     void anExpiredOrForeignQuoteCannotBeOrdered() throws Exception {
         String customer = UUID.randomUUID().toString();
         JsonNode quote = data(quote(customer, stay("room-i", 1, 2, 0, null)));
@@ -616,6 +673,8 @@ class BookingFlowTests {
         final HttpServer server;
         final List<JsonNode> requests = new CopyOnWriteArrayList<>();
         volatile int status = 201;
+        /** When set, sent as the body instead of a valid checkout (with {@link #status}). */
+        volatile String body;
 
         PaymentStub() {
             try {
@@ -627,7 +686,7 @@ class BookingFlowTests {
             server.createContext("/internal/v1/booking-payments", exchange -> {
                 JsonNode request = mapper.readTree(exchange.getRequestBody());
                 requests.add(request);
-                String answer = status >= 500 ? "{\"error\":{\"code\":\"UNAVAILABLE\"}}" : """
+                String answer = body != null ? body : status >= 500 ? "{\"error\":{\"code\":\"UNAVAILABLE\"}}" : """
                         {"cpPaymentId":"%s","paymentProvider":"PAYPAL","paymentStatus":"PAYER_ACTION_REQUIRED",
                          "checkoutUrl":"https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1",
                          "expiresAt":"%s"}""".formatted(UUID.nameUUIDFromBytes(
@@ -649,6 +708,7 @@ class BookingFlowTests {
         void reset() {
             requests.clear();
             status = 201;
+            body = null;
         }
     }
 }

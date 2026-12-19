@@ -75,7 +75,7 @@ public class HoldReleaseService {
                     .filter(found -> found.customerId().equals(customer))
                     .orElseThrow(() -> new BookingException(HttpStatus.NOT_FOUND, "QUOTE_NOT_FOUND",
                             "We couldn't find this quote."));
-            if (orders.findByQuoteId(quoteId).isPresent()) {
+            if (orders.findByQuoteId(quoteId).filter(order -> !order.closed()).isPresent()) {
                 // Closing an order depends on its payment attempts (M2-31), not on this call.
                 throw new BookingException(HttpStatus.CONFLICT, "ORDER_IN_PROGRESS",
                         "Checkout has started for this quote. Check its status in My bookings.");
