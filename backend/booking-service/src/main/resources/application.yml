@@ -14,12 +14,27 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      # 1.5 rooms is an error, not 1 room.
+      accept-float-as-int: false
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: booking-service
+      # Machine 4 grants CP consumer groups by the rs.cp. prefix only.
+      group-id: rs.cp.booking
       auto-offset-reset: earliest
       enable-auto-commit: false
+
+cp:
+  messaging:
+    # PP-08 replies are correlated by the shared RequestReplyClient (one group per instance).
+    reply-topics: [rs.pp.booking.response]
+    reply-consumer-group: rs.cp.booking.replies.${INSTANCE:${random.uuid}}
+  booking:
+    platform-id: ${CP_PLATFORM_ID:platform-14}
+    payment:
+      base-url: ${PAYMENT_SERVICE_URL:http://payment-service}
 
 eureka:
   client:

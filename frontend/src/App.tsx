@@ -1,9 +1,10 @@
-import { BrowserRouter, Outlet, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import { SessionProvider } from './state/session/SessionProvider';
 import { useSession } from './state/session/useSession';
 import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
+import { QuoteHoldPage, StayDetailsPage } from './pages/BookingPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ActivatePage } from './pages/ActivatePage';
@@ -16,6 +17,13 @@ function RequireSession() {
   const { isAuthenticated } = useSession();
   // LoginPage handles restoration, retry and sign-in without losing the requested route.
   return isAuthenticated ? <Outlet /> : <LoginPage />;
+}
+
+/** Booking needs a session; a guest signs in on the same URL and continues with the selected room. */
+function RequireBookingSession() {
+  const { isAuthenticated } = useSession();
+  const { pathname, search } = useLocation();
+  return isAuthenticated ? <Outlet /> : <LoginPage booking={{ backTo: pathname.replace(/\/book$/, '') + search }} />;
 }
 
 export function App() {
@@ -31,6 +39,12 @@ export function App() {
           <Route element={<RequireSession />}>
             <Route path="/reviews/new" element={<WriteReviewPage />} />
             <Route path="/reviews/me" element={<MyReviewsPage />} />
+          </Route>
+          <Route element={<RequireBookingSession />}>
+            <Route path="/rooms/:roomId/book" element={<StayDetailsPage />} />
+          </Route>
+          <Route element={<RequireSession />}>
+            <Route path="/booking-quotes/:quoteId" element={<QuoteHoldPage />} />
           </Route>
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/activate" element={<ActivatePage />} />

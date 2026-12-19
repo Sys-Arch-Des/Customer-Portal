@@ -36,7 +36,8 @@ function formatTimeLeft(ms: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
-export function LoginForm() {
+/** `booking` renders the "Sign in to book" variant for a route that needs a session (Figma signin-for-booking). */
+export function LoginForm({ booking }: { booking?: { backTo: string } } = {}) {
   const { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, unlockAt: unlockInstant, clearError } = useLogin();
   const { isAuthenticated, sessionExpired, restoreStatus, retryRestore } = useSession();
   const [showForm, setShowForm] = useState(false);
@@ -142,8 +143,9 @@ export function LoginForm() {
 
   return (
     <AuthScreen
-      title="Welcome back"
-      description="Sign in with your email address or phone number."
+      title={booking ? 'Sign in to book' : 'Welcome back'}
+      description={booking ? 'After signing in, you’ll return to the room you selected.'
+        : 'Sign in with your email address or phone number.'}
       accountAction="register"
       onSignIn={error ? openSignInForm : undefined}
     >
@@ -177,8 +179,9 @@ export function LoginForm() {
         </div>
         <div className="rs-auth__form-actions rs-auth__form-actions--stack-mobile">
           <button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Signing in…' : error ? 'Try again' : 'Sign in'}
+            {isSubmitting ? 'Signing in…' : error ? 'Try again' : booking ? 'Sign in and continue' : 'Sign in'}
           </button>
+          {booking && <Link className="rs-auth__secondary" to={booking.backTo}>Back to room</Link>}
           <Link className="rs-auth__secondary rs-auth__create-account" to="/register">Create account</Link>
         </div>
         <GoogleSignInButton disabled={isSubmitting} />

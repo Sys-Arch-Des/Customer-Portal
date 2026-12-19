@@ -165,6 +165,10 @@ EOF
        AND (table_name, table_type) IN (('review','VIEW'),('archived_review','BASE TABLE'))" 2>/dev/null)"
     [ "$relations" = "2" ] && pass "Review view and archive table ready on shard $n" || fail "Review storage missing on shard $n"
   done
+  booking_tables="$(psql_as postgres-shared booking_service "$BOOKING_DB_PASSWORD" booking_db \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN
+     ('booking_quote','booking_order','booking_status_history','idempotency_record','partner_request')" 2>/dev/null)"
+  [ "$booking_tables" = "5" ] && pass "Booking core tables ready in booking_db" || fail "Booking core tables missing"
 fi
 
 echo
