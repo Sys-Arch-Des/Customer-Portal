@@ -23,6 +23,8 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
+ * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
+ *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
  */
 @ConfigurationProperties("cp.payment")
 public record PaymentProperties(
@@ -32,7 +34,12 @@ public record PaymentProperties(
         @DefaultValue("2s") Duration captureMargin,
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
-        @DefaultValue Booking booking) {
+        @DefaultValue Booking booking,
+        @DefaultValue Price premiumPrice) {
+
+    /** An amount in minor units and its ISO 4217 currency. */
+    public record Price(@DefaultValue("10000") long amount, @DefaultValue("USD") String currency) {
+    }
 
     /**
      * @param baseUrl      Booking base URL; {@code http://booking-service} resolves through Eureka

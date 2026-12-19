@@ -200,7 +200,8 @@ class PaymentFlowTests {
                 .andExpect(jsonPath("$.data.items", hasSize(0)))
                 .andExpect(jsonPath("$.data.unavailableReason").value("CURRENCY_NOT_SUPPORTED"));
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten&country=SG")))
-                .andExpect(jsonPath("$.data.items", hasSize(0)));
+                .andExpect(jsonPath("$.data.items", hasSize(0)))
+                .andExpect(jsonPath("$.data.unavailableReason").value("COUNTRY_NOT_SUPPORTED"));
 
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-gone")))
                 .andExpect(status().isConflict())

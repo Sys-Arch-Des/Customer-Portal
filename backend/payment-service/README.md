@@ -25,8 +25,9 @@ checkout would refuse. The PayPal entry offers `BOOKING` and `MEMBERSHIP` in USD
 For BOOKING, HTTP-28 takes `quoteId` and reads that quote's total, currency and hold from Booking
 (`GET /internal/v1/booking-quotes/{quoteId}?customerId=`, Eureka `booking-service`, 2 s timeout), never from the
 browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_EXPIRED`; Booking unavailable:
-`503 BOOKING_TEMPORARILY_UNAVAILABLE`. An empty list carries `unavailableReason`: `AMOUNT_BELOW_MINIMUM` (below
-USD 1.00, D23) or `CURRENCY_NOT_SUPPORTED`. The UI then offers HTTP-31 to release the hold; checkout itself still
+`503 BOOKING_TEMPORARILY_UNAVAILABLE`. MEMBERSHIP is priced from `cp.payment.premium-price` (USD 100.00,
+CP-SUB-S01), with `currency` only as a filter. An empty list carries `unavailableReason`, checked in this order:
+`COUNTRY_NOT_SUPPORTED`, `CURRENCY_NOT_SUPPORTED`, `AMOUNT_BELOW_MINIMUM` (below USD 1.00, D23). The UI then offers HTTP-31 to release the hold; checkout itself still
 refuses with `422 AMOUNT_BELOW_MINIMUM`.
 
 ## Booking checkout
@@ -127,6 +128,8 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.callback-base-url` | `PAYMENT_CALLBACK_BASE_URL` | Defaults to `FRONTEND_BASE_URL`, whose nginx or Vite proxy forwards `/api` |
 | `cp.payment.frontend-base-url` | `FRONTEND_BASE_URL` | Target of the return redirect |
 | `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
+| `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
+| `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
 | `spring.kafka.consumer.group-id` | | `rs.cp.payment` (Machine 4 grants CP groups by prefix) |
 
 Register the webhook in the PayPal app for at least `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,

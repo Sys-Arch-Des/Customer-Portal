@@ -57,20 +57,31 @@ public class AdapterRegistry {
     }
 
     /**
-     * Why {@link #available} is empty: {@code AMOUNT_BELOW_MINIMUM} when a provider takes this currency but not
-     * this amount, {@code CURRENCY_NOT_SUPPORTED} when providers exist for the purpose but none takes the currency,
-     * otherwise null (nothing is configured).
+     * Why {@link #available} is empty, checked in this order: no configured provider for the purpose (null),
+     * none for the customer's country ({@code COUNTRY_NOT_SUPPORTED}), none of those takes the currency
+     * ({@code CURRENCY_NOT_SUPPORTED}), otherwise the amount is below every minimum ({@code AMOUNT_BELOW_MINIMUM}).
      */
     public String unavailableReason(PaymentPurpose purpose, String currency, String country) {
-        if (!available(purpose, currency, country, null).isEmpty()) {
-            return "AMOUNT_BELOW_MINIMUM";
+        List<PaymentProperties.Provider> forPurpose = entries.entrySet().stream()
+                .filter(entry -> {
+                    PspAdapter adapter = adapters.get(entry.getKey());
+                    return entry.getValue().enabled() && adapter != null && adapter.configured()
+                            && entry.getValue().purposes().contains(purpose);
+                })
+                .map(Map.Entry::getValue).toList();
+        if (forPurpose.isEmpty()) {
+            return null;
         }
-        boolean anyForPurpose = entries.entrySet().stream().anyMatch(entry -> {
-            PspAdapter adapter = adapters.get(entry.getKey());
-            return entry.getValue().enabled() && adapter != null && adapter.configured()
-                    && entry.getValue().purposes().contains(purpose);
-        });
-        return anyForPurpose ? "CURRENCY_NOT_SUPPORTED" : null;
+        List<PaymentProperties.Provider> forCountry = forPurpose.stream()
+                .filter(entry -> country == null || entry.countries().isEmpty() || entry.countries().contains(country))
+                .toList();
+        if (forCountry.isEmpty()) {
+            return "COUNTRY_NOT_SUPPORTED";
+        }
+        if (forCountry.stream().noneMatch(entry -> entry.currencies().contains(currency))) {
+            return "CURRENCY_NOT_SUPPORTED";
+        }
+        return "AMOUNT_BELOW_MINIMUM";
     }
 
     /**
