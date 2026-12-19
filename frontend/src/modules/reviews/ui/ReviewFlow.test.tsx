@@ -148,6 +148,28 @@ it('keeps submission unavailable while Booking is offline and supports keyboard 
   expect(button('Publish review').disabled).toBe(false);
 });
 
+it.each([[5, 4, '4-5'], [1, 2, '1-2']] as const)(
+  'keeps presets from %i to %i and drops them when moving to three stars',
+  async (from, to, group) => {
+    const options = () => response({ category: 'ROOM', starGroup: group,
+      options: [{ optionId: 'quiet', label: 'Quiet' }] });
+    request.mockResolvedValueOnce(page([{ ...published, categoryRatings: [
+      { category: 'ROOM', score: from, selectedOptionIds: ['quiet'] },
+    ] }])).mockResolvedValueOnce(options()).mockResolvedValueOnce(options())
+      .mockResolvedValueOnce(response({ category: 'ROOM', starGroup: '3', options: [] }))
+      .mockResolvedValueOnce(response({ reviewId: 'r1' }));
+    await open('/reviews/me');
+    await click('Edit review');
+    await rate('Room comfort', to);
+    expect(button('Quiet').getAttribute('aria-pressed')).toBe('true');
+    await rate('Room comfort', 3);
+    await click('Save changes');
+    expect(JSON.parse(String(request.mock.calls[4][1]?.body)).categoryRatings).toEqual([
+      { category: 'ROOM', score: 3, selectedOptionIds: [] },
+    ]);
+  },
+);
+
 it('removes old preset IDs when switching star groups and lets the guest clear a category', async () => {
   request.mockResolvedValueOnce(page([published])).mockResolvedValueOnce(presets())
     .mockResolvedValueOnce(response({ category: 'ROOM', starGroup: '3', options: [] }))

@@ -8,6 +8,11 @@ export function eligible(stay: BookingStay, now = Date.now()) {
     && Date.parse(stay.reviewEligibleFrom) <= now;
 }
 
+/** HTTP-24 uses the same options for every score within a group. */
+export function starGroup(score: number) {
+  return score <= 2 ? '1-2' : score === 3 ? '3' : '4-5';
+}
+
 export function togglePreset(ids: string[], id: string) {
   if (ids.includes(id)) return ids.filter(value => value !== id);
   return ids.length < 2 ? [...ids, id] : ids;

@@ -26,6 +26,13 @@ is used at runtime. Only NOT_REVIEWED stays with eligible evidence and an
 APPROVED or COMPLETED reservation can open the form. Rating revalidates the
 stay on write. A rejected stay can be refreshed from the picker.
 
+HTTP-20 does not yet specify a group filter. Until Booking confirms support
+in #54, the picker reads cursor pages and checks eligibility on each stay.
+A page containing only active or past bookings can therefore require another
+**Load more stays** action. If Booking supports `group=NOT_REVIEWED`, send it
+on the first and all subsequent cursor requests, retain the eligibility checks,
+and verify pagination with a customer who has a long booking history.
+
 Run `npm test -- src/modules/reviews src/modules/search/SearchFlow.test.tsx`
 from `frontend` for the HTTP boundary tests using synthetic responses.
 

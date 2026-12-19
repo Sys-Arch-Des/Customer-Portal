@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
-import { ReviewCard } from '../../../headless/review-card/ReviewCard';
+import { ReviewCardUI } from '../../../headless/review-card';
+import { reviewCardStyle } from './reviewCardStyle';
 import { useSelect, type SelectOption } from '../../../headless/select/useSelect';
 import { useTextField } from '../../../headless/text-field/useTextField';
 import { useMyReviews } from '../hooks/useMyReviews';
@@ -174,7 +175,7 @@ export function MyReviewsList() {
         <ul className="my-reviews__list">
           {visibleReviews.map((review) => (
             <li key={review.reviewId}>
-              <ReviewCard {...review} title={review.providerName}>
+              <ReviewCardUI {...review} {...reviewCardStyle} title={review.providerName}>
                 <button type="button" disabled={archivePending || loadingMore}
                   onClick={() => { setArchiveConfirmed(false); setEditing(review); }}>Edit review</button>
                 <ArchiveButton
@@ -182,7 +183,7 @@ export function MyReviewsList() {
                   busy={archivingReviewId === review.reviewId}
                   onRequestArchive={() => requestArchive(review)}
                 />
-              </ReviewCard>
+              </ReviewCardUI>
             </li>
           ))}
         </ul>

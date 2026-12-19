@@ -4,7 +4,7 @@ import { HttpError } from '../../../shared/http/httpClient';
 import {
   reviewService, type MyReview, type ReviewCategory, type ReviewCategoryRating, type ReviewOption,
 } from '../services/reviewService';
-import { eligible, togglePreset, wordCount } from './reviewRules';
+import { eligible, starGroup, togglePreset, wordCount } from './reviewRules';
 
 export type ReviewTarget =
   | { stay: BookingStay; review?: never; onSaved: () => void }
@@ -44,7 +44,10 @@ export function useReviewForm(target: ReviewTarget) {
       const previous = current.find(item => item.category === category);
       if (previous?.score === score) return current;
       const rest = current.filter(item => item.category !== category);
-      return score === null ? rest : [...rest, { category, score, selectedOptionIds: [] }];
+      if (score === null) return rest;
+      const selectedOptionIds = previous && starGroup(previous.score) === starGroup(score)
+        ? previous.selectedOptionIds : [];
+      return [...rest, { category, score, selectedOptionIds }];
     });
   }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ReviewCard } from '../../../headless/review-card/ReviewCard';
+import { ReviewCardUI } from '../../../headless/review-card';
+import { reviewCardStyle } from './reviewCardStyle';
 import type { BookingStay } from '../../bookings/services/bookingService';
 import { eligible } from '../hooks/reviewRules';
 import { useProviderReviews, useReviewStays } from '../hooks/useReviewPages';
@@ -61,7 +62,9 @@ export function ProviderReviews({ providerId, name, back }: { providerId: string
       </header>
       <ul className="my-reviews__list">
         {page.items.map(review => (
-          <li key={review.reviewId}><ReviewCard {...review} title={review.customerName} /></li>
+          <li key={review.reviewId}>
+            <ReviewCardUI {...review} {...reviewCardStyle} title={review.customerName} />
+          </li>
         ))}
       </ul>
       {!page.items.length && !page.loading && !page.failed && <p role="status">No reviews yet.</p>}
