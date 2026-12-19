@@ -30,14 +30,18 @@ public class CustomerProfileService {
     private final UserAccountRepository accounts;
     private final PassportCipher passportCipher;
     private final AccountMigrationService migration;
+    private final RouteRecovery recovery;
+
 
     public CustomerProfileService(AccountDirectoryRepository directory, AccountShardRegistry shards,
-            UserAccountRepository accounts, PassportCipher passportCipher, AccountMigrationService migration) {
+            UserAccountRepository accounts, PassportCipher passportCipher, AccountMigrationService migration,
+            RouteRecovery recovery) {
         this.directory = directory;
         this.shards = shards;
         this.accounts = accounts;
         this.passportCipher = passportCipher;
         this.migration = migration;
+        this.recovery = recovery;
     }
 
     //Reads only the account's own shard, found through the directory
@@ -48,7 +52,7 @@ public class CustomerProfileService {
                 .orElseThrow(AccessTokenGuard::unauthenticated);
     }
 
-    //HTTP-08 (CP-PROFILE-S01, U01): saves the permitted fields on the account's shard and returns the saved account
+    //HTTP-07 PATCH (CP-PROFILE-S01, U01): saves the permitted fields on the account's shard and returns the saved account
     public CustomerProfileResponse update(AccessTokens.Claims claims, UpdateProfileRequest request) {
         UUID userId = claims.userId();
         PhoneNumber phone = IdentityFormats.parsePhone(request.phone()).orElseThrow();   // already validated
@@ -57,11 +61,11 @@ public class CustomerProfileService {
                 HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
                 "Select your country of residence from the list."));
 
-        DirectoryRoute route = directory.findRoute(userId).orElseThrow(AccessTokenGuard::unauthenticated);
-        if (!route.isActive()) {
-            // A shard move for this account is still running (Part 2)
-            throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
-        }
+        DirectoryRoute found = directory.findRoute(userId).orElseThrow(AccessTokenGuard::unauthenticated);
+        // A move that is still running answers 503. One that stopped is finished or undone first (review P2).
+        DirectoryRoute route = recovery.settleMigration(found).orElseThrow(() ->
+                ApiException.unavailable("Your account is being updated. Try again in a moment."));
+                
         AccountShard shard = shards.get(route.shardId());
         CustomerProfile current = accounts.findProfile(shard, userId)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
@@ -99,7 +103,8 @@ public class CustomerProfileService {
 
         try {
             if (!accounts.updateProfile(shard, userId, changes)) {
-                throw AccessTokenGuard.unauthenticated();
+                // A move in another tab took the account off this shard while we waited (review P3)
+                throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
             }
         } catch (RuntimeException shardFailure) {
             if (phoneChanged) {

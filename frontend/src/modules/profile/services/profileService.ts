@@ -1,7 +1,7 @@
 import { API } from '../../../shared/config/api';
 import { http } from '../../../shared/http/httpClient';
 
-/** HTTP-07 and HTTP-08 body (CP-PROFILE-S01). Email and sign-in method are read-only. */
+/** HTTP-07 GET and PATCH body (CP-PROFILE-S01). Email and sign-in method are read-only. */
 export interface CustomerProfile {
   customerId: string;
   email: string;
@@ -13,7 +13,7 @@ export interface CustomerProfile {
   signInMethod: 'LOCAL' | 'GOOGLE';
 }
 
-/** HTTP-08. Leave passportNumber out to keep the saved one. */
+/** HTTP-07 PATCH. Leave passportNumber out to keep the saved one. */
 export interface ProfileUpdate {
   phone: string;
   countryOfResidence: string;

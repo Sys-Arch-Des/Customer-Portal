@@ -36,10 +36,12 @@ public class LoginService {
     private final SessionSettings.Lockout lockout;
     private final Duration refreshTtl;
     private final String dummyHash;
+    private final RouteRecovery recovery;
 
     public LoginService(AccountDirectoryRepository directory, RoutingCacheRepository routingCache,
             AccountShardRegistry shards, LoginRepository logins, LoginAttemptRepository attempts,
-            PasswordEncoder passwordEncoder, AccessTokens accessTokens, SessionSettings settings) {
+            PasswordEncoder passwordEncoder, AccessTokens accessTokens, SessionSettings settings,
+            RouteRecovery recovery) {
         this.directory = directory;
         this.routingCache = routingCache;
         this.shards = shards;
@@ -50,6 +52,7 @@ public class LoginService {
         this.lockout = settings.lockout();
         this.refreshTtl = settings.session().refreshTtl();
         this.dummyHash = passwordEncoder.encode(UUID.randomUUID().toString());
+        this.recovery = recovery;
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -71,6 +74,18 @@ public class LoginService {
             outcome = shard.transaction().execute(status -> attempt(shard, target.get(), request.password()));
         }
 
+        if (outcome instanceof Unknown && target.isPresent() && target.get().email() != null) {
+            // M2-22 review P3: a cached email route can still name the shard an account moved away from.
+            // Drop it and ask the directory once, so email login does not fail for the whole cache TTL.
+            routingCache.evictEmailRoute(identifier.email());
+            Optional<Target> fresh = emailRoute(identifier.email());
+            if (fresh.isPresent() && fresh.get().shardId() != target.get().shardId()) {
+                Target retry = fresh.get();
+                AccountShard shard = shards.get(retry.shardId());
+                outcome = shard.transaction().execute(status -> attempt(shard, retry, request.password()));
+            }
+        }
+        
         return switch (outcome) {
             case Success success -> {
                 attempts.clear(identifier.key());
@@ -149,19 +164,24 @@ public class LoginService {
             if (cached.isPresent()) {
                 return Optional.of(new Target(cached.get(), null, identifier.email()));
             }
-            return directory.findRouteByEmail(identifier.email())
-                    .filter(DirectoryRoute::isActive)
-                    .map(route -> {
-                        routingCache.putEmailRoute(identifier.email(), route.shardId());
-                        return new Target(route.shardId(), route.userId(), null);
-                    });
+            return emailRoute(identifier.email());
         }
         if (identifier.phoneE164() != null) {
             return directory.findRouteByPhone(identifier.phoneE164())
-                    .filter(DirectoryRoute::isActive)
+                    .flatMap(recovery::settleMigration)
                     .map(route -> new Target(route.shardId(), route.userId(), null));
         }
         return Optional.empty();
+    }
+
+    //A MIGRATING route left by a move that stopped is finished or undone first (M2-22 review P2)
+    private Optional<Target> emailRoute(String email) {
+        return directory.findRouteByEmail(email)
+                .flatMap(recovery::settleMigration)
+                .map(route -> {
+                    routingCache.putEmailRoute(email, route.shardId());
+                    return new Target(route.shardId(), route.userId(), null);
+                });
     }
 
     record Identifier(String key, String email, String phoneE164) {

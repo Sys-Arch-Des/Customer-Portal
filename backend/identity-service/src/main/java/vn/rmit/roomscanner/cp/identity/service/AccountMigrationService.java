@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 
 import vn.rmit.roomscanner.cp.identity.config.SessionSettings;
 import vn.rmit.roomscanner.cp.identity.domain.AccountSnapshot;
+import vn.rmit.roomscanner.cp.identity.domain.MigrationState;
 import vn.rmit.roomscanner.cp.identity.domain.ProfileChanges;
 import vn.rmit.roomscanner.cp.identity.error.ApiException;
 import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
@@ -47,7 +48,8 @@ public class AccountMigrationService {
             ProfileChanges changes) {
         String emailNormalized = IdentityFormats.normalizeEmail(email);
         routingCache.evictEmailRoute(emailNormalized);
-        if (!directory.beginMigration(userId, fromShardId, changes.phoneDialCode() + changes.phoneNumber())) {
+        if (!directory.beginMigration(userId, fromShardId, toShardId, changes.phoneDialCode() + changes.phoneNumber(),
+                oldPhoneE164)) {
             throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
         }
 
@@ -92,6 +94,29 @@ public class AccountMigrationService {
                 .filter(session -> session.get("revoked_at") == null)
                 .forEach(session -> routingCache.putMovedSession((UUID) session.get("session_id"), toShardId,
                         refreshTtl));
+    }
+
+    //Finishes or undoes a move whose request stopped: a crash, a restart or a failed rollBack (review P2).
+    //Locking the source row first means a move that is still running is waited for, never undone under it.
+    public void recover(MigrationState state) {
+        AccountShard source = shards.get(state.sourceShardId());
+        AccountShard target = shards.get(state.targetShardId());
+        UUID userId = state.userId();
+        source.transaction().executeWithoutResult(status -> {
+            if (migrations.lockAccount(source, userId)) {
+                // The source still holds the account, so the directory never switched: undo the move
+                target.transaction().executeWithoutResult(t -> migrations.deleteFromShard(target, userId));
+                directory.abortMigration(userId, state.oldPhoneE164());
+                log.warn("Undid an interrupted shard move for {}", userId);
+            } else if (migrations.lockAccount(target, userId)) {
+                // Only the target holds it: the move got as far as deleting the source, so finish it
+                directory.finishMigration(userId, state.targetShardId());
+                log.warn("Finished an interrupted shard move for {}", userId);
+            } else {
+                log.error("Interrupted shard move for {} has no account on shard {} or {}", userId,
+                        state.sourceShardId(), state.targetShardId());
+            }
+        });
     }
 
     private void rollBack(UUID userId, AccountShard target, boolean copied, String oldPhoneE164) {

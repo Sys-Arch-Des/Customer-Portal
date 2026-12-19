@@ -14,9 +14,9 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 | HTTP-05 | `POST /api/v1/auth/refresh` | rotates the refresh token |
 | HTTP-06 | `POST /api/v1/auth/logout` | 204; body refresh token, optional `Authorization` |
 | HTTP-07 | `GET /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>` |
-| HTTP-08 | `PATCH /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>`; body `phone`, `countryOfResidence`, `birthday`, optional  `passportNumber` |
-| Avatar 1 | `POST /api/v1/customers/me/avatar/upload-signature` | requires `Authorization`; returns signed Cloudinary upload parameters |
-| Avatar 2 | `PUT /api/v1/customers/me/avatar` | requires `Authorization`; body `publicId`, `version`, `format`, `signature` from Cloudinary's response |
+| HTTP-07 | `PATCH /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>`; body `phone`, `countryOfResidence`, `birthday`, optional  `passportNumber` |
+| HTTP-08 | `POST /api/v1/customers/me/avatar/upload-signature` | requires `Authorization`; returns signed Cloudinary upload parameters |
+| HTTP-08 | `PUT /api/v1/customers/me/avatar` | requires `Authorization`; body `publicId`, `version`, `format`, `signature` from Cloudinary's response |
 
 ## Access token (shared with the Gateway, M2-18)
 

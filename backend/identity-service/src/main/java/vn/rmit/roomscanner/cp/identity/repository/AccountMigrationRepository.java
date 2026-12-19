@@ -34,6 +34,15 @@ public class AccountMigrationRepository {
                 rows(shard, "account_token", userId), rows(shard, "login_failure", userId), claim));
     }
 
+    //True if the shard holds the account. Locks the row, so it waits for a move that is still running.
+    public boolean lockAccount(AccountShard shard, UUID userId) {
+        return shard.jdbc().sql("SELECT user_id FROM user_account WHERE user_id = :userId FOR UPDATE")
+                .param("userId", userId)
+                .query(UUID.class)
+                .optional()
+                .isPresent();
+    }
+
     //Writes the account first, then the rows that reference it
     public void insertSnapshot(AccountShard shard, AccountSnapshot snapshot) {
         insert(shard, "user_account", snapshot.account());

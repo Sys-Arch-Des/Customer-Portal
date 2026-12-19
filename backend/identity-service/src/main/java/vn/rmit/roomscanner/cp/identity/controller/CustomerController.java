@@ -42,7 +42,7 @@ public class CustomerController {
         return new DataResponse<>(profiles.me(guard.authenticate(authorization)));
     }
 
-    //HTTP-08 PATCH. Saves the permitted fields and returns the saved account (CP-PROFILE-S01, U01).
+    //HTTP-07 PATCH. Saves the permitted fields and returns the saved account (CP-PROFILE-S01, U01).
     @PatchMapping("/me")
     public DataResponse<CustomerProfileResponse> updateMe(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
@@ -50,14 +50,14 @@ public class CustomerController {
         return new DataResponse<>(profiles.update(guard.authenticate(authorization), request));
     }
 
-    //Avatar step 1: signed parameters for a direct upload to Cloudinary (CP-PROFILE-M01)
+    //HTTP-08 step 1: signed parameters for a direct upload to Cloudinary (CP-PROFILE-M01)
     @PostMapping("/me/avatar/upload-signature")
     public DataResponse<AvatarUploadSignature> avatarUploadSignature(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
         return new DataResponse<>(avatars.signUpload(guard.authenticate(authorization)));
     }
 
-    //Avatar step 2: saves the uploaded image after checking Cloudinary's response signature
+    //HTTP-08 step 2: saves the uploaded image after checking Cloudinary's response signature
     @PutMapping("/me/avatar")
     public DataResponse<CustomerProfileResponse> saveAvatar(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,

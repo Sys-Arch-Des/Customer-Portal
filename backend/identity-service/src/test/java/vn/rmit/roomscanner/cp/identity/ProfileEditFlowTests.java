@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.UUID;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
@@ -22,12 +23,19 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+
 
 import com.jayway.jsonpath.JsonPath;
 
 import vn.rmit.roomscanner.cp.identity.repository.RoutingCacheRepository;
+import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
+import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
+import vn.rmit.roomscanner.cp.identity.repository.AccountMigrationRepository;
+import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
+import vn.rmit.roomscanner.cp.identity.service.MigrationSweep;
 
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 @AutoConfigureMockMvc
@@ -37,6 +45,21 @@ class ProfileEditFlowTests extends LoginTestSupport {
 
     @Autowired
     private StringRedisTemplate routingRedis;
+
+     @Autowired
+    private AccountDirectoryRepository directory;
+
+    @Autowired
+    private AccountMigrationRepository migrations;
+
+    @Autowired
+    private AccountShardRegistry shards;
+
+    @Autowired
+    private MigrationSweep sweep;
+
+    @Autowired
+    private JdbcClient directoryJdbc;
 
     private final JdbcTemplate shardVn = shardJdbc(SHARD_VN, "identity_shard_vn");
     private final JdbcTemplate shardTh = shardJdbc(SHARD_TH, "identity_shard_th");
@@ -211,6 +234,68 @@ class ProfileEditFlowTests extends LoginTestSupport {
         me(access).andExpect(jsonPath("$.data.avatarUrl").value(nullValue()));
     }
 
+    // ---------- interrupted shard move (review P2) and stale email route (review P3) ----------
+
+    @Test
+    void moveStoppedAfterBeginMigrationIsUndoneOnTheNextLogin() throws Exception {
+        Account account = activated("VN");
+        UUID userId = interruptMove(account, newPhone("TH"), false, true);
+
+        login(account.email(), PASSWORD).andExpect(status().isOk());
+        login(account.phone(), PASSWORD).andExpect(status().isOk());
+
+        assertThat(route(userId).isActive()).isTrue();
+        assertThat(route(userId).shardId()).isEqualTo((short) 1);
+        assertThat(countAccounts(shardVn, account.email())).isEqualTo(1);
+        assertThat(countAccounts(shardTh, account.email())).isZero();
+    }
+
+    @Test
+    void moveStoppedAfterTheTargetCommitEndsWithOneCopy() throws Exception {
+        Account account = activated("VN");
+        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+
+        login(account.email(), PASSWORD).andExpect(status().isOk());
+        login(account.phone(), PASSWORD).andExpect(status().isOk());
+
+        assertThat(route(userId).isActive()).isTrue();
+        assertThat(countAccounts(shardVn, account.email())).isEqualTo(1);
+        assertThat(countAccounts(shardTh, account.email())).isZero();
+    }
+
+    @Test
+    void sweepRecoversAMoveForACustomerWhoNeverSignsInAgain() throws Exception {
+        Account account = activated("VN");
+        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+
+        sweep.recoverStaleMoves();
+
+        assertThat(route(userId).isActive()).isTrue();
+        assertThat(countAccounts(shardVn, account.email())).isEqualTo(1);
+        assertThat(countAccounts(shardTh, account.email())).isZero();
+    }
+
+    @Test
+    void moveThatIsStillRunningIsLeftAlone() throws Exception {
+        Account account = activated("VN");
+        String access = accessToken(account);
+        UUID userId = interruptMove(account, newPhone("TH"), false, false);
+
+        updateMe(access, body(account.phone(), "VN", "2000-06-15")).andExpect(status().isServiceUnavailable());
+        assertThat(route(userId).isMigrating()).isTrue();
+    }
+
+    @Test
+    void staleEmailRouteFallsBackToTheDirectory() throws Exception {
+        Account account = activated("VN");
+        updateMe(accessToken(account), body(newPhone("TH"), "TH", "2000-06-15")).andExpect(status().isOk());
+        String key = RoutingCacheRepository.emailKey(account.email());
+        routingRedis.opsForValue().set(key, "1");   // the old shard, as a racing login could leave it
+
+        login(account.email(), PASSWORD).andExpect(status().isOk());
+        assertThat(routingRedis.opsForValue().get(key)).isEqualTo("2");
+    }
+
     // ---------- helpers ----------
 
     private String accessToken(Account account) throws Exception {
@@ -230,6 +315,30 @@ class ProfileEditFlowTests extends LoginTestSupport {
                 .content("""
                         {"publicId": "%s", "version": %d, "format": "jpg", "signature": "%s"}
                         """.formatted(publicId, version, signature)));
+    }
+
+    //Leaves the directory as a move that stopped after beginMigration, optionally after the target commit.
+    //aged = started longer ago than the recovery timeout, so recovery may act on it.
+    private UUID interruptMove(Account account, String newPhone, boolean targetCommitted, boolean aged)
+            throws Exception {
+        UUID userId = UUID.fromString(field(me(accessToken(account)).andReturn(), "$.data.customerId"));
+        routingRedis.delete(RoutingCacheRepository.emailKey(account.email()));
+        assertThat(directory.beginMigration(userId, (short) 1, (short) 2, newPhone, account.phone())).isTrue();
+        if (targetCommitted) {
+            migrations.insertSnapshot(shards.get((short) 2),
+                    migrations.lockSnapshot(shards.get((short) 1), userId).orElseThrow());
+        }
+        if (aged) {
+            directoryJdbc.sql("""
+                    UPDATE account_directory SET migration_started_at = now() - interval '10 minutes'
+                    WHERE user_id = :userId
+                    """).param("userId", userId).update();
+        }
+        return userId;
+    }
+
+    private DirectoryRoute route(UUID userId) {
+        return directory.findRoute(userId).orElseThrow();
     }
 
     private static String body(String phone, String country, String birthday) {
