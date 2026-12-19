@@ -217,6 +217,8 @@ services:
       PASSPORT_ENABLED: ${PASSPORT_ENABLED:-false}
       PASSPORT_KEY_V1: ${PASSPORT_KEY_V1:-}
       JWE_KEY_BASE64: ${JWE_KEY_BASE64:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/actuator/health"]
@@ -327,6 +329,7 @@ services:
       context: ../frontend
       args:
         VITE_ACTIVATION_SUPPORT_URL: ${VITE_ACTIVATION_SUPPORT_URL:-}
+        VITE_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     environment:
       GATEWAY_UPSTREAM: ${GATEWAY_UPSTREAM:-http://api-gateway:8080}
     ports: ["127.0.0.1:${FRONTEND_HOST_PORT:-5173}:80"]

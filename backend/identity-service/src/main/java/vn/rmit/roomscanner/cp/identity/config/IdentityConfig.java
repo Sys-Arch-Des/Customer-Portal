@@ -7,7 +7,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
-@EnableConfigurationProperties({IdentitySettings.class, SessionSettings.class})
+@EnableConfigurationProperties({IdentitySettings.class, SessionSettings.class, GoogleSettings.class})
 public class IdentityConfig {
     @Bean
     PasswordEncoder passwordEncoder(){

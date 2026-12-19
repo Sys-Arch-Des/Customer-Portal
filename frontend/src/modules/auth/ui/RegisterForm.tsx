@@ -6,6 +6,7 @@ import { passwordHint, residenceCountries } from '../hooks/authValidation';
 import { useRegister } from '../hooks/useRegister';
 import { AuthPasswordInput } from './AuthPasswordInput';
 import { AuthScreen } from './AuthScreen';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 const contactFields = [
   { name: 'email', label: 'Email', type: 'email', autoComplete: 'email' },
@@ -175,6 +176,7 @@ export function RegisterForm() {
           </button>
           <Link className="rs-auth__secondary" to="/login">Sign in</Link>
         </div>
+        <GoogleSignInButton disabled={isSubmitting} />
       </form>
     </AuthScreen>
   );

@@ -1,4 +1,4 @@
-import type { LoginInput, RegisterInput } from '../services/authService';
+import type { GoogleProfileInput, LoginInput, RegisterInput } from '../services/authService';
 import { callingCodes } from './callingCodes';
 
 export const residenceCountries = [
@@ -44,6 +44,26 @@ export function validateRegistration(input: RegisterInput, repeatPassword: strin
     errors.password = passwordHint;
   }
   if (!repeatPassword || input.password !== repeatPassword) errors.repeatPassword = 'Enter the same password again.';
+  if (input.passportNumber) {
+    if (input.passportNumber.length > 20) {
+      errors.passportNumber = 'Passport number has at most 20 characters.';
+    } else if (!/^[a-z0-9]+$/i.test(input.passportNumber)) {
+      errors.passportNumber = 'Passport number uses letters and digits only.';
+    }
+  }
+  return errors;
+}
+
+/** HTTP-04 step 2: the details Google does not provide. */
+export function validateGoogleProfile(input: GoogleProfileInput): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!isRegistrationPhone(input.phone)) {
+    errors.phone = 'Use a valid international dialing code followed by up to 12 digits, for example +84912345678.';
+  }
+  if (!residenceCountries.some(({ value }) => value === input.countryOfResidence)) {
+    errors.countryOfResidence = 'Choose your country of residence.';
+  }
+  if (!input.birthday) errors.birthday = 'Enter your date of birth.';
   if (input.passportNumber) {
     if (input.passportNumber.length > 20) {
       errors.passportNumber = 'Passport number has at most 20 characters.';

@@ -13,6 +13,7 @@ import vn.rmit.roomscanner.cp.identity.domain.StoredToken;
 import java.time.Duration;
 import vn.rmit.roomscanner.cp.identity.domain.AccountForActivation;
 import vn.rmit.roomscanner.cp.identity.domain.CustomerProfile;
+import vn.rmit.roomscanner.cp.identity.domain.NewGoogleAccount;
 
 @Repository
 public class UserAccountRepository {
@@ -34,6 +35,28 @@ public class UserAccountRepository {
                 .update();
     }
 
+    //Google SSO account (HTTP-04): no password_hash, so the shard's CHECK keeps it out of password login
+    public void insertGoogleAccount(AccountShard shard, NewGoogleAccount account, Instant activatedAt) {
+        shard.jdbc().sql("""
+                INSERT INTO user_account (user_id, email, phone_dial_code, phone_number, country_of_residence,
+                                          birthday, display_name, passport_ciphertext, auth_provider, sso_subject,
+                                          status, activated_at)
+                VALUES (:userId, :email, :dialCode, :number, :country,
+                        :birthday, :displayName, :passport, 'GOOGLE', :subject, 'ACTIVE', :activatedAt)
+                """)
+                .param("userId", account.userId())
+                .param("email", account.email())
+                .param("dialCode", account.phoneDialCode())
+                .param("number", account.phoneNumber())
+                .param("country", account.countryOfResidence())
+                .param("birthday", account.birthday())
+                .param("displayName", account.displayName())
+                .param("subject", account.googleSubject())
+                .param("passport", account.passportCiphertext())
+                .param("activatedAt", utc(activatedAt))
+                .update();
+    }
+    
     public void insertActivationToken(AccountShard shard, UUID tokenId, UUID userId, byte[] tokenHash,
             Instant expiresAt) {
         shard.jdbc().sql("""

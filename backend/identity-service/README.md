@@ -9,6 +9,8 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 | HTTP-01 | `POST /api/v1/auth/register` | |
 | HTTP-02 | `POST /api/v1/auth/activate` | |
 | HTTP-03 | `POST /api/v1/auth/login` | email or E.164 phone |
+| HTTP-04 | `POST /api/v1/auth/google/exchange` | 200 with the HTTP-03 body for a Google account; 202 with a `registrationToken` for a new one |
+| HTTP-04 | `POST /api/v1/auth/google/register` | 201 with the HTTP-03 body; creates the Google account |
 | HTTP-05 | `POST /api/v1/auth/refresh` | rotates the refresh token |
 | HTTP-06 | `POST /api/v1/auth/logout` | 204; body refresh token, optional `Authorization` |
 | HTTP-07 | `GET /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>` |
@@ -19,6 +21,7 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 - Key: `JWE_KEY_BASE64`, base64 of exactly 32 random bytes. Identity and Gateway must use the same value.
   Generate with `openssl rand -base64 32`. Never commit it.
 - Claims: `sub` (user ID), `role` (`CUSTOMER` or `ADMIN`), `sid` (session ID), `iat`, `exp`. Lifetime 15 minutes.
+          A Google SSO account also gets `idp` (`GOOGLE`) and `google_sub` (Google's account ID), also after a refresh.
 - Validation order: decrypt, check `exp`, then check revocation. Any failure is 401.
   If the revocation Redis cannot be reached, return 503 and never let the request through.
 - Reference implementation: `service/AccessTokens.java` and `service/AccessTokenGuard.java`.
@@ -51,3 +54,20 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 - Email: Routing Redis `identity:route:email:<email>` → shard ID; on a miss, `account_directory`, then cached.
 - Phone: `account_directory.phone_e164`.
 - Only the resolved shard is queried. An identifier with no route gets 401 after zero shard queries.
+
+## Google sign-in (HTTP-04, M2-21)
+
+- Authorization code flow. The SPA sends Google's `code` and the redirect URI; Identity exchanges the code with
+  `GOOGLE_CLIENT_SECRET`, verifies the ID token (RS256 with Google's keys, issuer, audience = `GOOGLE_CLIENT_ID`,
+  expiry) and accepts only a verified Google email. The redirect URI must equal
+  `<FRONTEND_BASE_URL>/auth/google/callback`.
+- Existing Google account (route found by `account_directory.sso_subject`): a new session, the HTTP-03 body.
+- New Google identity: 202 with a 10-minute encrypted `registrationToken`. `POST /google/register` then takes the
+  token plus phone, country of residence, birthday and an optional passport, and creates an `ACTIVE` account with
+  `auth_provider = GOOGLE` and no password on the shard of the country (CP-REG-U01..U03). No activation email.
+- The Google email already belongs to another account: 409 `EMAIL_ALREADY_IN_USE`, never a merge.
+- A Google account has no `password_hash`, so password login always fails with 401 `INVALID_CREDENTIALS`.
+- Configuration: `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` (never commit them). Without them HTTP-04 returns 503.
+  In Google Cloud the OAuth client is a *Web application* with `<FRONTEND_BASE_URL>/auth/google/callback` as an
+  authorized redirect URI.
+- Tests: `GoogleSignInFlowTests` replaces Google with a fake `GoogleIdentityVerifier`.

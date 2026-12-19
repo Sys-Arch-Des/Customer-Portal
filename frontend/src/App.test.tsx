@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act } from 'react';
+import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from './App';
@@ -274,3 +274,98 @@ it.each([['behind', -10], ['ahead', 20]])('counts down from Retry-After when the
   expect(backToSignIn().disabled).toBe(false);
 });
 
+async function openGoogleCallback() {
+  sessionStorage.setItem('rs.googleSignIn.state', 'state-1');
+  window.history.replaceState(null, '', '/auth/google/callback?code=code-1&state=state-1');
+  await act(async () => root.render(<StrictMode><App /></StrictMode>));
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+}
+
+function googleExchanges() {
+  return request.mock.calls.filter(([url]) => url === '/api/v1/auth/google/exchange');
+}
+
+it('exchanges the Google code once under StrictMode and asks a new identity for its details (202)', async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValueOnce(Response.json({ data: {
+    status: 'REGISTRATION_REQUIRED', registrationToken: 'reg-1', registrationTokenExpiresAt: '2030-01-01T00:00:00Z',
+    email: 'guest@gmail.test', displayName: 'Guest', requiredFields: ['phone', 'countryOfResidence', 'birthday'],
+  } }, { status: 202 }));
+
+  await openGoogleCallback();
+
+  expect(googleExchanges()).toHaveLength(1);
+  expect(googleExchanges()[0][1]?.signal?.aborted).toBe(false);
+  expect(window.location.search).toBe('');
+  expect(document.body.textContent).toContain('Complete your details');
+  expect(document.body.textContent).toContain('guest@gmail.test');
+});
+
+it('exchanges the Google code once under StrictMode and signs an existing account in (200)', async () => {
+  vi.useFakeTimers();
+  request.mockResolvedValueOnce(loginResponse('c-google'));
+  request.mockResolvedValue(Response.json({ data: { items: [], nextCursor: null } }));
+
+  await openGoogleCallback();
+
+  expect(googleExchanges()).toHaveLength(1);
+  expect(googleExchanges()[0][1]?.signal?.aborted).toBe(false);
+  expect(sessionStore.getRefreshToken()).toBe('refresh-c-google');
+  expect(window.location.pathname).toBe('/');
+  expect(document.body.textContent).not.toContain('Signing in with Google');
+});
+
+async function submitGoogleProfile(phone: string) {
+  await act(async () => {
+    input('phone').value = phone;
+    input('birthday').value = '2000-06-15';
+    const country = document.querySelector<HTMLSelectElement>('#countryOfResidence')!;
+    country.value = 'VN';
+    country.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => {
+    document.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    await vi.advanceTimersByTimeAsync(0);
+  });
+}
+
+function googleRegistrationRequired() {
+  return Response.json({ data: {
+    status: 'REGISTRATION_REQUIRED', registrationToken: 'reg-1', registrationTokenExpiresAt: '2030-01-01T00:00:00Z',
+    email: 'guest@gmail.test', displayName: 'Guest', requiredFields: ['phone', 'countryOfResidence', 'birthday'],
+  } }, { status: 202 });
+}
+
+it('shows an email conflict from Google registration with a way back to sign-in', async () => {
+  vi.useFakeTimers();
+  request
+    .mockResolvedValueOnce(googleRegistrationRequired())
+    .mockResolvedValueOnce(Response.json({ error: {
+      code: 'EMAIL_ALREADY_IN_USE', message: 'This email is already registered. Sign in with your password instead.',
+      retryable: false, fieldErrors: [{ field: 'email', message: 'This email is already registered. Sign in with your password instead.' }],
+    } }, { status: 409 }));
+
+  await openGoogleCallback();
+  await submitGoogleProfile('+84912345678');
+
+  expect(request.mock.calls.filter(([url]) => url === '/api/v1/auth/google/register')).toHaveLength(1);
+  expect(document.querySelector('[role="alert"]')?.textContent)
+    .toContain('This email is already registered. Sign in with your password instead.');
+  expect(document.querySelector('a[href="/login"]')?.textContent).toBe('Back to sign in');
+});
+
+it('keeps a Google registration error for an editable field next to that field', async () => {
+  vi.useFakeTimers();
+  request
+    .mockResolvedValueOnce(googleRegistrationRequired())
+    .mockResolvedValueOnce(Response.json({ error: {
+      code: 'PHONE_ALREADY_IN_USE', message: 'This phone number is already registered.',
+      retryable: false, fieldErrors: [{ field: 'phone', message: 'This phone number is already registered.' }],
+    } }, { status: 409 }));
+
+  await openGoogleCallback();
+  await submitGoogleProfile('+84912345678');
+
+  expect(document.querySelector('#phone-error')?.textContent).toBe('This phone number is already registered.');
+  expect(document.body.textContent).toContain('Complete your details');
+});

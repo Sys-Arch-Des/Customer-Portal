@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setTokenProvider } from '../../../shared/http/httpClient';
 import { readActivationLink } from '../hooks/activationLink';
-import { authService } from './authService';
+import { authService, needsGoogleRegistration } from './authService';
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -108,6 +108,34 @@ describe('auth service through shared HTTP', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/v1/auth/logout', expect.objectContaining({
       headers: expect.objectContaining({ Authorization: 'Bearer fixture-access' }),
       body: JSON.stringify({ refreshToken: 'fixture-refresh' }),
+    }));
+  });
+
+  it('exchanges a Google code and tells a sign-in apart from a registration request (HTTP-04)', async () => {
+    const signal = new AbortController().signal;
+    const required = {
+      status: 'REGISTRATION_REQUIRED', registrationToken: 'reg-token', registrationTokenExpiresAt: '2026-12-17T10:10:00Z',
+      email: 'guest@gmail.test', displayName: 'Guest', requiredFields: ['phone', 'countryOfResidence', 'birthday'],
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: required }, 202));
+    const first = await authService.googleExchange('code-1', 'http://localhost:5173/auth/google/callback', signal);
+    expect(needsGoogleRegistration(first)).toBe(true);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/google/exchange', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ authorizationCode: 'code-1', redirectUri: 'http://localhost:5173/auth/google/callback' }),
+    }));
+
+    const signedIn = {
+      customer: { customerId: 'c-1', email: 'guest@gmail.test', role: 'CUSTOMER' },
+      accessToken: 'jwe', accessTokenExpiresAt: '2026-12-17T10:15:00Z',
+      refreshToken: '1.s.r', refreshTokenExpiresAt: '2026-12-24T10:00:00Z', tokenType: 'Bearer',
+    };
+    fetchMock.mockResolvedValueOnce(jsonResponse({ data: signedIn }, 201));
+    const profile = { phone: '+84912345678', countryOfResidence: 'VN', birthday: '2000-06-15' };
+    const registered = await authService.googleRegister('reg-token', profile, signal);
+    expect(needsGoogleRegistration(registered)).toBe(false);
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/v1/auth/google/register', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ registrationToken: 'reg-token', ...profile }),
     }));
   });
 });

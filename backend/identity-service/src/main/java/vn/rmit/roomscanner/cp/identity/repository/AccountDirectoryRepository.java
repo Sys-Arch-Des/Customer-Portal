@@ -52,6 +52,40 @@ public class AccountDirectoryRepository {
         }
     }
 
+    //Google registration: also reserves the Google subject, so one Google account can own only one route
+    public void reservePendingGoogle(UUID userId, String emailNormalized, String phoneE164, short shardId,
+            String googleSubject) {
+        try {
+            jdbc.sql("""
+                    INSERT INTO account_directory (user_id, email_normalized, phone_e164, shard_id,
+                                                   sso_provider, sso_subject, routing_state)
+                    VALUES (:userId, :email, :phone, :shardId, 'GOOGLE', :subject, 'PENDING')
+                    """)
+                    .param("userId", userId)
+                    .param("email", emailNormalized)
+                    .param("phone", phoneE164)
+                    .param("shardId", shardId)
+                    .param("subject", googleSubject)
+                    .update();
+        } catch (DuplicateKeyException e) {
+            String detail = String.valueOf(e.getMostSpecificCause().getMessage());
+            if (detail.contains("uk_account_directory_phone")) {
+                throw new DuplicateIdentifierException("phone");
+            }
+            throw new DuplicateIdentifierException(detail.contains("uk_account_directory_sso") ? "google" : "email");
+        }
+    }
+
+    public Optional<DirectoryRoute> findRouteByGoogleSubject(String googleSubject) {
+        return jdbc.sql("""
+                SELECT user_id, shard_id, routing_state FROM account_directory
+                WHERE sso_provider = 'GOOGLE' AND sso_subject = :subject
+                """)
+                .param("subject", googleSubject)
+                .query(DirectoryRoute.class)
+                .optional();
+    }
+
     //The account is on its shard: login may now use this route. False if the route was not PENDING.
     public boolean markActive(UUID userId) {
         return jdbc.sql("""
