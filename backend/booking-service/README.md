@@ -50,12 +50,21 @@ Request: `quoteId`, `quoteRequestId`, `paymentProvider: PAYPAL` (contract §8.4)
 5. Payment gave no usable answer (unreachable, timeout, `5xx`, a reply Booking cannot use, or an attempt Payment
    still reports as open): `503 PAYMENT_TEMPORARILY_UNAVAILABLE` with `Retry-After: 10`. Nothing is stored, so a
    retry with the same key resumes the order with the same payment `attemptKey`, and Payment returns the attempt it
-   already created. A failed attempt never sends PP-10.
+   already created. A failed attempt alone never sends PP-10; Booking sends it only when it closes the order
+   (step 6).
 6. Payment definitively refused the attempt (`400`, `422`, `409 QUOTE_EXPIRED` or `409 PAYMENT_ATTEMPT_CLOSED`):
    no money can follow, so Booking closes the order (`closed_at`, `close_reason`), queues PP-10 with
    `ORDER_CLOSED_NO_PAYMENT` and stores the refusal for the key. A new key on that quote gets `409 QUOTE_EXPIRED`
    and the customer requests a new quote. `409 PAYMENT_ALREADY_SUCCEEDED` is returned but neither stored nor
    closed: the order is paid.
+
+**Booking decision B1 (19 Dec, review of #121, to be confirmed by the PO):** a checkout that Payment refused to
+open is closed for good. With PayPal as the only provider (D4) and no HTTP-30 retry yet, nothing can be paid on
+that order, so it matches §8.9 "the CP order has been definitively closed with no payment attempt pending or
+unknown". This is different from an attempt that opened and then failed (declined, cancelled on PayPal, expired):
+that one does not close the order and does not send PP-10, and the customer may retry while the hold lasts.
+M2-31 must therefore answer HTTP-30 on a closed order (`closed_at` set) with `409 QUOTE_EXPIRED` and never
+reopen it.
 
 ### Internal call to Payment Service (implemented in M2-19)
 
