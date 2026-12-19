@@ -12,6 +12,7 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -51,7 +52,7 @@ public class PayPalAdapter implements PspAdapter {
     private String accessToken;
     private Instant tokenExpiresAt = Instant.EPOCH;
 
-    public PayPalAdapter(RestClient paypalRestClient, ObjectMapper json, PaymentProperties properties, Clock clock) {
+    public PayPalAdapter(@Qualifier("paypalRestClient") RestClient paypalRestClient, ObjectMapper json, PaymentProperties properties, Clock clock) {
         this.paypal = paypalRestClient;
         this.json = json;
         this.settings = properties.paypal();

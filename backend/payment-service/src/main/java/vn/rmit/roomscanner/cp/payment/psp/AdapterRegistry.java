@@ -57,6 +57,23 @@ public class AdapterRegistry {
     }
 
     /**
+     * Why {@link #available} is empty: {@code AMOUNT_BELOW_MINIMUM} when a provider takes this currency but not
+     * this amount, {@code CURRENCY_NOT_SUPPORTED} when providers exist for the purpose but none takes the currency,
+     * otherwise null (nothing is configured).
+     */
+    public String unavailableReason(PaymentPurpose purpose, String currency, String country) {
+        if (!available(purpose, currency, country, null).isEmpty()) {
+            return "AMOUNT_BELOW_MINIMUM";
+        }
+        boolean anyForPurpose = entries.entrySet().stream().anyMatch(entry -> {
+            PspAdapter adapter = adapters.get(entry.getKey());
+            return entry.getValue().enabled() && adapter != null && adapter.configured()
+                    && entry.getValue().purposes().contains(purpose);
+        });
+        return anyForPurpose ? "CURRENCY_NOT_SUPPORTED" : null;
+    }
+
+    /**
      * The adapter for a checkout, or the reason there is none. A disabled or unknown combination is a
      * definitive {@code 422}; a configured provider without credentials is a retryable {@code 503}.
      */

@@ -6,7 +6,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 
 | Route | Contract | Caller | Behaviour |
 | --- | --- | --- | --- |
-| GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | Providers enabled for `purpose`, `currency`, optional `country` and `amount` (minor units, D23). |
+| GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
 | GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. |
 | POST `/internal/v1/booking-payments` | booking-service README | Booking via Eureka | First pay-now attempt of an order. Not routed by the Gateway. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
@@ -22,7 +22,12 @@ belongs to M2-42; it reads HTTP-29 and shows `failureMessage`.
 combination is offered only when the entry is enabled and its adapter has credentials, so HTTP-28 never lists what
 checkout would refuse. The PayPal entry offers `BOOKING` and `MEMBERSHIP` in USD for VN and TH, with capability
 `PAY_NOW` only: `AUTHORIZE`, `CAPTURE`, `REFUND` and `PAYOUT` are added together with the code that runs them.
-A total below USD 1.00 is hidden by HTTP-28 and refused with `422 AMOUNT_BELOW_MINIMUM` (D23).
+For BOOKING, HTTP-28 takes `quoteId` and reads that quote's total, currency and hold from Booking
+(`GET /internal/v1/booking-quotes/{quoteId}?customerId=`, Eureka `booking-service`, 2 s timeout), never from the
+browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_EXPIRED`; Booking unavailable:
+`503 BOOKING_TEMPORARILY_UNAVAILABLE`. An empty list carries `unavailableReason`: `AMOUNT_BELOW_MINIMUM` (below
+USD 1.00, D23) or `CURRENCY_NOT_SUPPORTED`. The UI then offers HTTP-31 to release the hold; checkout itself still
+refuses with `422 AMOUNT_BELOW_MINIMUM`.
 
 ## Booking checkout
 
@@ -117,6 +122,7 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.paypal.read-timeout` | | `3s`, because Booking waits 5 s for the checkout |
 | `cp.payment.callback-base-url` | `PAYMENT_CALLBACK_BASE_URL` | Defaults to `FRONTEND_BASE_URL`, whose nginx or Vite proxy forwards `/api` |
 | `cp.payment.frontend-base-url` | `FRONTEND_BASE_URL` | Target of the return redirect |
+| `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
 | `spring.kafka.consumer.group-id` | | `rs.cp.payment` (Machine 4 grants CP groups by prefix) |
 
 Register the webhook in the PayPal app for at least `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,

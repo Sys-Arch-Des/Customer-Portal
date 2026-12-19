@@ -72,6 +72,11 @@ public class QuoteRepository {
                 .param(quoteRequestId).query(QuoteRepository::map).optional();
     }
 
+    public Optional<QuoteRecord> findByQuoteId(String quoteId) {
+        return db.sql("SELECT " + COLUMNS + " FROM booking_quote WHERE pp_quote_id = ?")
+                .param(quoteId).query(QuoteRepository::map).optional();
+    }
+
     /** Whether another quote request already owns this PP quote ID. */
     public boolean quoteIdTakenByOther(String quoteId, UUID quoteRequestId) {
         return db.sql("SELECT count(*) FROM booking_quote WHERE pp_quote_id = ? AND quote_request_id <> ?")

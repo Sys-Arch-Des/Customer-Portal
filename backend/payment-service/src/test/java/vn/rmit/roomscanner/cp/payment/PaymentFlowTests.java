@@ -87,11 +87,60 @@ class PaymentFlowTests {
         registry.add("PAYMENT_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("PAYMENT_DB_PASSWORD", () -> "payment-test-password");
         registry.add("cp.payment.paypal.base-url", PAYPAL::url);
+        registry.add("cp.payment.booking.base-url", BOOKING::url);
+        registry.add("cp.payment.booking.load-balanced", () -> "false");
     }
+
+    static final BookingStub BOOKING = new BookingStub();
 
     @AfterAll
     static void stopPayPal() {
         PAYPAL.stop();
+        BOOKING.server.stop(0);
+    }
+
+    /** Plays Booking's {@code GET /internal/v1/booking-quotes/{quoteId}?customerId=}. */
+    static final class BookingStub {
+        record Stored(UUID customerId, String body) {
+        }
+
+        final com.sun.net.httpserver.HttpServer server;
+        final java.util.Map<String, Stored> quotes = new java.util.concurrent.ConcurrentHashMap<>();
+        volatile int status = 200;
+
+        BookingStub() {
+            try {
+                server = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("localhost", 0), 0);
+            } catch (java.io.IOException failure) {
+                throw new IllegalStateException(failure);
+            }
+            server.createContext("/internal/v1/booking-quotes/", exchange -> {
+                String quoteId = exchange.getRequestURI().getPath().substring("/internal/v1/booking-quotes/".length());
+                String query = exchange.getRequestURI().getQuery();
+                String customerId = query == null ? "" : query.replace("customerId=", "");
+                Stored stored = quotes.get(quoteId);
+                int code = status != 200 ? status
+                        : stored == null || !stored.customerId().toString().equals(customerId) ? 404 : 200;
+                String body = code == 200 ? stored.body()
+                        : "{\"error\":{\"code\":\"" + (code == 404 ? "QUOTE_NOT_FOUND" : "UNAVAILABLE") + "\"}}";
+                byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(code, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
+            server.start();
+        }
+
+        String url() {
+            return "http://localhost:" + server.getAddress().getPort();
+        }
+
+        void put(String quoteId, UUID customerId, String holdStatus, long total, String currency, Instant expiresAt) {
+            quotes.put(quoteId, new Stored(customerId, """
+                    {"quoteId":"%s","holdStatus":"%s","totalAmount":{"amount":%d,"currency":"%s"},"expiresAt":"%s"}"""
+                    .formatted(quoteId, holdStatus, total, currency, expiresAt)));
+        }
     }
 
     @Autowired
@@ -115,6 +164,7 @@ class PaymentFlowTests {
     @BeforeEach
     void freshOrder() {
         PAYPAL.reset();
+        BOOKING.status = 200;
         customer = UUID.randomUUID();
         order = UUID.randomUUID();
     }
@@ -122,31 +172,65 @@ class PaymentFlowTests {
     // ------------------------------------------------------------------ HTTP-28
 
     @Test
-    void providersListOnlyTheEnabledPayPalCombinations() throws Exception {
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&country=VN")))
+    void bookingProvidersArePricedFromTheCustomersOwnQuote() throws Exception {
+        BOOKING.put("q-ten", customer, "HELD", 1000, "USD", Instant.now().plusSeconds(600));
+        BOOKING.put("q-cents", customer, "HELD", 99, "USD", Instant.now().plusSeconds(600));
+        BOOKING.put("q-vnd", customer, "HELD", 250000, "VND", Instant.now().plusSeconds(600));
+        BOOKING.put("q-gone", customer, "RELEASED", 1000, "USD", Instant.now().plusSeconds(600));
+
+        // Two live quotes of one customer are priced separately (D23).
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten&country=VN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items", hasSize(1)))
                 .andExpect(jsonPath("$.data.items[0].provider").value("PAYPAL"))
                 .andExpect(jsonPath("$.data.items[0].available").value(true))
                 .andExpect(jsonPath("$.data.items[0].supportedCurrencies[0]").value("USD"))
                 .andExpect(jsonPath("$.data.items[0].capabilities", hasSize(1)))
-                .andExpect(jsonPath("$.data.items[0].capabilities[0]").value("PAY_NOW"));
+                .andExpect(jsonPath("$.data.items[0].capabilities[0]").value("PAY_NOW"))
+                .andExpect(jsonPath("$.data.unavailableReason").isEmpty());
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-cents&currency=USD")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(0)))
+                .andExpect(jsonPath("$.data.unavailableReason").value("AMOUNT_BELOW_MINIMUM"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-vnd")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)))
+                .andExpect(jsonPath("$.data.unavailableReason").value("CURRENCY_NOT_SUPPORTED"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten&country=SG")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)));
+
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-gone")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("QUOTE_EXPIRED"));
+        mvc.perform(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten")
+                        .header("X-User-Id", UUID.randomUUID().toString()).header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("QUOTE_NOT_FOUND"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("quoteId"));
+
+        BOOKING.status = 503;
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten")))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "10"))
+                .andExpect(jsonPath("$.error.code").value("BOOKING_TEMPORARILY_UNAVAILABLE"));
+    }
+
+    @Test
+    void membershipProvidersUseTheCurrencyAndNoQuote() throws Exception {
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=USD&country=TH")))
                 .andExpect(jsonPath("$.data.items", hasSize(1)));
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=VND&country=VN")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items", hasSize(0)));
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&country=SG")))
-                .andExpect(jsonPath("$.data.items", hasSize(0)));
-        // D23: USD 1.00 is the smallest PayPal total.
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&amount=99")))
-                .andExpect(jsonPath("$.data.items", hasSize(0)));
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&amount=100")))
-                .andExpect(jsonPath("$.data.items", hasSize(1)));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=VND")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)))
+                .andExpect(jsonPath("$.data.unavailableReason").value("CURRENCY_NOT_SUPPORTED"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=USD&quoteId=q-1")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("quoteId"));
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=GIFT&currency=USD")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.error.fieldErrors[0].field").value("purpose"));
-        mvc.perform(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD"))
+        mvc.perform(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=USD"))
                 .andExpect(status().isUnauthorized());
     }
 

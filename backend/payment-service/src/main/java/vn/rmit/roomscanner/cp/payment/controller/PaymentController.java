@@ -28,15 +28,14 @@ public class PaymentController {
         this.queries = queries;
     }
 
-    /** HTTP-28: providers offered for this purpose and currency. {@code amount} (minor units) applies D23. */
+    /** HTTP-28: providers offered for a booking quote ({@code quoteId}) or a membership currency. */
     @GetMapping("/providers")
     public Envelope<ProviderList> providers(@RequestHeader HttpHeaders headers,
                                             @RequestParam(required = false) String purpose,
+                                            @RequestParam(required = false) String quoteId,
                                             @RequestParam(required = false) String currency,
-                                            @RequestParam(required = false) String country,
-                                            @RequestParam(required = false) Long amount) {
-        customer(headers);
-        return new Envelope<>(new ProviderList(queries.providers(purpose, currency, country, amount)));
+                                            @RequestParam(required = false) String country) {
+        return new Envelope<>(queries.providers(customer(headers), purpose, quoteId, currency, country));
     }
 
     /** HTTP-29: the customer's own payment attempt. */

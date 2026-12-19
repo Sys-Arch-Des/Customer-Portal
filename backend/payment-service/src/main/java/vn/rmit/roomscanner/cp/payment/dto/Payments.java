@@ -27,8 +27,11 @@ public final class Payments {
                            Instant expiresAt) {
     }
 
-    /** HTTP-28 {@code data}. */
-    public record ProviderList(List<AdapterRegistry.Option> items) {
+    /**
+     * HTTP-28 {@code data}. {@code unavailableReason} is {@code AMOUNT_BELOW_MINIMUM} or
+     * {@code CURRENCY_NOT_SUPPORTED} when {@code items} is empty for that reason, otherwise null.
+     */
+    public record ProviderList(List<AdapterRegistry.Option> items, String unavailableReason) {
     }
 
     /**

@@ -20,6 +20,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param expirySweep      how often unapproved attempts past {@code payBy} are marked {@code EXPIRED}
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
+ * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
  */
 @ConfigurationProperties("cp.payment")
 public record PaymentProperties(
@@ -27,7 +28,19 @@ public record PaymentProperties(
         @DefaultValue("http://localhost:5173") URI callbackBaseUrl,
         @DefaultValue("30s") Duration expirySweep,
         Map<String, Provider> providers,
-        @DefaultValue PayPal paypal) {
+        @DefaultValue PayPal paypal,
+        @DefaultValue Booking booking) {
+
+    /**
+     * @param baseUrl      Booking base URL; {@code http://booking-service} resolves through Eureka
+     * @param loadBalanced resolve {@code baseUrl} through the discovery client (off in tests with a local stub)
+     * @param timeout      connect and read timeout for one call
+     */
+    public record Booking(
+            @DefaultValue("http://booking-service") URI baseUrl,
+            @DefaultValue("true") boolean loadBalanced,
+            @DefaultValue("2s") Duration timeout) {
+    }
 
     public PaymentProperties {
         providers = providers == null ? Map.of() : Map.copyOf(providers);
