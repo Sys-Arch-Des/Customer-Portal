@@ -1,0 +1,14 @@
+<type>(<scope>): <imperative lowercase summary>
+
+# Optional body (why, wrap at 72 chars):
+
+# Optional footers:
+# Refs: #<issue>
+# Closes: #<issue>
+# BREAKING CHANGE: <description>
+
+# Types:  feat | fix | refactor | test | docs | chore | ci | perf | style | build | revert
+# Scopes: identity | search | rating | membership | event | booking | payment | notification |
+#         gateway | discovery | messaging | frontend | headless | db | infra | machine4 |
+#         contract | ci | security | docs
+# Rules:  imperative mood, lowercase start, no trailing '.', subject <= 50 chars (72 max)

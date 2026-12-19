@@ -1,0 +1,124 @@
+import { useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { amenities, criteriaQuery, fitsStay, roomTypes, searchError, type Criteria } from '../criteria';
+import { useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
+import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
+
+type ListingProps = { id: string; criteria: Criteria };
+
+const unavailable = 'Unavailable for your dates or group size.';
+
+function Gallery({ images, name }: { images: string[]; name: string }) {
+  const [index, setIndex] = useState(0);
+  return (
+    <div className="stay-gallery">
+      <Photo key={images[index]} url={images[index]} alt={name + ' photo ' + (index + 1)} />
+      {images.length > 1 && (
+        <div>
+          <button onClick={() => setIndex((index + images.length - 1) % images.length)}>Previous photo</button>
+          <span aria-live="polite">{index + 1} / {images.length}</span>
+          <button onClick={() => setIndex((index + 1) % images.length)}>Next photo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ProviderRooms({ id, criteria }: ListingProps) {
+  const { data, error, retry } = useProviderRooms(id, criteria);
+  const query = criteriaQuery(criteria);
+  const back = <Link className="stay-back" to={'/search?' + query}>← Back to results</Link>;
+  if (!data) return <>{back}{error ? <Problem error={error} retry={retry} /> : <p role="status">Loading rooms…</p>}</>;
+
+  const { rooms, provider } = data;
+  return (
+    <>
+      {back}
+      <header className="stay-intro">
+        <span>{provider.city} · {provider.country}</span>
+        <h1>{provider.name}</h1>
+        <p>{describe(provider.amenities, amenities)}</p>
+      </header>
+      <div className="stay-columns">
+        <section>
+          <Photo url={provider.logoUrl} alt={provider.name} />
+          <h2>{rooms.every(room => fitsStay(room, criteria)) ? 'Available rooms' : 'Rooms'}</h2>
+          {!rooms.length && <p role="status">No rooms available for these dates. Try changing your search.</p>}
+          {rooms.map(room => (
+            <Link className="stay-card stay-room" key={room.roomId}
+              to={'/rooms/' + encodeURIComponent(room.roomId) + '?' + query} state={{ providerName: provider.name }}>
+              <div className="stay-info">
+                <h3>{room.name}</h3>
+                <p>{describe([room.roomType], roomTypes)} · Sleeps {room.capacity} per room · {room.availableQuantity} in stock</p>
+                <small>{describe(room.amenities, amenities)}</small>
+              </div>
+              {fitsStay(room, criteria)
+                ? <Price rate={room.pricePerNight} criteria={criteria} mode="room" />
+                : <p className="stay-unavailable">{unavailable}</p>}
+              <span className="stay-action">View details</span>
+            </Link>
+          ))}
+        </section>
+        <aside>
+          <span>Your search</span>
+          <h2>{dates(criteria)}</h2>
+          <p>{guests(criteria)}</p>
+          <hr />
+          <p>Guest rating <strong>{provider.overallRating == null ? 'No ratings yet' : provider.overallRating + ' / 5'}</strong></p>
+          <p>Prices are estimates for the selected dates and number of rooms.</p>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+export function RoomDetail({ id, criteria }: ListingProps) {
+  const knownName = useLocation().state?.providerName;
+  const { data: room, error, retry, providerName } = useRoomDetail(id, criteria, knownName);
+  const query = criteriaQuery(criteria);
+  const providerPath = room?.providerId && !searchError(criteria)
+    ? '/providers/' + encodeURIComponent(room.providerId) + '/rooms?' + query : null;
+  const searchPath = searchError(criteria) ? '/search' : '/search?' + query;
+  const back = <Link className="stay-back" to={providerPath ?? searchPath}>
+    {providerPath ? '← Back to rooms' : '← Find a stay'}
+  </Link>;
+  if (!room) return <>{back}{error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>}</>;
+
+  const available = fitsStay(room, criteria);
+  return (
+    <>
+      {back}
+      <header className="stay-intro">
+        <span>{providerName || 'Room details'}</span>
+        <h1>{room.name}</h1>
+        <p>{room.description}</p>
+      </header>
+      <div className="stay-columns">
+        <section>
+          <Gallery images={room.images ?? []} name={room.name} />
+          <h2>Room details</h2>
+          <p>{describe([room.roomType], roomTypes)} · Sleeps {room.capacity} per room</p>
+          <p>{room.branchAddress}</p>
+          {!!room.amenities?.length && <>
+            <hr />
+            <h3>Included with your stay</h3>
+            <p>{describe(room.amenities, amenities)}</p>
+          </>}
+        </section>
+        <aside>
+          <span>Your stay</span>
+          <h2>{providerName || room.name}</h2>
+          <p>{dates(criteria)}</p>
+          <p>{guests(criteria)}</p>
+          <hr />
+          {available ? <>
+            <p>Estimated total for your stay</p>
+            <Price rate={room.pricePerNight} criteria={criteria} mode="detail" />
+            <p>{room.availableQuantity} available</p>
+          </> : <p role="status">{unavailable}</p>}
+          <Link className="stay-action" to={searchPath}>Change search</Link>
+        </aside>
+      </div>
+    </>
+  );
+}

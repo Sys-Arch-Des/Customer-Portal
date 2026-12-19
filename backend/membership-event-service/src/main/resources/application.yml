@@ -1,0 +1,36 @@
+server:
+  port: ${PORT:8004}
+
+spring:
+  application:
+    name: membership-event-service
+  datasource:
+    url: jdbc:postgresql://${MEMBERSHIP_DB_HOST:localhost}:${MEMBERSHIP_DB_PORT:5432}/membership_db
+    username: ${MEMBERSHIP_DB_USER:membership_event_service}
+    password: ${MEMBERSHIP_DB_PASSWORD:change-me}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      group-id: membership-event-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${INSTANCE:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

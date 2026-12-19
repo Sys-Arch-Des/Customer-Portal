@@ -1,0 +1,6 @@
+[Unit]
+Description=Deallocate Machine 4 at night to save Azure credit
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/self-deallocate

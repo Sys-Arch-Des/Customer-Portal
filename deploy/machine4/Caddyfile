@@ -1,0 +1,6 @@
+roomscanner-sq7.malaysiawest.cloudapp.azure.com {
+	# Until the CP Gateway runs here (M2-47), answer a health check only.
+	# Then: reverse_proxy /api/* /ws/* cp-gateway:8080 (covers the PSP callback paths too).
+	respond /health "machine4 ok" 200
+	respond "RoomScanner Squad 7 · Machine 4" 200
+}

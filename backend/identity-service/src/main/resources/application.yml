@@ -1,0 +1,89 @@
+server:
+  port: ${PORT:8001}
+
+spring:
+  application:
+    name: identity-service
+  datasource:
+    url: jdbc:postgresql://${IDENTITY_DB_HOST:localhost}:${IDENTITY_DB_PORT:5432}/identity_directory
+    username: ${IDENTITY_DB_USER:identity_service}
+    password: ${IDENTITY_DB_PASSWORD:change-me}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
+    consumer:
+      group-id: identity-service
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+  data:
+    redis:
+      # Routing Redis (email -> shard)
+      host: ${ROUTING_REDIS_HOST:localhost}
+      port: ${ROUTING_REDIS_PORT:6381}
+  mail:
+    # SMTP sink for local and CI (Mailpit). Staging and production set MAIL_PROVIDER=resend instead.
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://${EUREKA_USER:eureka}:${EUREKA_PASSWORD:change-me}@${EUREKA_HOST:localhost}:${EUREKA_PORT:8761}/eureka/
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${INSTANCE:1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  health:
+    mail:
+      enabled: false   # a mail outage must not mark Identity DOWN
+
+# Account shards (CP-REG-U03). Identity resolves shard_id via account_directory, then uses the DSN
+# named by account_shard.dsn_secret_ref. Values come from the environment, never from the database.
+cp:
+  account-shards:
+    IDENTITY_SHARD_1_DSN: ${IDENTITY_SHARD_1_DSN:jdbc:postgresql://localhost:5433/identity_shard_vn}
+    IDENTITY_SHARD_2_DSN: ${IDENTITY_SHARD_2_DSN:jdbc:postgresql://localhost:5434/identity_shard_th}
+  revocation-redis:
+    host: ${REVOCATION_REDIS_HOST:localhost}
+    port: ${REVOCATION_REDIS_PORT:6379}
+  identity:
+    activation-ttl: 24h
+    activation-resend-interval: 60s
+    pending-route-timeout: 5m
+    activation-link-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}/activate
+    passport-enabled: ${PASSPORT_ENABLED:false}
+    passport-key-v1: ${PASSPORT_KEY_V1:}
+    mail:
+      provider: ${MAIL_PROVIDER:smtp}
+      resend-api-key: ${RESEND_API_KEY:}
+      from: ${MAIL_FROM:onboarding@resend.dev}
+    session:
+      jwe-key-base64: ${JWE_KEY_BASE64:}
+      access-ttl: 15m
+      refresh-ttl: 7d
+    lockout:
+      max-failures: 5
+      window: 60s
+      duration: 15m
+    google:
+      client-id: ${GOOGLE_CLIENT_ID:}
+      client-secret: ${GOOGLE_CLIENT_SECRET:}
+      redirect-uri: ${FRONTEND_BASE_URL:http://localhost:5173}/auth/google/callback
+      registration-ttl: 10m

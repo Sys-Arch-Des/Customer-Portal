@@ -1,0 +1,13 @@
+{
+  "Name": "RoomScanner Machine 4 Start",
+  "Description": "Start a VM and read its properties and instance status.",
+  "Actions": [
+    "Microsoft.Compute/virtualMachines/start/action",
+    "Microsoft.Compute/virtualMachines/read",
+    "Microsoft.Compute/virtualMachines/instanceView/read"
+  ],
+  "NotActions": [],
+  "DataActions": [],
+  "NotDataActions": [],
+  "AssignableScopes": []
+}
