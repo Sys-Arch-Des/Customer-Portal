@@ -15,8 +15,8 @@ account (batch and item `SUCCESS`).
 
 | Topic | Decision |
 |---|---|
-| Gateway | PayPal only. VNPAY stays pay-now (D17): standard VNPAY PAY has no pre-authorization. |
-| When escrow applies | A PayPal checkout for a provider that has a verified PayPal receiver in `provider_account_registry` (R4), with check-in at most 150 days after capture (rule 4). Other PayPal checkouts and all VNPAY checkouts use pay-now. |
+| Gateway | PayPal, the only M2 gateway since VNPAY was dropped on 19 Dec (D4). |
+| When escrow applies | A PayPal checkout for a provider that has a verified PayPal receiver in `provider_account_registry` (R4), with check-in at most 150 days after capture (rule 4). Other PayPal checkouts use pay-now. |
 | Before PP review | CP authorizes, confirms the quote is still held, and captures before PP-04. PP-04 carries `paymentStatus=CAPTURED_HELD` (R7). |
 | Release trigger | Receptionist approval. PP sends one PP-09 `RELEASE` with `reasonCode=PROVIDER_APPROVED`. |
 | Release mechanism | PayPal Payouts from the platform merchant account to the provider's registered PayPal receiver. |
@@ -237,7 +237,7 @@ and provider registration in §8.8 (`68e0639`). After Team 13 agrees, apply the 
   payout submission, the refund guard, the 150-day limit and the refund deadline.
 - **CP §8.8:** add escrow after release to the `REFUND` row and the payout status mapping to
   `RELEASE`. State that `PAYOUT` is `UNSUPPORTED` for PayPal in M2.
-- **CP D17:** resolved for PayPal by the #104 sandbox run. VNPAY escrow stays disabled.
+- **CP D17:** resolved for PayPal by the #104 sandbox run.
 - **CP D18:** mark as agreed with the cutoff and refund rules from rule 4.
 - **PP §4.7, §4.11 and D18:** the matching rows. After release, `REFUND` is requested.
 - **Provider-Portal `staging` copy** (`Documents/API Contract provider portal.md`): it is still

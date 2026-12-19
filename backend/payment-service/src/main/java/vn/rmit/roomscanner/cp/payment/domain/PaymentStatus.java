@@ -1,0 +1,46 @@
+package vn.rmit.roomscanner.cp.payment.domain;
+
+import java.util.EnumSet;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * Contract §1.4 {@code PaymentTransactionStatus} and the pay-now moves of M2-19. A move that is not listed is
+ * refused, so a webhook or a late reply can never turn a final state into another one. A verified capture may
+ * still leave {@code UNKNOWN_REQUIRES_RECONCILIATION} for {@code SUCCEEDED}, because a real charge is never
+ * ignored, but nothing ever reaches {@code SUCCEEDED} without one.
+ */
+public enum PaymentStatus {
+    CREATED,
+    PAYER_ACTION_REQUIRED,
+    PAYMENT_PENDING,
+    SUCCEEDED,
+    CAPTURED_HELD,
+    FAILED,
+    EXPIRED,
+    VOID_PENDING,
+    VOIDED,
+    REFUND_PENDING,
+    REFUNDED,
+    REFUND_FAILED,
+    UNKNOWN_REQUIRES_RECONCILIATION;
+
+    /** Statuses that block another attempt for the same order (index {@code payment_transaction_one_open}). */
+    public static final Set<PaymentStatus> OPEN =
+            EnumSet.of(CREATED, PAYER_ACTION_REQUIRED, PAYMENT_PENDING, UNKNOWN_REQUIRES_RECONCILIATION);
+
+    private static final Map<PaymentStatus, Set<PaymentStatus>> MOVES = Map.of(
+            CREATED, EnumSet.of(PAYER_ACTION_REQUIRED, FAILED, EXPIRED),
+            PAYER_ACTION_REQUIRED, EnumSet.of(PAYMENT_PENDING, SUCCEEDED, FAILED, EXPIRED,
+                    UNKNOWN_REQUIRES_RECONCILIATION),
+            PAYMENT_PENDING, EnumSet.of(SUCCEEDED, FAILED, UNKNOWN_REQUIRES_RECONCILIATION),
+            UNKNOWN_REQUIRES_RECONCILIATION, EnumSet.of(PAYER_ACTION_REQUIRED, PAYMENT_PENDING, SUCCEEDED, FAILED));
+
+    public boolean canMoveTo(PaymentStatus next) {
+        return MOVES.getOrDefault(this, Set.of()).contains(next);
+    }
+
+    public boolean open() {
+        return OPEN.contains(this);
+    }
+}
