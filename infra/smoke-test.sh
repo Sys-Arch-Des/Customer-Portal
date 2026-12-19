@@ -155,6 +155,10 @@ BOOKING-SERVICE 8005 booking_service $BOOKING_DB_PASSWORD booking_db
 PAYMENT-SERVICE 8006 payment_service $PAYMENT_DB_PASSWORD payment_db
 NOTIFICATION-SERVICE 8007 notification_service $NOTIFICATION_DB_PASSWORD notification_db
 EOF
+  payment_tables="$(psql_as postgres-shared payment_service "$PAYMENT_DB_PASSWORD" payment_db \
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN
+     ('payment_transaction','payment_gateway_event')" 2>/dev/null)"
+  [ "$payment_tables" = "2" ] && pass "Payment core tables ready in payment_db" || fail "Payment core tables missing"
   for n in 1 2; do
     relations="$(psql_as "review-shard-$n" rating_service "$RATING_DB_PASSWORD" "review_shard_$n" \
       "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'
