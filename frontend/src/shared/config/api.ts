@@ -12,6 +12,11 @@ export const API = {
     googleRegister: '/api/v1/auth/google/register',
   },
   currentCustomer: '/api/v1/customers/me',
+  profile: {
+    me: '/api/v1/customers/me',
+    avatarSignature: '/api/v1/customers/me/avatar/upload-signature',
+    avatar: '/api/v1/customers/me/avatar',
+  },
   catalogue: {
     providers: '/api/v1/providers',
     rooms: (id: string) => `/api/v1/providers/${encodeURIComponent(id)}/rooms`,

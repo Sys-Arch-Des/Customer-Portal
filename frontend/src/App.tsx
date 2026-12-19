@@ -4,6 +4,7 @@ import { useSession } from './state/session/useSession';
 import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { QuoteHoldPage, StayDetailsPage } from './pages/BookingPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -39,6 +40,7 @@ export function App() {
           <Route element={<RequireSession />}>
             <Route path="/reviews/new" element={<WriteReviewPage />} />
             <Route path="/reviews/me" element={<MyReviewsPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
           </Route>
           <Route element={<RequireBookingSession />}>
             <Route path="/rooms/:roomId/book" element={<StayDetailsPage />} />

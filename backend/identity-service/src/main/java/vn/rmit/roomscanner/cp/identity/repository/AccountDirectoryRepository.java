@@ -12,6 +12,7 @@ import vn.rmit.roomscanner.cp.identity.domain.DuplicateIdentifierException;
 import vn.rmit.roomscanner.cp.identity.dto.CountryOption;
 import java.time.Duration;
 import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
+import vn.rmit.roomscanner.cp.identity.domain.MigrationState;
 
 @Repository
 public class AccountDirectoryRepository {
@@ -102,6 +103,106 @@ public class AccountDirectoryRepository {
                 .param("userId", userId)
                 .update();
     }
+    
+    public boolean updatePhone(UUID userId, String phoneE164) {
+        try {
+            return jdbc.sql("""
+                    UPDATE account_directory SET phone_e164 = :phone, updated_at = now()
+                    WHERE user_id = :userId AND routing_state = 'ACTIVE'
+                    """)
+                    .param("phone", phoneE164)
+                    .param("userId", userId)
+                    .update() == 1;
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateIdentifierException("phone");
+        }
+    }
+
+    //CP-PROFILE-U02 step 1: freezes the route while the account moves. Login skips a MIGRATING route.
+    //The new phone is reserved here too, so the unique constraint still decides duplicates.
+    //The target and the old phone are recorded so RouteRecovery can finish or undo a move that stopped.
+    public boolean beginMigration(UUID userId, short fromShardId, short toShardId, String phoneE164,
+            String oldPhoneE164) {
+        try {
+            return jdbc.sql("""
+                    UPDATE account_directory
+                    SET routing_state = 'MIGRATING', phone_e164 = :phone, updated_at = now(),
+                        migration_target_shard = :to, migration_old_phone = :oldPhone, migration_started_at = now()
+                    WHERE user_id = :userId AND shard_id = :from AND routing_state = 'ACTIVE'
+                    """)
+                    .param("phone", phoneE164)
+                    .param("to", toShardId)
+                    .param("oldPhone", oldPhoneE164)
+                    .param("userId", userId)
+                    .param("from", fromShardId)
+                    .update() == 1;
+        } catch (DuplicateKeyException e) {
+            throw new DuplicateIdentifierException("phone");
+        }
+    }
+
+    //Step 2: the copy is on the target shard. From here profile, login and refresh use the target shard.
+    public boolean finishMigration(UUID userId, short toShardId) {
+        return jdbc.sql("""
+                UPDATE account_directory
+                SET shard_id = :to, routing_state = 'ACTIVE', updated_at = now(),
+                    migration_target_shard = NULL, migration_old_phone = NULL, migration_started_at = NULL
+                WHERE user_id = :userId AND routing_state = 'MIGRATING'
+                """)
+                .param("to", toShardId)
+                .param("userId", userId)
+                .update() == 1;
+    }
+
+    //The move did not switch: the account stays where it was, with its old phone
+    public void abortMigration(UUID userId, String oldPhoneE164) {
+        jdbc.sql("""
+                UPDATE account_directory
+                SET routing_state = 'ACTIVE', phone_e164 = :phone, updated_at = now(),
+                    migration_target_shard = NULL, migration_old_phone = NULL, migration_started_at = NULL
+                WHERE user_id = :userId AND routing_state = 'MIGRATING'
+                """)
+                .param("phone", oldPhoneE164)
+                .param("userId", userId)
+                .update();
+    }
+
+    //True while the route still belongs to this move. recover checks it again once it holds the source lock.
+    public boolean isMigratingTo(UUID userId, short toShardId) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM account_directory
+                    WHERE user_id = :userId AND routing_state = 'MIGRATING' AND migration_target_shard = :to)
+                """)
+                .param("userId", userId)
+                .param("to", toShardId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    //A move for this account that started longer than {@code timeout} ago, measured with the database clock
+    public Optional<MigrationState> findStaleMigration(UUID userId, Duration timeout) {
+        return jdbc.sql(STALE_MIGRATIONS + " AND user_id = :userId")
+                .param("seconds", timeout.toSeconds())
+                .param("userId", userId)
+                .query(MigrationState.class)
+                .optional();
+    }
+
+    //Every move that stopped, for the scheduled sweep
+    public List<MigrationState> findStaleMigrations(Duration timeout) {
+        return jdbc.sql(STALE_MIGRATIONS + " ORDER BY migration_started_at LIMIT 50")
+                .param("seconds", timeout.toSeconds())
+                .query(MigrationState.class)
+                .list();
+    }
+
+    private static final String STALE_MIGRATIONS = """
+            SELECT user_id, shard_id AS source_shard_id, migration_target_shard AS target_shard_id,
+                   migration_old_phone AS old_phone_e164
+            FROM account_directory
+            WHERE routing_state = 'MIGRATING' AND migration_target_shard IS NOT NULL
+              AND migration_started_at < now() - (:seconds * interval '1 second')
+            """;
 
     public Optional<DirectoryRoute> findRoute(UUID userId) {
         return jdbc.sql("SELECT user_id, shard_id, routing_state FROM account_directory WHERE user_id = :userId")

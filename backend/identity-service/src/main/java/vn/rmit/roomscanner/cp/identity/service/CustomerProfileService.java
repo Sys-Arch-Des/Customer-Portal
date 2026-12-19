@@ -1,23 +1,47 @@
 package vn.rmit.roomscanner.cp.identity.service;
 
+import java.util.Locale;
+import java.util.UUID;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import vn.rmit.roomscanner.cp.identity.domain.CustomerProfile;
+import vn.rmit.roomscanner.cp.identity.domain.DirectoryRoute;
+import vn.rmit.roomscanner.cp.identity.domain.DuplicateIdentifierException;
+import vn.rmit.roomscanner.cp.identity.domain.ProfileChanges;
 import vn.rmit.roomscanner.cp.identity.dto.CustomerProfileResponse;
+import vn.rmit.roomscanner.cp.identity.dto.UpdateProfileRequest;
+import vn.rmit.roomscanner.cp.identity.error.ApiException;
 import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
+import vn.rmit.roomscanner.cp.identity.repository.AccountShard;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.repository.UserAccountRepository;
+import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats;
+import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats.PhoneNumber;
 
 @Service
 public class CustomerProfileService {
+    private static final Logger log = LoggerFactory.getLogger(CustomerProfileService.class);
     private final AccountDirectoryRepository directory;
     private final AccountShardRegistry shards;
     private final UserAccountRepository accounts;
+    private final PassportCipher passportCipher;
+    private final AccountMigrationService migration;
+    private final RouteRecovery recovery;
+
 
     public CustomerProfileService(AccountDirectoryRepository directory, AccountShardRegistry shards,
-            UserAccountRepository accounts) {
+            UserAccountRepository accounts, PassportCipher passportCipher, AccountMigrationService migration,
+            RouteRecovery recovery) {
         this.directory = directory;
         this.shards = shards;
         this.accounts = accounts;
+        this.passportCipher = passportCipher;
+        this.migration = migration;
+        this.recovery = recovery;
     }
 
     //Reads only the account's own shard, found through the directory
@@ -26,5 +50,82 @@ public class CustomerProfileService {
                 .flatMap(route -> accounts.findProfile(shards.get(route.shardId()), claims.userId()))
                 .map(CustomerProfileResponse::of)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
+    }
+
+    //HTTP-07 PATCH (CP-PROFILE-S01, U01): saves the permitted fields on the account's shard and returns the saved account
+    public CustomerProfileResponse update(AccessTokens.Claims claims, UpdateProfileRequest request) {
+        UUID userId = claims.userId();
+        PhoneNumber phone = IdentityFormats.parsePhone(request.phone()).orElseThrow();   // already validated
+        String country = request.countryOfResidence().toUpperCase(Locale.ROOT);
+        short targetShardId = directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
+                HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
+                "Select your country of residence from the list."));
+
+        DirectoryRoute found = directory.findRoute(userId).orElseThrow(AccessTokenGuard::unauthenticated);
+        // A move that is still running answers 503. One that stopped is finished or undone first (review P2).
+        DirectoryRoute route = recovery.settleMigration(found).orElseThrow(() ->
+                ApiException.unavailable("Your account is being updated. Try again in a moment."));
+                
+        AccountShard shard = shards.get(route.shardId());
+        CustomerProfile current = accounts.findProfile(shard, userId)
+                .orElseThrow(AccessTokenGuard::unauthenticated);
+
+        // Encrypt before anything is written, so a failure here leaves nothing behind
+        String passport = request.passportNumber();
+        boolean keepPassport = passport == null;
+        ProfileChanges changes = new ProfileChanges(phone.dialCode(), phone.nationalNumber(), country,
+                request.birthday(), keepPassport, keepPassport ? null : passportCipher.encrypt(passport));
+
+        String oldPhone = current.phoneDialCode() + current.phoneNumber();
+        if (targetShardId != route.shardId()) {
+            // CP-PROFILE-U02: the country decides the shard, so the whole account moves
+            try {
+                migration.migrate(userId, current.email(), route.shardId(), targetShardId, oldPhone, changes);
+            } catch (DuplicateIdentifierException duplicate) {
+                throw phoneInUse();
+            }
+            return accounts.findProfile(shards.get(targetShardId), userId)
+                    .map(CustomerProfileResponse::of)
+                    .orElseThrow(AccessTokenGuard::unauthenticated);
+        }
+
+        boolean phoneChanged = !oldPhone.equals(phone.e164());
+        if (phoneChanged) {
+            // The directory owns phone uniqueness across shards, so it is updated first
+            try {
+                if (!directory.updatePhone(userId, phone.e164())) {
+                    throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
+                }
+            } catch (DuplicateIdentifierException duplicate) {
+                throw phoneInUse();
+            }
+        }
+
+        try {
+            if (!accounts.updateProfile(shard, userId, changes)) {
+                // A move in another tab took the account off this shard while we waited (review P3)
+                throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
+            }
+        } catch (RuntimeException shardFailure) {
+            if (phoneChanged) {
+                // Give the old phone back, so phone login still finds the account
+                try {
+                    directory.updatePhone(userId, oldPhone);
+                } catch (RuntimeException rollbackFailure) {
+                    log.error("Could not restore the directory phone for {}: {}", userId,
+                            rollbackFailure.getClass().getSimpleName());
+                }
+            }
+            throw shardFailure;
+        }
+
+        return accounts.findProfile(shard, userId)
+                .map(CustomerProfileResponse::of)
+                .orElseThrow(AccessTokenGuard::unauthenticated);
+    }
+
+    private static ApiException phoneInUse() {
+        return ApiException.fieldError(HttpStatus.CONFLICT, "PHONE_ALREADY_IN_USE", "phone",
+                "This phone number is already registered.");
     }
 }

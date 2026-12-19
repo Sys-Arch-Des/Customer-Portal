@@ -19,7 +19,10 @@ export function HomePage() {
         {restoreStatus === 'restoring' ? (
           <span role="status">Restoring your session…</span>
         ) : isAuthenticated ? (
-          <Link to="/logout">Sign out</Link>
+          <>
+            <Link to="/profile">My profile</Link>{' · '}
+            <Link to="/logout">Sign out</Link>
+          </>
         ) : (
           <>
             <Link to="/login">Sign in</Link>{' · '}

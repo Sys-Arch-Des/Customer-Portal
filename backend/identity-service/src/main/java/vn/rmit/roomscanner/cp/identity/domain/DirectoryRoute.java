@@ -10,4 +10,8 @@ public record  DirectoryRoute(UUID userId, short shardId, String routingState) {
     public boolean isPending() {
         return "PENDING".equals(routingState);
     }
+
+    public boolean isMigrating() {
+        return "MIGRATING".equals(routingState);
+    }
 }
