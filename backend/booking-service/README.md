@@ -6,7 +6,7 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | Route under `/api/v1` | Contract | Behaviour |
 | --- | --- | --- |
 | POST `/booking-quotes` | HTTP-18, PP-08 | Quote and hold the rooms. `200` with PP's price and `expiresAt`. |
-| POST `/booking-quotes/{quoteId}/release` | PP-10 (CP REST addition) | The customer abandons a held quote before checkout. `202`. |
+| POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
 | POST `/bookings` | HTTP-19 | Create the order and start the PayPal pay-now checkout. Needs `Idempotency-Key`. `202`. |
 
 ## HTTP-18 · quote and hold
