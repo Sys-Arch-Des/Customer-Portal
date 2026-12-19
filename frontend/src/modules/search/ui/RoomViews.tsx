@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { RatingInputUI } from '../../../headless/rating-input';
 import { amenities, criteriaQuery, fitsStay, roomTypes, searchError, type Criteria } from '../criteria';
 import { useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
@@ -65,6 +66,12 @@ export function ProviderRooms({ id, criteria }: ListingProps) {
           <p>{guests(criteria)}</p>
           <hr />
           <p>Guest rating <strong>{provider.overallRating == null ? 'No ratings yet' : provider.overallRating + ' / 5'}</strong></p>
+          {provider.overallRating != null && (
+            <RatingInputUI variant="summary" value={provider.overallRating}
+              label={provider.overallRating + ' out of 5 stars'} starClassName="review-card__star" />
+          )}
+          <Link className="stay-back" to={'/providers/' + encodeURIComponent(id) + '/reviews?' + query}
+            state={{ providerName: provider.name }}>Read guest reviews</Link>
           <p>Prices are estimates for the selected dates and number of rooms.</p>
         </aside>
       </div>

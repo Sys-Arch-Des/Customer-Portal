@@ -25,9 +25,17 @@ export function useRatingInput({ value, onChange, readOnly = false }: UseRatingI
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (readOnly) return;
-    const current = value ?? 0;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowUp') select(Math.min(5, current + 1));
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') select(Math.max(1, current - 1));
+    const current = value ?? 1;
+    const keys: Record<string, number> = {
+      ArrowRight: Math.min(5, current + 1), ArrowUp: Math.min(5, current + 1),
+      ArrowLeft: Math.max(1, current - 1), ArrowDown: Math.max(1, current - 1),
+      Home: 1, End: 5,
+    };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    setHover(null);
+    select(keys[event.key]);
+    event.currentTarget.querySelectorAll('button')[keys[event.key] - 1]?.focus();
   };
 
   return {

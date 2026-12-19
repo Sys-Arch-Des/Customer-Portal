@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
-import { RatingInputUI } from '../../../headless/rating-input/RatingInputUI';
+import { ReviewCard } from '../../../headless/review-card/ReviewCard';
 import { useSelect, type SelectOption } from '../../../headless/select/useSelect';
 import { useTextField } from '../../../headless/text-field/useTextField';
 import { useMyReviews } from '../hooks/useMyReviews';
 import type { MyReview } from '../services/reviewService';
+import { ReviewForm } from './ReviewForm';
 import '../../../shared/styles/auth-fonts.css';
 import './my-reviews.css';
 
@@ -33,7 +34,8 @@ function ArchiveButton({ disabled, busy, onRequestArchive }: {
 }
 
 export function MyReviewsList() {
-  const { reviews, loading, loadingMore, hasMore, error, archivingReviewId, reload, loadMore, archive } = useMyReviews();
+  const { reviews, replaceReview, loading, loadingMore, hasMore, error, archivingReviewId, reload, loadMore, archive } = useMyReviews();
+  const [editing, setEditing] = useState<MyReview | null>(null);
   const [query, setQuery] = useState('');
   const [rating, setRating] = useState('all');
   const [reviewToArchive, setReviewToArchive] = useState<MyReview | null>(null);
@@ -114,15 +116,25 @@ export function MyReviewsList() {
     });
   }, [query, rating, reviews]);
 
+  if (editing) return (
+    <ReviewForm target={{ review: editing, onSaved: saved => {
+      replaceReview(saved);
+      setEditing(null);
+    } }} onCancel={refresh => {
+      if (refresh) void reload();
+      setEditing(null);
+    }} />
+  );
+
   return (
-    <section className="my-reviews" aria-labelledby="my-reviews-title">
+    <section className="reviews my-reviews" aria-labelledby="my-reviews-title">
       <header className="my-reviews__header">
         <div>
           <p className="my-reviews__eyebrow">Your stays</p>
           <h1 id="my-reviews-title">My reviews</h1>
           <p>Read and manage the feedback you have shared.</p>
         </div>
-        <Link className="my-reviews__back" to="/">RoomScanner home</Link>
+        <Link className="review-primary" to="/reviews/new">Write a review</Link>
       </header>
 
       <div className="my-reviews__filters" aria-label="Filter reviews">
@@ -161,26 +173,16 @@ export function MyReviewsList() {
       ) : (
         <ul className="my-reviews__list">
           {visibleReviews.map((review) => (
-            <li className="review-card" key={review.reviewId}>
-              <div className="review-card__main">
-                <div className="review-card__heading">
-                  <h2>{review.providerName}</h2>
-                  <time dateTime={review.createdAt}>{new Date(review.createdAt).toLocaleDateString()}</time>
-                </div>
-                <RatingInputUI
-                  label={`${review.overall} out of 5 stars`}
-                  value={review.overall}
-                  readOnly
-                  className="review-card__rating"
-                  starClassName="review-card__star"
+            <li key={review.reviewId}>
+              <ReviewCard {...review} title={review.providerName}>
+                <button type="button" disabled={archivePending || loadingMore}
+                  onClick={() => { setArchiveConfirmed(false); setEditing(review); }}>Edit review</button>
+                <ArchiveButton
+                  disabled={archivePending || loadingMore}
+                  busy={archivingReviewId === review.reviewId}
+                  onRequestArchive={() => requestArchive(review)}
                 />
-                {review.comment && <p className="review-card__comment">{review.comment}</p>}
-              </div>
-              <ArchiveButton
-                disabled={archivePending || loadingMore}
-                busy={archivingReviewId === review.reviewId}
-                onRequestArchive={() => requestArchive(review)}
-              />
+              </ReviewCard>
             </li>
           ))}
         </ul>
