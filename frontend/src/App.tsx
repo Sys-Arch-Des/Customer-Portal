@@ -3,7 +3,7 @@ import { SessionProvider } from './state/session/SessionProvider';
 import { useSession } from './state/session/useSession';
 import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
-import { MyReviewsPage } from './pages/MyReviewsPage';
+import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
 import { ProfilePage } from './pages/ProfilePage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -28,7 +28,9 @@ export function App() {
           <Route path="/search" element={<SearchPage />} />
           <Route path="/providers/:providerId/rooms" element={<ProviderRoomsPage />} />
           <Route path="/rooms/:roomId" element={<RoomDetailPage />} />
+          <Route path="/providers/:providerId/reviews" element={<ProviderReviewsPage />} />
           <Route element={<RequireSession />}>
+            <Route path="/reviews/new" element={<WriteReviewPage />} />
             <Route path="/reviews/me" element={<MyReviewsPage />} />
             <Route path="/profile" element={<ProfilePage />} />
           </Route>

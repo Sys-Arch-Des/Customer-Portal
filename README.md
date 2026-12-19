@@ -14,6 +14,8 @@ Customer Portal subsystem of RoomScanner. Ultimo backend (Spring Boot microservi
 API contract: [Sys-Arch-Des/API_CONTRACT_SQUAD7](https://github.com/Sys-Arch-Des/API_CONTRACT_SQUAD7) ·
 Board: [Customer Portal - Team 14](https://github.com/orgs/Sys-Arch-Des/projects/7)
 
+[Customer Portal data model](docs/data-model/README.md) · [Editable Squad 7 ERD](docs/data-model/RoomScanner-Squad7-M2.drawio)
+
 ## Repository layout
 
 ```

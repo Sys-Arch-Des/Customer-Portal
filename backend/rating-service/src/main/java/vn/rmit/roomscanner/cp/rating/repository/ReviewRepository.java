@@ -65,7 +65,7 @@ public class ReviewRepository {
         try {
             return shard.transaction().execute(status -> {
                 Written created = insert(shard, id, stay, input);
-                shards.locate(id, stay.customerId(), shard.id());
+                shards.locate(id, stay.customerId(), shard.id(), stay.platformId(), stay.providerId());
                 return created;
             });
         } catch (DataAccessException | TransactionException failure) {

@@ -93,5 +93,10 @@ export function useMyReviews() {
     }
   }, []);
 
-  return { reviews, loading, loadingMore, hasMore: nextCursor !== null, error, archivingReviewId, reload, loadMore, archive };
+  function replaceReview(saved: MyReview) {
+    setReviews(current => current.map(item => item.reviewId === saved.reviewId ? saved : item));
+    setError(null);
+  }
+
+  return { reviews, replaceReview, loading, loadingMore, hasMore: nextCursor !== null, error, archivingReviewId, reload, loadMore, archive };
 }

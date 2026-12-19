@@ -12,7 +12,7 @@ let root: Root;
 function review(reviewId: string, providerName: string, overall: number): MyReview {
   return {
     reviewId, providerId: 'provider-' + reviewId, providerName, overall,
-    comment: null, createdAt: '2026-12-01T10:00:00Z',
+    comment: null, categoryRatings: [], createdAt: '2026-12-01T10:00:00Z',
   };
 }
 
