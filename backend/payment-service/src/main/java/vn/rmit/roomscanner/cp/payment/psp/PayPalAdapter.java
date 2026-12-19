@@ -99,12 +99,19 @@ public class PayPalAdapter implements PspAdapter {
     }
 
     @Override
-    public CaptureResult capture(String orderReference, String requestId) {
+    public CaptureResult capture(String orderReference, String requestId, Instant sendBefore) {
+        // The token may need an OAuth round trip first; the deadline is checked after it, right before the POST.
+        String bearer = token();
+        if (!clock.instant().isBefore(sendBefore)) {
+            throw new CaptureDeadlinePassed();
+        }
         try {
             JsonNode order = send("capture order", () -> paypal.post()
                     .uri("/v2/checkout/orders/{id}/capture", orderReference)
                     .headers(h -> {
-                        write(h, requestId);
+                        h.setBearerAuth(bearer);
+                        h.setContentType(MediaType.APPLICATION_JSON);
+                        h.set("PayPal-Request-Id", requestId);
                         h.set("Prefer", "return=representation");
                     })
                     .body("{}").retrieve().body(String.class));

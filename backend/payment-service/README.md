@@ -59,6 +59,10 @@ The return link, the cancel link and verified webhooks all go through `Settlemen
 | Timeout, connection error, 5xx, 429, our 401/403 | `UNKNOWN_REQUIRES_RECONCILIATION` | Never success or failure. A later trigger retries the same capture request ID. |
 | `COMPLETED` with another amount | `UNKNOWN_REQUIRES_RECONCILIATION` | `AMOUNT_MISMATCH`; never handed to Booking. |
 
+- CP sends a capture POST only while at least `cp.payment.capture-margin` (2 s) of the hold is left. The adapter
+  checks this deadline again after any OAuth token refresh, right before the POST. If it passed during the refresh,
+  a first capture is not sent and the attempt expires (`CHECKOUT_EXPIRED`, nothing was charged); a retry of an
+  earlier unconfirmed capture only reads the order.
 - CP sends a capture POST only before `payBy`. After it, an attempt whose capture was requested but not confirmed
   (an unknown answer, or a crash after the request was marked) is only read with `GET /v2/checkout/orders/{id}`: a
   capture PayPal already took is verified as usual, and an order without one stays

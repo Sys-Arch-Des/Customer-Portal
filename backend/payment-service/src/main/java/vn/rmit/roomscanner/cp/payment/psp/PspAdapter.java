@@ -32,8 +32,14 @@ public interface PspAdapter {
      */
     CheckoutSession createCheckout(CheckoutCommand command);
 
-    /** Captures an approved order. Retrying with the same {@code requestId} never captures twice. */
-    CaptureResult capture(String orderReference, String requestId);
+    /**
+     * Captures an approved order. Retrying with the same {@code requestId} never captures twice.
+     *
+     * @param sendBefore the POST is sent only if this instant has not passed once the adapter is ready to send
+     *                   (after any OAuth refresh)
+     * @throws CaptureDeadlinePassed the deadline passed first; nothing was sent by this call
+     */
+    CaptureResult capture(String orderReference, String requestId, Instant sendBefore);
 
     /**
      * Reads the order and any capture on it, without capturing. Used after the hold ended, when CP may only verify
@@ -91,6 +97,13 @@ public interface PspAdapter {
     final class PspUnavailable extends RuntimeException {
         public PspUnavailable(String message, Throwable cause) {
             super(message, cause);
+        }
+    }
+
+    /** The capture deadline passed before the POST could be sent. This call sent nothing. */
+    final class CaptureDeadlinePassed extends RuntimeException {
+        public CaptureDeadlinePassed() {
+            super("capture deadline passed before dispatch");
         }
     }
 

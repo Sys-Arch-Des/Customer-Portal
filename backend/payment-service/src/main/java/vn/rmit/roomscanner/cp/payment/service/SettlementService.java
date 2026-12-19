@@ -1,6 +1,8 @@
 package vn.rmit.roomscanner.cp.payment.service;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -11,6 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
+import vn.rmit.roomscanner.cp.payment.config.PaymentProperties;
 import vn.rmit.roomscanner.cp.payment.domain.FailureCause;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.messaging.PaymentEvents;
@@ -55,9 +58,11 @@ public class SettlementService {
     private final OutboxWriter outbox;
     private final TransactionTemplate transaction;
     private final Clock clock;
+    private final Duration captureMargin;
 
     public SettlementService(PaymentRepository payments, AdapterRegistry registry, OutboxWriter outbox,
-                             TransactionTemplate transaction, Clock clock) {
+                             TransactionTemplate transaction, Clock clock, PaymentProperties properties) {
+        this.captureMargin = properties.captureMargin();
         this.payments = payments;
         this.registry = registry;
         this.outbox = outbox;
@@ -96,19 +101,34 @@ public class SettlementService {
             return new Outcome(payments.find(paymentId).orElseThrow(), true);
         }
         PspAdapter adapter = registry.adapter(plan.payment().gateway());
+        Step step = plan.step();
         CaptureResult result;
         try {
-            result = switch (plan.step()) {
-                case CAPTURE -> adapter.capture(plan.payment().pspOrderReference(), "cp-" + paymentId + "-capture");
-                case QUERY_ORDER -> adapter.queryOrder(plan.payment().pspOrderReference());
-                default -> adapter.queryCapture(plan.payment().pspCaptureReference());
-            };
+            try {
+                result = switch (step) {
+                    case CAPTURE -> adapter.capture(plan.payment().pspOrderReference(), "cp-" + paymentId + "-capture",
+                            captureDeadline(plan.payment()));
+                    case QUERY_ORDER -> adapter.queryOrder(plan.payment().pspOrderReference());
+                    default -> adapter.queryCapture(plan.payment().pspCaptureReference());
+                };
+            } catch (PspAdapter.CaptureDeadlinePassed late) {
+                if (plan.firstCapture()) {
+                    // No capture POST was ever sent for this attempt: nothing can have been charged.
+                    PaymentRecord expired = transaction.execute(status -> expireUncaptured(paymentId));
+                    return new Outcome(expired, true);
+                }
+                // An earlier POST may have reached PayPal: only read the order.
+                log.warn("Hold ended before the capture retry for payment {}; reading the order", paymentId);
+                step = Step.QUERY_ORDER;
+                result = adapter.queryOrder(plan.payment().pspOrderReference());
+            }
         } catch (PspUnavailable unavailable) {
-            log.warn("No PayPal answer for payment {} ({}): {}", paymentId, plan.step(), unavailable.getMessage());
+            log.warn("No PayPal answer for payment {} ({}): {}", paymentId, step, unavailable.getMessage());
             result = CaptureResult.unresolved(null);
         }
         CaptureResult answer = result;
-        PaymentRecord after = transaction.execute(status -> apply(paymentId, answer, plan.step()));
+        Step applied = step;
+        PaymentRecord after = transaction.execute(status -> apply(paymentId, answer, applied));
         return new Outcome(after, answer.kind() != CaptureResult.Kind.UNRESOLVED);
     }
 
@@ -122,33 +142,59 @@ public class SettlementService {
         return closed;
     }
 
+    /** The last instant a capture POST may be sent: {@code payBy} minus the network margin. */
+    private Instant captureDeadline(PaymentRecord payment) {
+        return payment.payBy().minus(captureMargin);
+    }
+
+    /** First capture of this attempt was never sent because the hold ended during the OAuth refresh. */
+    private PaymentRecord expireUncaptured(UUID paymentId) {
+        PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+        if (payment.status() == PaymentStatus.PAYER_ACTION_REQUIRED) {
+            payments.close(paymentId, PaymentStatus.EXPIRED, FailureCause.CHECKOUT_EXPIRED, null);
+            log.info("Payment {} expired before its capture could be sent", paymentId);
+        }
+        return payments.find(paymentId).orElseThrow();
+    }
+
     private Plan plan(PaymentRecord payment) {
-        boolean holdEnded = !clock.instant().isBefore(payment.payBy());
-        Step step = switch (payment.status()) {
+        Instant now = clock.instant();
+        boolean holdEnded = !now.isBefore(payment.payBy());
+        // A capture POST also needs the network margin; inside it only a read is allowed.
+        boolean noCaptureWindow = !now.isBefore(captureDeadline(payment));
+        switch (payment.status()) {
             case PAYER_ACTION_REQUIRED -> {
                 if (payment.captureRequestedAt() == null) {
-                    if (holdEnded) {
+                    if (holdEnded || noCaptureWindow) {
+                        // No capture POST was ever sent, so nothing was charged.
                         payments.close(payment.paymentId(), PaymentStatus.EXPIRED, FailureCause.CHECKOUT_EXPIRED,
                                 null);
-                        yield Step.DONE;
+                        return new Plan(Step.DONE, payment, false);
                     }
                     payments.markCaptureRequested(payment.paymentId());
-                    yield Step.CAPTURE;
+                    return new Plan(Step.CAPTURE, payment, true);
                 }
                 // A capture was requested but may never have been sent (crash after the mark).
-                yield holdEnded ? Step.QUERY_ORDER : Step.CAPTURE;
+                return new Plan(noCaptureWindow ? Step.QUERY_ORDER : Step.CAPTURE, payment, false);
             }
             // A capture was sent but its answer is unknown. Before the deadline the same request ID returns PayPal's
             // first answer; after it CP only reads the order, because PayPal may never have received that request.
-            case UNKNOWN_REQUIRES_RECONCILIATION -> payment.pspCaptureReference() != null ? Step.QUERY
-                    : holdEnded ? Step.QUERY_ORDER : Step.CAPTURE;
-            case PAYMENT_PENDING -> Step.QUERY;
-            default -> Step.DONE;
-        };
-        return new Plan(step, payment);
+            case UNKNOWN_REQUIRES_RECONCILIATION -> {
+                Step step = payment.pspCaptureReference() != null ? Step.QUERY
+                        : noCaptureWindow ? Step.QUERY_ORDER : Step.CAPTURE;
+                return new Plan(step, payment, false);
+            }
+            case PAYMENT_PENDING -> {
+                return new Plan(Step.QUERY, payment, false);
+            }
+            default -> {
+                return new Plan(Step.DONE, payment, false);
+            }
+        }
     }
 
-    private record Plan(Step step, PaymentRecord payment) {
+    /** {@code firstCapture}: this plan set {@code capture_requested_at}, so no capture POST was ever sent before. */
+    private record Plan(Step step, PaymentRecord payment, boolean firstCapture) {
     }
 
     private PaymentRecord apply(UUID paymentId, CaptureResult result, Step step) {

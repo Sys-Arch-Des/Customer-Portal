@@ -50,6 +50,7 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
         "cp.payment.frontend-base-url=https://app.example",
         "cp.payment.callback-base-url=https://app.example",
         "cp.payment.expiry-sweep=1h",
+        "cp.payment.capture-margin=200ms",
         "cp.payment.paypal.client-id=" + PayPalStub.CLIENT_ID,
         "cp.payment.paypal.client-secret=" + PayPalStub.CLIENT_SECRET,
         "cp.payment.paypal.webhook-id=" + PayPalStub.WEBHOOK_ID,
@@ -157,6 +158,9 @@ class PaymentFlowTests {
 
     @Autowired
     private javax.sql.DataSource dataSource;
+
+    @Autowired
+    private vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter payPalAdapter;
 
     private UUID customer;
     private UUID order;
@@ -526,6 +530,45 @@ class PaymentFlowTests {
     }
 
     @Test
+    void aHoldThatEndsDuringTheOAuthRefreshSendsNoCapture() throws Exception {
+        String paymentId = openCheckout();
+        String capturePath = "/v2/checkout/orders/" + orderRef(paymentId) + "/capture";
+        // The callback is on time, but the token must be refreshed and PayPal's OAuth answers slowly.
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() + interval '600 milliseconds' "
+                + "WHERE payment_id = ?::uuid", paymentId);
+        forceTokenRefresh();
+        PAYPAL.tokenDelayMillis = 800;
+
+        returnFromPayPal(paymentId);
+
+        assertThat(PAYPAL.count("POST", capturePath)).as("no capture after the deadline").isZero();
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.data.failureCode").value("CHECKOUT_EXPIRED"));
+        assertThat(outboxEvents()).isZero();
+
+        // A retry of an earlier unconfirmed capture is not sent either: CP only reads the order.
+        order = UUID.randomUUID();
+        String retried = openCheckout();
+        String retriedPath = "/v2/checkout/orders/" + orderRef(retried) + "/capture";
+        PAYPAL.capture = PayPalStub.Capture.ERROR;
+        returnFromPayPal(retried);
+        assertThat(PAYPAL.count("POST", retriedPath)).isEqualTo(1);
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() + interval '600 milliseconds' "
+                + "WHERE payment_id = ?::uuid", retried);
+        PAYPAL.capture = PayPalStub.Capture.COMPLETED;
+        forceTokenRefresh();
+        PAYPAL.tokenDelayMillis = 800;
+
+        returnFromPayPal(retried);
+
+        assertThat(PAYPAL.count("POST", retriedPath)).as("no second capture POST").isEqualTo(1);
+        assertThat(PAYPAL.count("GET", "/v2/checkout/orders/" + orderRef(retried))).isEqualTo(1);
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        assertThat(outboxEvents()).isZero();
+    }
+
+    @Test
     void aChargeTakenBeforeTheHoldEndedIsStillVerifiedAfterIt() throws Exception {
         String paymentId = openCheckout();
         PAYPAL.capture = PayPalStub.Capture.SLOW_COMPLETED;
@@ -613,6 +656,11 @@ class PaymentFlowTests {
     private String openCheckout() throws Exception {
         MvcResult result = checkout(4500, "USD").andExpect(status().isCreated()).andReturn();
         return tree(result.getResponse().getContentAsString()).path("cpPaymentId").asText();
+    }
+
+    /** Makes the adapter's next PayPal call fetch a new OAuth token. */
+    private void forceTokenRefresh() {
+        org.springframework.test.util.ReflectionTestUtils.setField(payPalAdapter, "tokenExpiresAt", Instant.EPOCH);
     }
 
     private void expireHold(String paymentId) {

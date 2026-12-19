@@ -18,6 +18,8 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param frontendBaseUrl  where the PayPal return handler sends the browser ({@code /payments/{paymentId}})
  * @param callbackBaseUrl  public origin that reaches the Gateway; PayPal's return and cancel URLs start here
  * @param expirySweep      how often unapproved attempts past {@code payBy} are marked {@code EXPIRED}
+ * @param captureMargin    a capture POST is sent only while at least this much of the hold is left, so PayPal
+ *                         receives it before {@code payBy} despite network delay
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
@@ -27,6 +29,7 @@ public record PaymentProperties(
         @DefaultValue("http://localhost:5173") URI frontendBaseUrl,
         @DefaultValue("http://localhost:5173") URI callbackBaseUrl,
         @DefaultValue("30s") Duration expirySweep,
+        @DefaultValue("2s") Duration captureMargin,
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking) {

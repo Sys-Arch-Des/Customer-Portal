@@ -46,6 +46,7 @@ final class PayPalStub {
     volatile int createStatus = 201;
     volatile Capture capture = Capture.COMPLETED;
     volatile long slowMillis = 1_500;
+    volatile long tokenDelayMillis = 0;
 
     PayPalStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -62,6 +63,7 @@ final class PayPalStub {
         calls.clear();
         createStatus = 201;
         capture = Capture.COMPLETED;
+        tokenDelayMillis = 0;
     }
 
     long count(String method, String pathPrefix) {
@@ -87,6 +89,9 @@ final class PayPalStub {
                         || !body.contains("grant_type=client_credentials")) {
                     send(exchange, 401, "{\"error\":\"invalid_client\"}");
                     return;
+                }
+                if (tokenDelayMillis > 0) {
+                    Thread.sleep(tokenDelayMillis);   // a slow OAuth refresh
                 }
                 send(exchange, 200, "{\"access_token\":\"" + TOKEN + "\",\"token_type\":\"Bearer\",\"expires_in\":32400}");
                 return;
