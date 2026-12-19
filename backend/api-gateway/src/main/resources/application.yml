@@ -37,7 +37,8 @@ spring:
             - id: payment
               uri: lb://payment-service
               predicates:
-                - Path=/api/v1/payments/**, /api/v1/bookings/*/payment-attempts
+                # payment-callbacks is public (PublicRoutes): PayPal's return/cancel links and webhook (M2-19).
+                - Path=/api/v1/payments/**, /api/v1/bookings/*/payment-attempts, /api/v1/payment-callbacks/**
             - id: rating
               uri: lb://rating-service
               predicates:

@@ -1,0 +1,58 @@
+package vn.rmit.roomscanner.cp.payment.dto;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+
+import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
+
+/** REST shapes of HTTP-28, HTTP-29 and the internal Booking call. */
+public final class Payments {
+    private Payments() {
+    }
+
+    /** ISO 4217 currency with an integer amount in minor units (contract §1.4 {@code Money}). */
+    public record Money(Long amount, String currency) {
+    }
+
+    /** Booking → Payment: open the first PayPal attempt of an order (booking-service README). */
+    public record BookingPaymentRequest(UUID orderId, UUID customerId, String attemptKey, String purpose,
+                                        String paymentProvider, Money amount, Instant payBy) {
+    }
+
+    /** Reply to Booking, unwrapped: Booking reads these fields at the top level. */
+    public record Checkout(UUID cpPaymentId, String paymentProvider, String paymentStatus, String checkoutUrl,
+                           Instant expiresAt) {
+    }
+
+    /**
+     * HTTP-28 {@code data}. {@code unavailableReason} is {@code AMOUNT_BELOW_MINIMUM} or
+     * {@code CURRENCY_NOT_SUPPORTED} when {@code items} is empty for that reason, otherwise null.
+     */
+    public record ProviderList(List<AdapterRegistry.Option> items, String unavailableReason) {
+    }
+
+    /**
+     * HTTP-29 {@code data}. {@code failureCode} and {@code failureMessage} give the exact cause of a failed or
+     * expired attempt; {@code checkoutUrl} is present only while PayPal waits for the buyer.
+     */
+    public record PaymentView(UUID paymentId, String businessType, UUID businessId, String provider, String status,
+                              Money baseAmount, Money gatewayAmount, Instant authorizedAt, Instant capturedAt,
+                              String failureCode, String failureMessage, String checkoutUrl, Instant expiresAt) {
+    }
+
+    public record Envelope<T>(T data) {
+    }
+
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record ApiError(String code, String message, boolean retryable, List<FieldError> fieldErrors) {
+    }
+
+    public record FieldError(String field, String message) {
+    }
+
+    public record ErrorEnvelope(ApiError error) {
+    }
+}

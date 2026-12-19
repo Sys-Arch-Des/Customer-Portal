@@ -451,6 +451,29 @@ class BookingFlowTests {
     }
 
     @Test
+    void paymentReadsTheStoredQuoteAmountOnlyForItsCustomer() throws Exception {
+        String customer = UUID.randomUUID().toString();
+        JsonNode quote = data(quote(customer, stay("room-p", 1, 2, 0, null)));
+        String quoteId = quote.path("quoteId").asText();
+
+        MockHttpServletResponse read = perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .get("/internal/v1/booking-quotes/" + quoteId).param("customerId", customer));
+        assertThat(read.getStatus()).isEqualTo(200);
+        JsonNode body = json.readTree(read.getContentAsString());
+        assertThat(body.path("holdStatus").asText()).isEqualTo("HELD");
+        assertThat(body.path("totalAmount")).isEqualTo(quote.path("totalAmount"));
+        assertThat(body.path("expiresAt").asText()).isEqualTo(quote.path("expiresAt").asText());
+
+        assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-quotes/" + quoteId).param("customerId", UUID.randomUUID().toString()))
+                .getStatus()).isEqualTo(404);
+        assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-quotes/no-such-quote").param("customerId", customer))
+                .getStatus()).isEqualTo(404);
+    }
+
+    @Test
     void anExpiredOrForeignQuoteCannotBeOrdered() throws Exception {
         String customer = UUID.randomUUID().toString();
         JsonNode quote = data(quote(customer, stay("room-i", 1, 2, 0, null)));

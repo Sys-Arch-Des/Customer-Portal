@@ -14,12 +14,43 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  jackson:
+    deserialization:
+      # 45.5 minor units is an error, not 45.
+      accept-float-as-int: false
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: payment-service
+      # Machine 4 grants CP consumer groups by the rs.cp. prefix only.
+      group-id: rs.cp.payment
       auto-offset-reset: earliest
       enable-auto-commit: false
+
+cp:
+  payment:
+    # The PayPal return handler redirects the browser to <frontend>/payments/<paymentId> (page: M2-42).
+    frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
+    # Public origin of the Gateway routes; the SPA's nginx and the Vite dev server proxy /api to the Gateway.
+    callback-base-url: ${PAYMENT_CALLBACK_BASE_URL:${FRONTEND_BASE_URL:http://localhost:5173}}
+    providers:
+      paypal:
+        enabled: ${PAYPAL_ENABLED:true}
+        purposes: [BOOKING, MEMBERSHIP]
+        currencies: [USD]
+        countries: [VN, TH]
+        # Only what M2-19 implements. AUTHORIZE, CAPTURE, REFUND and PAYOUT are added with the code that runs them.
+        capabilities: [PAY_NOW]
+        # D23: USD 1.00, to be confirmed in the sandbox.
+        minimum-amounts:
+          USD: 100
+    # HTTP-28 for a booking reads the stored quote from Booking (Eureka).
+    booking:
+      base-url: ${BOOKING_SERVICE_URL:http://booking-service}
+    paypal:
+      base-url: ${PAYPAL_BASE_URL:https://api-m.sandbox.paypal.com}
+      client-id: ${PAYPAL_CLIENT_ID:}
+      client-secret: ${PAYPAL_CLIENT_SECRET:}
+      webhook-id: ${PAYPAL_WEBHOOK_ID:}
 
 eureka:
   client:
