@@ -170,3 +170,23 @@ it.each([
   expect(document.body.textContent?.includes('Unavailable for your dates')).toBe(!fits);
   expect(document.body.textContent?.includes('$340.00')).toBe(fits);
 });
+
+it('shows the catalogue summary and paged public reviews without owner actions', async () => {
+  const guest = { reviewId: 'a', customerName: 'Guest', overall: 4, comment: 'Lovely', createdAt: '2026-01-14' };
+  request.mockResolvedValueOnce(result({ provider, rooms: [room] }))
+    .mockResolvedValueOnce(result({ items: [guest], nextCursor: 'second' }))
+    .mockResolvedValueOnce(result({ items: [{ ...guest, reviewId: 'b', comment: 'Comfy' }], nextCursor: null }));
+  await open('/providers/p-1/rooms?' + query);
+  const summary = document.querySelector('[data-variant="summary"]')!;
+  expect(summary.getAttribute('aria-label')).toBe('4.8 out of 5 stars');
+  expect(Number((summary.lastElementChild as HTMLElement).style.getPropertyValue('--fill'))).toBeCloseTo(0.8);
+  await click('a[href*="/reviews?"]');
+  expect(url(1).pathname).toBe('/api/v1/providers/p-1/reviews');
+  expect(document.body.textContent).toContain('Lovely');
+  await click('.reviews > button');
+  expect(url(2).searchParams.get('cursor')).toBe('second');
+  expect(document.querySelectorAll('.review-card')).toHaveLength(2);
+  expect(document.body.textContent).toContain('Comfy');
+  expect(document.querySelector('.review-card__actions')).toBeNull();
+  expect(document.querySelector('.reviews [role="radio"]')).toBeNull();
+});

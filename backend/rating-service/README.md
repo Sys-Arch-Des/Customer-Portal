@@ -31,7 +31,7 @@ all category scores. Booking, provider and customer references are immutable.
 | Database | Relation | Key and purpose |
 | --- | --- | --- |
 | review_directory | provider_review_shard | (platform_id, provider_id) → shard_id, 1 or 2 |
-| review_directory | review_locator | review_id → customer_id, shard_id. Indexed by customer and shard |
+| review_directory | review_locator | review_id → customer_id, shard_id, platform_id, provider_id. Indexed by (customer_id, shard_id) for My Reviews and by (platform_id, provider_id) for the [provider FK](../../docs/data-model/README.md#rating-foreign-key-and-upgrade). |
 | review_directory | feedback_option | option_id → category, star_group, label |
 | review_directory | review_eligibility | source_booking_id → verified stay fixture, customer, platform, provider, eligibility instant and version |
 | review_shard_1 and review_shard_2 | review_record | review_id → provider, customer, booking, version, overall, comment, category_ratings JSONB and timestamps |
