@@ -37,7 +37,7 @@ public class RouteRecovery {
         if (!route.isMigrating()) {
             return Optional.empty();
         }
-        directory.findStaleMigration(route.userId(), settings.pendingRouteTimeout()).ifPresent(migration::recover);
+        directory.findStaleMigration(route.userId(), AccountMigrationService.STALE_AFTER).ifPresent(migration::recover);
         return directory.findRoute(route.userId()).filter(DirectoryRoute::isActive);
     }
 

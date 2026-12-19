@@ -14,6 +14,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.concurrent.ThreadLocalRandom;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,6 +41,8 @@ import vn.rmit.roomscanner.cp.identity.repository.AccountDirectoryRepository;
 import vn.rmit.roomscanner.cp.identity.repository.AccountMigrationRepository;
 import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.service.MigrationSweep;
+import vn.rmit.roomscanner.cp.identity.domain.MigrationState;
+import vn.rmit.roomscanner.cp.identity.service.AccountMigrationService;
 
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 @AutoConfigureMockMvc
@@ -57,6 +64,9 @@ class ProfileEditFlowTests extends LoginTestSupport {
 
     @Autowired
     private MigrationSweep sweep;
+
+    @Autowired
+    private AccountMigrationService migration;
 
     @Autowired
     private JdbcClient directoryJdbc;
@@ -294,6 +304,50 @@ class ProfileEditFlowTests extends LoginTestSupport {
 
         login(account.email(), PASSWORD).andExpect(status().isOk());
         assertThat(routingRedis.opsForValue().get(key)).isEqualTo("2");
+    }
+
+    @Test
+    void recoveryWaitingOnTheSourceLockLeavesAMoveThatFinishedMeanwhile() throws Exception {
+        Account account = activated("VN");
+        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+        MigrationState state = directory.findStaleMigration(userId, Duration.ZERO).orElseThrow();
+
+        try (Connection slowMove = shardVn.getDataSource().getConnection()) {
+            slowMove.setAutoCommit(false);
+            try (PreparedStatement lock = slowMove.prepareStatement(
+                    "SELECT user_id FROM user_account WHERE user_id = ? FOR UPDATE")) {
+                lock.setObject(1, userId);
+                lock.executeQuery();
+            }
+            CompletableFuture<Void> recovering = CompletableFuture.runAsync(() -> migration.recover(state));
+            Thread.sleep(500);
+            assertThat(recovering).isNotDone();   // recover waits on the source lock
+            directory.finishMigration(userId, (short) 2);   // the slow move switches the route...
+            slowMove.rollback();                            // ...then fails to delete the source copy
+            recovering.get(10, TimeUnit.SECONDS);
+        }
+
+        assertThat(route(userId).isActive()).isTrue();
+        assertThat(route(userId).shardId()).isEqualTo((short) 2);
+        assertThat(countAccounts(shardTh, account.email())).isEqualTo(1);
+    }
+
+    @Test
+    void signInsDuringAMoveAreNotCountedTowardsTheLockout() throws Exception {
+        Account account = activated("VN");
+        UUID userId = interruptMove(account, newPhone("TH"), false, false);
+
+        for (int attempt = 0; attempt < 6; attempt++) {
+            login(account.email(), PASSWORD)
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"));
+        }
+        directoryJdbc.sql("""
+                UPDATE account_directory SET migration_started_at = now() - interval '10 minutes'
+                WHERE user_id = :userId
+                """).param("userId", userId).update();
+
+        login(account.email(), PASSWORD).andExpect(status().isOk());
     }
 
     // ---------- helpers ----------

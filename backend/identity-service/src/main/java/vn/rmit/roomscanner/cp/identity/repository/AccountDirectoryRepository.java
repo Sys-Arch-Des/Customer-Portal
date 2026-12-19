@@ -167,6 +167,18 @@ public class AccountDirectoryRepository {
                 .update();
     }
 
+    //True while the route still belongs to this move. recover checks it again once it holds the source lock.
+    public boolean isMigratingTo(UUID userId, short toShardId) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM account_directory
+                    WHERE user_id = :userId AND routing_state = 'MIGRATING' AND migration_target_shard = :to)
+                """)
+                .param("userId", userId)
+                .param("to", toShardId)
+                .query(Boolean.class)
+                .single();
+    }
+
     //A move for this account that started longer than {@code timeout} ago, measured with the database clock
     public Optional<MigrationState> findStaleMigration(UUID userId, Duration timeout) {
         return jdbc.sql(STALE_MIGRATIONS + " AND user_id = :userId")

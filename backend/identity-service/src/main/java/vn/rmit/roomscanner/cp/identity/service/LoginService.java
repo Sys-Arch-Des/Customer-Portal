@@ -65,6 +65,9 @@ public class LoginService {
         }
 
         Optional<Target> target = resolve(identifier);
+        if (target.isPresent() && target.get().moving()) {
+            throw movingAccount(request.password());
+        }
         Outcome outcome;
         if (target.isEmpty()) {
             outcome = new Unknown(); //zero shard queries (CP-PBI-021-AC05)
@@ -79,6 +82,9 @@ public class LoginService {
             // Drop it and ask the directory once, so email login does not fail for the whole cache TTL.
             routingCache.evictEmailRoute(identifier.email());
             Optional<Target> fresh = emailRoute(identifier.email());
+            if (fresh.isPresent() && fresh.get().moving()) {
+                throw movingAccount(request.password());
+            }
             if (fresh.isPresent() && fresh.get().shardId() != target.get().shardId()) {
                 Target retry = fresh.get();
                 AccountShard shard = shards.get(retry.shardId());
@@ -168,20 +174,34 @@ public class LoginService {
         }
         if (identifier.phoneE164() != null) {
             return directory.findRouteByPhone(identifier.phoneE164())
-                    .flatMap(recovery::settleMigration)
-                    .map(route -> new Target(route.shardId(), route.userId(), null));
+                    .flatMap(found -> usableTarget(found, null));
         }
         return Optional.empty();
     }
 
     //A MIGRATING route left by a move that stopped is finished or undone first (M2-22 review P2)
     private Optional<Target> emailRoute(String email) {
-        return directory.findRouteByEmail(email)
-                .flatMap(recovery::settleMigration)
-                .map(route -> {
-                    routingCache.putEmailRoute(email, route.shardId());
-                    return new Target(route.shardId(), route.userId(), null);
-                });
+        return directory.findRouteByEmail(email).flatMap(found -> usableTarget(found, email));
+    }
+
+    //MOVING while a move for this account is still running (review round 2). cacheEmail is null for phone login.
+    private Optional<Target> usableTarget(DirectoryRoute found, String cacheEmail) {
+        Optional<DirectoryRoute> usable = recovery.settleMigration(found);
+        if (usable.isEmpty()) {
+            return found.isMigrating() ? Optional.of(MOVING) : Optional.empty();
+        }
+        DirectoryRoute route = usable.get();
+        if (cacheEmail != null) {
+            routingCache.putEmailRoute(cacheEmail, route.shardId());
+        }
+        return Optional.of(new Target(route.shardId(), route.userId(), null));
+    }
+
+    //The account is between shards. Same reply and the same cost as an unknown identifier, but never counted,
+    //so a move cannot push the customer into the lockout (M2-22 review round 2).
+    private ApiException movingAccount(String password) {
+        passwordEncoder.matches(password, dummyHash);
+        return ApiException.of(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "Invalid credentials");
     }
 
     record Identifier(String key, String email, String phoneE164) {
@@ -196,8 +216,13 @@ public class LoginService {
                     .orElseGet(() -> new Identifier(trimmed.toLowerCase(Locale.ROOT), null, null));
         }
     }
-
-    private record Target(short shardId, UUID userId, String email) {}
+    private record Target(short shardId, UUID userId, String email, boolean moving) {
+        Target(short shardId, UUID userId, String email) {
+            this(shardId, userId, email, false);
+        }
+    }
+    
+    private static final Target MOVING = new Target((short) 0, null, null, true);
     private sealed interface Outcome permits Success, NotActivated, Locked, NewlyLocked, WrongPassword, Unknown {}
     private record Success(LoginResponse response) implements Outcome {}
     private record NotActivated() implements Outcome {}

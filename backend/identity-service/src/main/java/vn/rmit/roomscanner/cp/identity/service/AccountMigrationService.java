@@ -28,6 +28,7 @@ import vn.rmit.roomscanner.cp.identity.validation.IdentityFormats;
 @Service
 public class AccountMigrationService {
     private static final Logger log = LoggerFactory.getLogger(AccountMigrationService.class);
+    static final Duration STALE_AFTER = Duration.ofSeconds(30);
     private final AccountDirectoryRepository directory;
     private final AccountShardRegistry shards;
     private final AccountMigrationRepository migrations;
@@ -103,7 +104,13 @@ public class AccountMigrationService {
         AccountShard target = shards.get(state.targetShardId());
         UUID userId = state.userId();
         source.transaction().executeWithoutResult(status -> {
-            if (migrations.lockAccount(source, userId)) {
+            boolean onSource = migrations.lockAccount(source, userId);
+            // The state was read before this lock. A move that was still running may have finished or been
+            // undone while we waited, so act only if the route still belongs to the same move (review round 2).
+            if (!directory.isMigratingTo(userId, state.targetShardId())) {
+                return;
+            }
+            if (onSource) {
                 // The source still holds the account, so the directory never switched: undo the move
                 target.transaction().executeWithoutResult(t -> migrations.deleteFromShard(target, userId));
                 directory.abortMigration(userId, state.oldPhoneE164());
