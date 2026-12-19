@@ -3,7 +3,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { RatingInputUI } from '../../../headless/rating-input';
 import { amenities, criteriaQuery, fitsStay, roomTypes, searchError, type Criteria } from '../criteria';
 import { useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
+import { useSession } from '../../../state/session/useSession';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
+import '../../bookings/ui/bookings.css';
 
 type ListingProps = { id: string; criteria: Criteria };
 
@@ -82,6 +84,7 @@ export function ProviderRooms({ id, criteria }: ListingProps) {
 export function RoomDetail({ id, criteria }: ListingProps) {
   const knownName = useLocation().state?.providerName;
   const { data: room, error, retry, providerName } = useRoomDetail(id, criteria, knownName);
+  const { isAuthenticated } = useSession();
   const query = criteriaQuery(criteria);
   const providerPath = room?.providerId && !searchError(criteria)
     ? '/providers/' + encodeURIComponent(room.providerId) + '/rooms?' + query : null;
@@ -92,6 +95,7 @@ export function RoomDetail({ id, criteria }: ListingProps) {
   if (!room) return <>{back}{error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>}</>;
 
   const available = fitsStay(room, criteria);
+  const bookPath = '/rooms/' + encodeURIComponent(room.roomId) + '/book?' + query;
   return (
     <>
       {back}
@@ -123,7 +127,23 @@ export function RoomDetail({ id, criteria }: ListingProps) {
             <Price rate={room.pricePerNight} criteria={criteria} mode="detail" />
             <p>{room.availableQuantity} available</p>
           </> : <p role="status">{unavailable}</p>}
-          <Link className="stay-action" to={searchPath}>Change search</Link>
+          <div className="stay-aside-actions">
+            {available && (
+              <Link className="bk-button bk-button--primary" to={bookPath} state={{ providerName }}>
+                Select rooms and guests
+              </Link>
+            )}
+            <Link className="bk-button" to={searchPath}>Change search</Link>
+            {available && !isAuthenticated && (
+              <section className="bk-notice">
+                <h2>Booking as a guest</h2>
+                <p>Sign in before requesting a quote so you can manage payment and booking status.</p>
+                <div className="bk-actions">
+                  <Link className="bk-button" to={bookPath} state={{ providerName }}>Sign in</Link>
+                </div>
+              </section>
+            )}
+          </div>
         </aside>
       </div>
     </>
