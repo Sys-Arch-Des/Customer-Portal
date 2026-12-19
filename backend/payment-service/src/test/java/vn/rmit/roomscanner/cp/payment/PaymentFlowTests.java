@@ -1,0 +1,495 @@
+package vn.rmit.roomscanner.cp.payment;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.hasSize;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.UUID;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.utility.MountableFile;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import vn.rmit.roomscanner.cp.payment.service.SettlementService;
+
+/**
+ * M2-19 end to end inside Payment: PostgreSQL from {@code init-shared.sh}, a local PayPal stub and the real
+ * controllers. Covers the internal Booking call, HTTP-28, HTTP-29, the PayPal return and cancel links and the
+ * verified webhook.
+ */
+@Testcontainers
+@AutoConfigureMockMvc
+@SpringBootTest(properties = {
+        "eureka.client.enabled=false",
+        "cp.messaging.outbox.relay-enabled=false",
+        "cp.payment.frontend-base-url=https://app.example",
+        "cp.payment.callback-base-url=https://app.example",
+        "cp.payment.expiry-sweep=1h",
+        "cp.payment.paypal.client-id=" + PayPalStub.CLIENT_ID,
+        "cp.payment.paypal.client-secret=" + PayPalStub.CLIENT_SECRET,
+        "cp.payment.paypal.webhook-id=" + PayPalStub.WEBHOOK_ID,
+        "cp.payment.paypal.read-timeout=1s",
+        "cp.payment.paypal.connect-timeout=1s"})
+class PaymentFlowTests {
+
+    @Container
+    static final PostgreSQLContainer<?> SHARED_CLUSTER = new PostgreSQLContainer<>("postgres:17-alpine")
+            .withCopyFileToContainer(
+                    MountableFile.forHostPath(Path.of(System.getProperty("cp.infra.dir", "../../infra"),
+                            "postgres", "init-shared.sh"), 0755),
+                    "/docker-entrypoint-initdb.d/01-init-shared.sh")
+            .withEnv(Map.of(
+                    "IDENTITY_DB_PASSWORD", "identity-test-password",
+                    "RATING_DB_PASSWORD", "rating-test-password",
+                    "MEMBERSHIP_DB_PASSWORD", "membership-test-password",
+                    "BOOKING_DB_PASSWORD", "booking-test-password",
+                    "PAYMENT_DB_PASSWORD", "payment-test-password",
+                    "NOTIFICATION_DB_PASSWORD", "notification-test-password"));
+
+    static final PayPalStub PAYPAL;
+
+    static {
+        try {
+            PAYPAL = new PayPalStub();
+        } catch (java.io.IOException failure) {
+            throw new IllegalStateException(failure);
+        }
+    }
+
+    @DynamicPropertySource
+    static void properties(DynamicPropertyRegistry registry) {
+        registry.add("PAYMENT_DB_HOST", SHARED_CLUSTER::getHost);
+        registry.add("PAYMENT_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
+        registry.add("PAYMENT_DB_PASSWORD", () -> "payment-test-password");
+        registry.add("cp.payment.paypal.base-url", PAYPAL::url);
+    }
+
+    @AfterAll
+    static void stopPayPal() {
+        PAYPAL.stop();
+    }
+
+    @Autowired
+    private MockMvc mvc;
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private ObjectMapper json;
+
+    @Autowired
+    private SettlementService settlement;
+
+    private UUID customer;
+    private UUID order;
+
+    @BeforeEach
+    void freshOrder() {
+        PAYPAL.reset();
+        customer = UUID.randomUUID();
+        order = UUID.randomUUID();
+    }
+
+    // ------------------------------------------------------------------ HTTP-28
+
+    @Test
+    void providersListOnlyTheEnabledPayPalCombinations() throws Exception {
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&country=VN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].provider").value("PAYPAL"))
+                .andExpect(jsonPath("$.data.items[0].available").value(true))
+                .andExpect(jsonPath("$.data.items[0].supportedCurrencies[0]").value("USD"))
+                .andExpect(jsonPath("$.data.items[0].capabilities", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].capabilities[0]").value("PAY_NOW"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=USD&country=TH")))
+                .andExpect(jsonPath("$.data.items", hasSize(1)));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=VND&country=VN")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.items", hasSize(0)));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&country=SG")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)));
+        // D23: USD 1.00 is the smallest PayPal total.
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&amount=99")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD&amount=100")))
+                .andExpect(jsonPath("$.data.items", hasSize(1)));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=GIFT&currency=USD")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("purpose"));
+        mvc.perform(get("/api/v1/payments/providers?purpose=BOOKING&currency=USD"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ------------------------------------------------------------------ Booking → Payment
+
+    @Test
+    void bookingCheckoutOpensOnePayPalOrderPerAttemptKey() throws Exception {
+        JsonNode first = checkout(4500, "USD").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentProvider").value("PAYPAL"))
+                .andExpect(jsonPath("$.paymentStatus").value("PAYER_ACTION_REQUIRED"))
+                .andReturn().getResponse().getContentAsString().transform(this::tree);
+        String paymentId = first.path("cpPaymentId").asText();
+        assertThat(first.path("checkoutUrl").asText()).startsWith("https://www.sandbox.paypal.com/checkoutnow?token=");
+
+        PayPalStub.Call create = PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                .findFirst().orElseThrow();
+        assertThat(create.requestId()).isEqualTo("cp-" + paymentId + "-create");
+        JsonNode body = tree(create.body());
+        assertThat(body.path("intent").asText()).isEqualTo("CAPTURE");
+        assertThat(body.at("/purchase_units/0/amount/value").asText()).isEqualTo("45.00");
+        assertThat(body.at("/purchase_units/0/amount/currency_code").asText()).isEqualTo("USD");
+        assertThat(body.at("/purchase_units/0/custom_id").asText()).isEqualTo(order.toString());
+        assertThat(body.at("/payment_source/paypal/experience_context/return_url").asText())
+                .isEqualTo("https://app.example/api/v1/payment-callbacks/paypal/return");
+        assertThat(body.at("/payment_source/paypal/experience_context/cancel_url").asText())
+                .isEqualTo("https://app.example/api/v1/payment-callbacks/paypal/cancel");
+
+        // Booking retries HTTP-19 with the same key: same attempt, no second PayPal order.
+        checkout(4500, "USD").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.cpPaymentId").value(paymentId))
+                .andExpect(jsonPath("$.checkoutUrl").value(first.path("checkoutUrl").asText()));
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isEqualTo(1);
+
+        checkout(5000, "USD").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("IDEMPOTENCY_CONFLICT"));
+        checkout(order, "booking-other-key", 4500, "USD", Instant.now().plus(10, ChronoUnit.MINUTES), "PAYPAL")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ATTEMPT_IN_PROGRESS"));
+    }
+
+    @Test
+    void unsupportedCheckoutsAreRefusedBeforePayPal() throws Exception {
+        checkout(99, "USD").andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("AMOUNT_BELOW_MINIMUM"));
+        checkout(4500, "EUR").andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("CURRENCY_NOT_SUPPORTED"));
+        checkout(order, key(), 4500, "USD", Instant.now().plus(10, ChronoUnit.MINUTES), "VNPAY")
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_PROVIDER_NOT_SUPPORTED"));
+        checkout(order, key(), 4500, "USD", Instant.now().minusSeconds(1), "PAYPAL")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("QUOTE_EXPIRED"));
+        mvc.perform(post("/internal/v1/booking-payments").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"orderId\":\"" + order + "\",\"customerId\":\"" + customer
+                                + "\",\"attemptKey\":\"" + key() + "\",\"purpose\":\"BOOKING\","
+                                + "\"paymentProvider\":\"PAYPAL\",\"amount\":{\"amount\":45.5,\"currency\":\"USD\"},"
+                                + "\"payBy\":\"" + Instant.now().plusSeconds(600) + "\"}"))
+                .andExpect(status().isBadRequest());
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isZero();
+    }
+
+    @Test
+    void aPayPalOutageLeavesTheAttemptRetryableWithTheSameRequestId() throws Exception {
+        PAYPAL.createStatus = 503;
+        checkout(4500, "USD").andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "10"))
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_PROVIDER_UNAVAILABLE"))
+                .andExpect(jsonPath("$.error.retryable").value(true));
+        assertThat(statusOf(order)).isEqualTo("CREATED");
+
+        PAYPAL.createStatus = 201;
+        checkout(4500, "USD").andExpect(status().isCreated())
+                .andExpect(jsonPath("$.paymentStatus").value("PAYER_ACTION_REQUIRED"));
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                .map(PayPalStub.Call::requestId).distinct()).hasSize(1);
+    }
+
+    @Test
+    void aRefusedPayPalOrderIsADefinitiveRefusal() throws Exception {
+        PAYPAL.createStatus = 422;
+        checkout(4500, "USD").andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_PROVIDER_REJECTED"));
+        assertThat(statusOf(order)).isEqualTo("FAILED");
+        assertThat(jdbc.queryForObject("SELECT failure_code FROM payment_transaction WHERE purpose_ref_id = ?",
+                String.class, order)).isEqualTo("PAYEE_ACCOUNT_RESTRICTED");
+        // Replayed for the same key.
+        checkout(4500, "USD").andExpect(status().isUnprocessableEntity());
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ return, HTTP-29, winner event
+
+    @Test
+    void theReturnCapturesServerSideAndHandsTheWinnerToBooking() throws Exception {
+        String paymentId = openCheckout();
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=" + orderRef(paymentId) + "&PayerID=BUYER1"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "https://app.example/payments/" + paymentId));
+
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/capture"))
+                .map(PayPalStub.Call::requestId)).containsExactly("cp-" + paymentId + "-capture");
+        Map<String, Object> row = jdbc.queryForMap("SELECT * FROM payment_transaction WHERE payment_id = ?::uuid",
+                paymentId);
+        assertThat(row).containsEntry("status", "SUCCEEDED").containsEntry("winner", true)
+                .containsEntry("psp_capture_reference", "CAP-" + orderRef(paymentId))
+                .containsEntry("gateway_amount_minor", 4500L);
+
+        JsonNode event = tree(jdbc.queryForObject("""
+                SELECT envelope::text FROM outbox_event WHERE topic = 'rs.cp.payment.events' AND message_key = ?""",
+                String.class, order.toString()));
+        assertThat(event.path("type").asText()).isEqualTo("payment.attempt.succeeded");
+        assertThat(event.at("/payload/paymentId").asText()).isEqualTo(paymentId);
+        assertThat(event.at("/payload/purposeRefId").asText()).isEqualTo(order.toString());
+        assertThat(event.at("/payload/captureReference").asText()).isEqualTo("CAP-" + orderRef(paymentId));
+        assertThat(event.at("/payload/paymentStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(event.at("/payload/amount/amount").asLong()).isEqualTo(4500);
+
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data.businessType").value("BOOKING"))
+                .andExpect(jsonPath("$.data.businessId").value(order.toString()))
+                .andExpect(jsonPath("$.data.provider").value("PAYPAL"))
+                .andExpect(jsonPath("$.data.baseAmount.amount").value(4500))
+                .andExpect(jsonPath("$.data.gatewayAmount.currency").value("USD"))
+                .andExpect(jsonPath("$.data.capturedAt").value("2026-12-19T05:00:00Z"))
+                .andExpect(jsonPath("$.data.failureCode").doesNotExist())
+                .andExpect(jsonPath("$.data.checkoutUrl").isEmpty());
+        mvc.perform(get("/api/v1/payments/" + paymentId).header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Role", "CUSTOMER"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_NOT_FOUND"));
+
+        // A second return (reload) settles nothing again.
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=" + orderRef(paymentId)))
+                .andExpect(status().isSeeOther());
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE message_key = ?", Integer.class,
+                order.toString())).isEqualTo(1);
+        checkout(4500, "USD").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ALREADY_SUCCEEDED"));
+    }
+
+    @Test
+    void aDeclinedPaymentShowsItsExactCause() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.INSTRUMENT_DECLINED;
+        returnFromPayPal(paymentId);
+
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("FAILED"))
+                .andExpect(jsonPath("$.data.failureCode").value("INSTRUMENT_DECLINED"))
+                .andExpect(jsonPath("$.data.failureMessage")
+                        .value("PayPal declined the selected card or account. Try again with another one."));
+        assertThat(outboxEvents()).isZero();
+
+        UUID otherOrder = UUID.randomUUID();
+        order = otherOrder;
+        String declined = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.DECLINED;
+        returnFromPayPal(declined);
+        mvc.perform(asCustomer(get("/api/v1/payments/" + declined)))
+                .andExpect(jsonPath("$.data.status").value("FAILED"))
+                .andExpect(jsonPath("$.data.failureCode").value("CAPTURE_DECLINED"));
+    }
+
+    @Test
+    void aCaptureTimeoutIsNeverReadAsSuccessAndAVerifiedWebhookSettlesIt() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.SLOW_COMPLETED;
+        returnFromPayPal(paymentId);
+
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        assertThat(outboxEvents()).isZero();
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("UNKNOWN_REQUIRES_RECONCILIATION"));
+
+        webhook("WH-EVT-" + UUID.randomUUID(), "PAYMENT.CAPTURE.COMPLETED", captureResource(paymentId),
+                PayPalStub.VALID_SIGNATURE).andExpect(status().isOk());
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(outboxEvents()).isEqualTo(1);
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/capture"))
+                .map(PayPalStub.Call::requestId).distinct()).containsExactly("cp-" + paymentId + "-capture");
+    }
+
+    @Test
+    void aWebhookCountsOnlyWithAValidSignatureAndOnlyOnce() throws Exception {
+        String paymentId = openCheckout();
+        String approved = "{\"id\":\"" + orderRef(paymentId) + "\",\"status\":\"APPROVED\"}";
+
+        webhook("WH-EVT-FORGED", "CHECKOUT.ORDER.APPROVED", approved, "forged")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_SIGNATURE_INVALID"));
+        mvc.perform(post("/api/v1/payment-callbacks/paypal/webhook").contentType(MediaType.APPLICATION_JSON)
+                        .content(event("WH-EVT-NOHEADERS", "CHECKOUT.ORDER.APPROVED", approved)))
+                .andExpect(status().isBadRequest());
+        assertThat(statusOf(order)).isEqualTo("PAYER_ACTION_REQUIRED");
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isZero();
+
+        String eventId = "WH-EVT-" + UUID.randomUUID();
+        webhook(eventId, "CHECKOUT.ORDER.APPROVED", approved, PayPalStub.VALID_SIGNATURE)
+                .andExpect(status().isOk());
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        webhook(eventId, "CHECKOUT.ORDER.APPROVED", approved, PayPalStub.VALID_SIGNATURE)
+                .andExpect(status().isOk());
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT processed_at IS NOT NULL FROM payment_gateway_event WHERE event_id = ?",
+                Boolean.class, eventId)).isTrue();
+    }
+
+    @Test
+    void aPendingCaptureWaitsForPayPalAndSettlesFromAVerifiedWebhook() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.PENDING;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("PAYMENT_PENDING");
+        assertThat(outboxEvents()).isZero();
+
+        PAYPAL.settleCapture("CAP-" + orderRef(paymentId), "DECLINED");
+        webhook("WH-EVT-" + UUID.randomUUID(), "PAYMENT.CAPTURE.DENIED", captureResource(paymentId),
+                PayPalStub.VALID_SIGNATURE).andExpect(status().isOk());
+        assertThat(statusOf(order)).isEqualTo("FAILED");
+        assertThat(PAYPAL.count("GET", "/v2/payments/captures/CAP-" + orderRef(paymentId))).isEqualTo(1);
+    }
+
+    @Test
+    void cancellingOnPayPalClosesTheAttemptWithoutCharging() throws Exception {
+        String paymentId = openCheckout();
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/cancel?token=" + orderRef(paymentId)))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "https://app.example/payments/" + paymentId));
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("FAILED"))
+                .andExpect(jsonPath("$.data.failureCode").value("PAYER_CANCELLED"));
+
+        // Approving the old PayPal tab later captures nothing.
+        webhook("WH-EVT-" + UUID.randomUUID(), "CHECKOUT.ORDER.APPROVED",
+                "{\"id\":\"" + orderRef(paymentId) + "\"}", PayPalStub.VALID_SIGNATURE).andExpect(status().isOk());
+        returnFromPayPal(paymentId);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isZero();
+        assertThat(statusOf(order)).isEqualTo("FAILED");
+    }
+
+    @Test
+    void nothingIsCapturedAfterTheHoldEnds() throws Exception {
+        String paymentId = openCheckout();
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second' WHERE payment_id = ?::uuid",
+                paymentId);
+        returnFromPayPal(paymentId);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isZero();
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("EXPIRED"))
+                .andExpect(jsonPath("$.data.failureCode").value("CHECKOUT_EXPIRED"));
+
+        order = UUID.randomUUID();
+        String unapproved = openCheckout();
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second' WHERE payment_id = ?::uuid",
+                unapproved);
+        assertThat(settlement.expireUnapproved()).isGreaterThanOrEqualTo(1);
+        assertThat(statusOf(order)).isEqualTo("EXPIRED");
+    }
+
+    @Test
+    void anUnknownReturnTokenStillLandsOnTheSpa() throws Exception {
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=NOT-OURS"))
+                .andExpect(status().isSeeOther())
+                .andExpect(header().string("Location", "https://app.example/payments/unknown"));
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/NOT-OURS")).isZero();
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private String openCheckout() throws Exception {
+        MvcResult result = checkout(4500, "USD").andExpect(status().isCreated()).andReturn();
+        return tree(result.getResponse().getContentAsString()).path("cpPaymentId").asText();
+    }
+
+    private String orderRef(String paymentId) {
+        return jdbc.queryForObject("SELECT psp_order_reference FROM payment_transaction WHERE payment_id = ?::uuid",
+                String.class, paymentId);
+    }
+
+    private String statusOf(UUID orderId) {
+        return jdbc.queryForObject("SELECT status FROM payment_transaction WHERE purpose_ref_id = ? "
+                + "ORDER BY created_at DESC LIMIT 1", String.class, orderId);
+    }
+
+    private int outboxEvents() {
+        return jdbc.queryForObject("SELECT count(*) FROM outbox_event WHERE message_key = ?", Integer.class,
+                order.toString());
+    }
+
+    private void returnFromPayPal(String paymentId) throws Exception {
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=" + orderRef(paymentId)))
+                .andExpect(status().isSeeOther());
+    }
+
+    private String key() {
+        return "booking-" + order + "-attempt-1";
+    }
+
+    private org.springframework.test.web.servlet.ResultActions checkout(long amount, String currency)
+            throws Exception {
+        return checkout(order, key(), amount, currency, Instant.parse("2099-01-01T00:00:00Z"), "PAYPAL");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions checkout(UUID orderId, String key, long amount,
+                                                                        String currency, Instant payBy,
+                                                                        String provider) throws Exception {
+        String body = json.writeValueAsString(Map.of("orderId", orderId, "customerId", customer, "attemptKey", key,
+                "purpose", "BOOKING", "paymentProvider", provider,
+                "amount", Map.of("amount", amount, "currency", currency), "payBy", payBy.toString()));
+        return mvc.perform(post("/internal/v1/booking-payments").contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
+    private org.springframework.test.web.servlet.ResultActions webhook(String id, String type, String resource,
+                                                                       String signature) throws Exception {
+        return mvc.perform(post("/api/v1/payment-callbacks/paypal/webhook").contentType(MediaType.APPLICATION_JSON)
+                .header("PAYPAL-AUTH-ALGO", "SHA256withRSA")
+                .header("PAYPAL-CERT-URL", "https://api-m.sandbox.paypal.com/v1/notifications/certs/CERT-1")
+                .header("PAYPAL-TRANSMISSION-ID", UUID.randomUUID().toString())
+                .header("PAYPAL-TRANSMISSION-SIG", signature)
+                .header("PAYPAL-TRANSMISSION-TIME", Instant.now().toString())
+                .content(event(id, type, resource)));
+    }
+
+    private static String event(String id, String type, String resource) {
+        return "{\"id\":\"" + id + "\",\"event_version\":\"1.0\",\"event_type\":\"" + type
+                + "\",\"resource_type\":\"capture\",\"resource\":" + resource + "}";
+    }
+
+    private String captureResource(String paymentId) {
+        String ref = orderRef(paymentId);
+        return "{\"id\":\"CAP-" + ref + "\",\"status\":\"COMPLETED\",\"supplementary_data\":{\"related_ids\":"
+                + "{\"order_id\":\"" + ref + "\"}}}";
+    }
+
+    private MockHttpServletRequestBuilder asCustomer(MockHttpServletRequestBuilder request) {
+        return request.header("X-User-Id", customer.toString()).header("X-User-Role", "CUSTOMER");
+    }
+
+    private JsonNode tree(String body) {
+        try {
+            return json.readTree(body);
+        } catch (Exception unreadable) {
+            throw new IllegalStateException(unreadable);
+        }
+    }
+}
