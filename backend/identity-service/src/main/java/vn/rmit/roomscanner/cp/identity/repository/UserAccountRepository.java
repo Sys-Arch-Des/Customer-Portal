@@ -186,7 +186,8 @@ public class UserAccountRepository {
 
     public Optional<CustomerProfile> findProfile(AccountShard shard, UUID userId) {
         return shard.jdbc().sql("""
-                SELECT user_id, email, phone_dial_code, phone_number, country_of_residence, birthday, avatar_url
+                SELECT user_id, email, phone_dial_code, phone_number, country_of_residence, birthday, avatar_url,
+                       auth_provider
                 FROM user_account
                 WHERE user_id = :userId AND status = 'ACTIVE'
                 """)

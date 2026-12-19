@@ -4,5 +4,5 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 public record CustomerProfile(UUID userId, String email, String phoneDialCode, String phoneNumber,
-        String countryOfResidence, LocalDate birthday, String avatarUrl) {
+        String countryOfResidence, LocalDate birthday, String avatarUrl, String authProvider) {
 }
