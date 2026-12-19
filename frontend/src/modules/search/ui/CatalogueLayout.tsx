@@ -9,6 +9,7 @@ import './catalogue.css';
 export function CatalogueLayout({ children }: { children: ReactNode }) {
   const { isAuthenticated } = useSession();
   const { pathname } = useLocation();
+  const managingReviews = pathname.startsWith('/reviews/');
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -18,8 +19,8 @@ export function CatalogueLayout({ children }: { children: ReactNode }) {
         <div>
           <Link className="stay-brand" to="/">RoomScanner</Link>
           <nav aria-label="Main">
-            <Link to="/search" aria-current="location">Find a stay</Link>
-            <Link to="/reviews/me">My reviews</Link>
+            <Link to="/search" aria-current={managingReviews ? undefined : "location"}>Find a stay</Link>
+            <Link to="/reviews/me" aria-current={managingReviews ? "location" : undefined}>My reviews</Link>
           </nav>
           <Link className="stay-account" to={isAuthenticated ? '/logout' : '/login'}>
             {isAuthenticated ? 'Sign out' : 'Sign in'}

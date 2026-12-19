@@ -1,6 +1,40 @@
 # reviews module
 
-The sample flow lists and archives reviews. The service also exposes the create and update operations for later UI work.
+## M2-32 customer flows
+
+- From a provider's rooms, **Read guest reviews** opens the public
+  `/providers/:providerId/reviews` route (HTTP-23). The fractional summary uses the
+  catalogue aggregate. Individual cards show each guest's overall score.
+- From **My reviews** at `/reviews/me` (HTTP-26), choose **Write a review** at
+  `/reviews/new`. Choose an eligible stay, rate it and optionally add category
+  scores, up to two presets per category (HTTP-24) and a comment of up to
+  1,000 words. Publishing (HTTP-25) returns to the active list.
+- **Edit review** preloads the saved scores and selections. Clearing a comment
+  sends null. Clearing a category removes it from the replacement array.
+  **Archive review** asks for confirmation before DELETE (HTTP-27).
+  Drafts and archived history have no read API in M2-24.
+
+## Booking integration boundary
+
+HTTP-20 defines the group rules but its response DTO is pending M2-30.
+The isolated adapter in `modules/bookings/services/bookingService.ts` assumes
+`data.items` and `data.nextCursor`. Each stay uses `bookingId`, `platformId`,
+`providerId`, `providerName`, `checkIn`, `checkOut`, `group`, `reservationStatus`,
+`reviewEligibilityStatus` and an offset-aware `reviewEligibleFrom`.
+Confirm these fields with Booking before integrated acceptance. No client fixture
+is used at runtime. Only NOT_REVIEWED stays with eligible evidence and an
+APPROVED or COMPLETED reservation can open the form. Rating revalidates the
+stay on write. A rejected stay can be refreshed from the picker.
+
+HTTP-20 does not yet specify a group filter. Until Booking confirms support
+in #54, the picker reads cursor pages and checks eligibility on each stay.
+A page containing only active or past bookings can therefore require another
+**Load more stays** action. If Booking supports `group=NOT_REVIEWED`, send it
+on the first and all subsequent cursor requests, retain the eligibility checks,
+and verify pagination with a customer who has a long booking history.
+
+Run `npm test -- src/modules/reviews src/modules/search/SearchFlow.test.tsx`
+from `frontend` for the HTTP boundary tests using synthetic responses.
 
 The module demonstrates the `ui → hooks → services` boundary:
 
