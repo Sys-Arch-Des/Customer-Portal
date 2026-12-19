@@ -81,6 +81,9 @@ public class CheckoutService {
     }
 
     private PaymentRecord claim(BookingPaymentRequest request, String provider, String hash) {
+        // Held until commit: a winner recorded by SettlementService is either visible here or waits for this claim,
+        // and then finds this attempt open, so a paid order never gets a second checkout.
+        payments.lockOrder(PaymentPurpose.BOOKING, request.orderId());
         boolean known = payments.lockByKey(request.customerId(), request.attemptKey()).isPresent();
         if (!known && payments.hasWinner(PaymentPurpose.BOOKING, request.orderId())) {
             throw alreadyPaid();

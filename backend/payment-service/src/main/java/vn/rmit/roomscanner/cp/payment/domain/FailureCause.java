@@ -17,6 +17,8 @@ public record FailureCause(String code, String message) {
             "PayPal declined the payment. No money was taken.");
     public static final FailureCause CAPTURE_FAILED = new FailureCause("CAPTURE_FAILED",
             "PayPal could not complete the payment. No money was taken.");
+    public static final FailureCause HOLD_ENDED_BEFORE_CAPTURE = new FailureCause("HOLD_ENDED_BEFORE_CAPTURE",
+            "The room hold ended before PayPal confirmed the payment. We are checking it with PayPal.");
     public static final FailureCause AMOUNT_MISMATCH = new FailureCause("AMOUNT_MISMATCH",
             "PayPal reported a different amount. We are checking this payment.");
 

@@ -94,6 +94,19 @@ public class PaymentRepository {
                 .params(gateway, orderReference).query(PaymentRepository::row).optional();
     }
 
+    /**
+     * Serialises, per order, claiming a new attempt and recording a winner (transaction-scoped advisory lock).
+     * Take it before any row lock of that order.
+     */
+    public void lockOrder(PaymentPurpose purpose, UUID purposeRefId) {
+        db.sql("SELECT pg_advisory_xact_lock(hashtext(?))").params(orderLockKey(purpose, purposeRefId))
+                .query().listOfRows();
+    }
+
+    public static String orderLockKey(PaymentPurpose purpose, UUID purposeRefId) {
+        return "cp-payment-order:" + purpose.name() + ":" + purposeRefId;
+    }
+
     public boolean hasWinner(PaymentPurpose purpose, UUID purposeRefId) {
         return db.sql("SELECT count(*) FROM payment_transaction WHERE purpose = ? AND purpose_ref_id = ? AND winner")
                 .params(purpose.name(), purposeRefId).query(Integer.class).single() > 0;

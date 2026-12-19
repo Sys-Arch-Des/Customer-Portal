@@ -128,6 +128,16 @@ public class PayPalAdapter implements PspAdapter {
     }
 
     @Override
+    public CaptureResult queryOrder(String orderReference) {
+        try {
+            return fromOrder(get("/v2/checkout/orders/{id}", orderReference));
+        } catch (PspRejected rejected) {
+            // CP created this order, so a refusal to show it is not an answer about money.
+            throw new PspUnavailable("PayPal refused to show order: " + rejected.failure().code(), rejected);
+        }
+    }
+
+    @Override
     public CaptureResult queryCapture(String captureReference) {
         try {
             return fromCapture(get("/v2/payments/captures/{id}", captureReference));

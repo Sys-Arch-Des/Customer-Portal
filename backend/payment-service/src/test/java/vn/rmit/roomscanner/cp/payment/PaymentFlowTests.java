@@ -106,6 +106,9 @@ class PaymentFlowTests {
     @Autowired
     private SettlementService settlement;
 
+    @Autowired
+    private javax.sql.DataSource dataSource;
+
     private UUID customer;
     private UUID order;
 
@@ -407,6 +410,113 @@ class PaymentFlowTests {
     }
 
     @Test
+    void aCaptureThatNeverReachedPayPalIsNotSentAgainAfterTheHoldEnds() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.ERROR;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        String capturePath = "/v2/checkout/orders/" + orderRef(paymentId) + "/capture";
+        assertThat(PAYPAL.count("POST", capturePath)).isEqualTo(1);
+
+        expireHold(paymentId);
+        PAYPAL.capture = PayPalStub.Capture.COMPLETED;
+        returnFromPayPal(paymentId);
+        webhook("WH-EVT-" + UUID.randomUUID(), "CHECKOUT.ORDER.APPROVED",
+                "{\"id\":\"" + orderRef(paymentId) + "\"}", PayPalStub.VALID_SIGNATURE).andExpect(status().isOk());
+
+        assertThat(PAYPAL.count("POST", capturePath)).as("no first charge after the hold").isEqualTo(1);
+        assertThat(PAYPAL.count("GET", "/v2/checkout/orders/" + orderRef(paymentId))).isGreaterThanOrEqualTo(1);
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.status").value("UNKNOWN_REQUIRES_RECONCILIATION"))
+                .andExpect(jsonPath("$.data.failureCode").value("HOLD_ENDED_BEFORE_CAPTURE"));
+        assertThat(outboxEvents()).isZero();
+
+        // A capture requested just before a crash is also only read after the hold ends.
+        order = UUID.randomUUID();
+        String crashed = openCheckout();
+        jdbc.update("UPDATE payment_transaction SET capture_requested_at = now() WHERE payment_id = ?::uuid", crashed);
+        expireHold(crashed);
+        returnFromPayPal(crashed);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(crashed) + "/capture")).isZero();
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+    }
+
+    @Test
+    void aChargeTakenBeforeTheHoldEndedIsStillVerifiedAfterIt() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.SLOW_COMPLETED;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+
+        expireHold(paymentId);
+        returnFromPayPal(paymentId);
+
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isEqualTo(1);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(outboxEvents()).isEqualTo(1);
+    }
+
+    @Test
+    void aNewAttemptWaitsForAWinnerBeingRecordedAndThenRefuses() throws Exception {
+        String first = openCheckout();
+        long ordersBefore = PAYPAL.count("POST", "/v2/checkout/orders");
+        java.util.concurrent.CompletableFuture<String> second;
+        try (java.sql.Connection connection = dataSource.getConnection()) {
+            connection.setAutoCommit(false);
+            try (var lock = connection.prepareStatement("SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                lock.setString(1, vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.orderLockKey(
+                        vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose.BOOKING, order));
+                lock.execute();
+            }
+            // B starts a new attempt for the same order while the winner is being written.
+            second = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return checkout(order, "booking-" + order + "-attempt-2", 4500, "USD",
+                            Instant.parse("2099-01-01T00:00:00Z"), "PAYPAL").andReturn().getResponse().getContentAsString();
+                } catch (Exception failure) {
+                    throw new IllegalStateException(failure);
+                }
+            });
+            waitForAdvisoryWaiter();
+            try (var win = connection.prepareStatement("""
+                    UPDATE payment_transaction SET status = 'SUCCEEDED', winner = true, psp_capture_reference = 'CAP-X',
+                        captured_at = now() WHERE payment_id = ?::uuid""")) {
+                win.setString(1, first);
+                win.executeUpdate();
+            }
+            connection.commit();
+        }
+        assertThat(second.get(10, java.util.concurrent.TimeUnit.SECONDS)).contains("PAYMENT_ALREADY_SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transaction WHERE purpose_ref_id = ?",
+                Integer.class, order)).as("no second attempt row").isEqualTo(1);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).as("no second PayPal order").isEqualTo(ordersBefore);
+        checkout(order, "booking-" + order + "-attempt-3", 4500, "USD", Instant.parse("2099-01-01T00:00:00Z"),
+                "PAYPAL").andExpect(jsonPath("$.error.code").value("PAYMENT_ALREADY_SUCCEEDED"));
+    }
+
+    @Test
+    void aFinalCaptureWebhookStaysRetryableWhilePayPalStillShowsPending() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.PENDING;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("PAYMENT_PENDING");
+
+        String eventId = "WH-EVT-" + UUID.randomUUID();
+        webhook(eventId, "PAYMENT.CAPTURE.COMPLETED", captureResource(paymentId), PayPalStub.VALID_SIGNATURE)
+                .andExpect(status().isServiceUnavailable());
+        assertThat(jdbc.queryForObject("SELECT processed_at IS NULL FROM payment_gateway_event WHERE event_id = ?",
+                Boolean.class, eventId)).isTrue();
+
+        PAYPAL.settleCapture("CAP-" + orderRef(paymentId), "COMPLETED");
+        webhook(eventId, "PAYMENT.CAPTURE.COMPLETED", captureResource(paymentId), PayPalStub.VALID_SIGNATURE)
+                .andExpect(status().isOk());
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transaction WHERE purpose_ref_id = ? AND winner",
+                Integer.class, order)).isEqualTo(1);
+        assertThat(outboxEvents()).isEqualTo(1);
+    }
+
+    @Test
     void anUnknownReturnTokenStillLandsOnTheSpa() throws Exception {
         mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=NOT-OURS"))
                 .andExpect(status().isSeeOther())
@@ -419,6 +529,23 @@ class PaymentFlowTests {
     private String openCheckout() throws Exception {
         MvcResult result = checkout(4500, "USD").andExpect(status().isCreated()).andReturn();
         return tree(result.getResponse().getContentAsString()).path("cpPaymentId").asText();
+    }
+
+    private void expireHold(String paymentId) {
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second' WHERE payment_id = ?::uuid",
+                paymentId);
+    }
+
+    private void waitForAdvisoryWaiter() throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            Integer waiting = jdbc.queryForObject(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted", Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(50);
+        }
+        throw new AssertionError("the second checkout never waited for the order lock");
     }
 
     private String orderRef(String paymentId) {

@@ -35,6 +35,12 @@ public interface PspAdapter {
     /** Captures an approved order. Retrying with the same {@code requestId} never captures twice. */
     CaptureResult capture(String orderReference, String requestId);
 
+    /**
+     * Reads the order and any capture on it, without capturing. Used after the hold ended, when CP may only verify
+     * a charge that already happened. {@code NOT_APPROVED} means the order has no capture.
+     */
+    CaptureResult queryOrder(String orderReference);
+
     /** Reads a capture the PSP already created (settles {@code PAYMENT_PENDING}). */
     CaptureResult queryCapture(String captureReference);
 

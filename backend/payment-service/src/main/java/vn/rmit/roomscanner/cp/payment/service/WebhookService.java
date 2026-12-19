@@ -34,6 +34,8 @@ public class WebhookService {
     private static final Logger log = LoggerFactory.getLogger(WebhookService.class);
     private static final Set<String> CAPTURE_EVENTS = Set.of("PAYMENT.CAPTURE.COMPLETED", "PAYMENT.CAPTURE.PENDING",
             "PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.DECLINED");
+    private static final Set<String> TERMINAL_CAPTURE_EVENTS = Set.of("PAYMENT.CAPTURE.COMPLETED",
+            "PAYMENT.CAPTURE.DENIED", "PAYMENT.CAPTURE.DECLINED");
     private static final String ORDER_APPROVED = "CHECKOUT.ORDER.APPROVED";
 
     private final AdapterRegistry registry;
@@ -93,9 +95,15 @@ public class WebhookService {
         Optional<PaymentRecord> payment = orderReference == null ? Optional.empty()
                 : payments.findByOrderReference(PayPalAdapter.PROVIDER, orderReference);
         UUID paymentId = payment.map(PaymentRecord::paymentId).orElse(null);
-        if (paymentId != null && !settlement.settle(paymentId).resolved()) {
-            throw PaymentException.unavailable("PAYMENT_PROVIDER_UNAVAILABLE",
-                    "PayPal did not confirm the payment yet.");
+        if (paymentId != null) {
+            SettlementService.Outcome outcome = settlement.settle(paymentId);
+            // A final capture event whose capture PayPal still shows as pending stays unprocessed: the 503 makes
+            // PayPal deliver it again once the capture query agrees.
+            boolean stillOpen = TERMINAL_CAPTURE_EVENTS.contains(type) && outcome.payment().status().open();
+            if (!outcome.resolved() || stillOpen) {
+                throw PaymentException.unavailable("PAYMENT_PROVIDER_UNAVAILABLE",
+                        "PayPal did not confirm the payment yet.");
+            }
         }
         transaction.executeWithoutResult(status -> events.markProcessed(PayPalAdapter.PROVIDER, eventId, paymentId));
         log.info("PayPal webhook {} {} processed for payment {}", eventId, type, paymentId);

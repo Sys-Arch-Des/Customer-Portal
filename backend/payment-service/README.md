@@ -54,6 +54,14 @@ The return link, the cancel link and verified webhooks all go through `Settlemen
 | Timeout, connection error, 5xx, 429, our 401/403 | `UNKNOWN_REQUIRES_RECONCILIATION` | Never success or failure. A later trigger retries the same capture request ID. |
 | `COMPLETED` with another amount | `UNKNOWN_REQUIRES_RECONCILIATION` | `AMOUNT_MISMATCH`; never handed to Booking. |
 
+- CP sends a capture POST only before `payBy`. After it, an attempt whose capture was requested but not confirmed
+  (an unknown answer, or a crash after the request was marked) is only read with `GET /v2/checkout/orders/{id}`: a
+  capture PayPal already took is verified as usual, and an order without one stays
+  `UNKNOWN_REQUIRES_RECONCILIATION` / `HOLD_ENDED_BEFORE_CAPTURE` for M2-31, because an earlier POST may still land.
+- Claiming a new attempt and recording a winner take the same per-order advisory lock
+  (`pg_advisory_xact_lock(hashtext('cp-payment-order:<purpose>:<id>'))`), so a paid order never gets a second
+  checkout. A verified `PAYMENT.CAPTURE.COMPLETED`/`DENIED`/`DECLINED` webhook stays unprocessed (`503`) while
+  PayPal's capture query still shows the capture pending.
 - CP captures only before `payBy`. An approval after the hold ended closes the attempt as `EXPIRED` /
   `CHECKOUT_EXPIRED` without a capture, so no money moves. A sweep (every 30 s) does the same for attempts nobody
   approved. Attempts with a capture request are never expired by the clock.

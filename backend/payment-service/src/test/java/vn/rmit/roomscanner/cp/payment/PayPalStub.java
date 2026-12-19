@@ -105,7 +105,10 @@ final class PayPalStub {
                         : found.toString());
             } else if (method.equals("GET") && path.startsWith("/v2/checkout/orders/")) {
                 String orderId = path.substring("/v2/checkout/orders/".length());
-                send(exchange, 200, "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\"}");
+                ObjectNode captured = captures.get("CAP-" + orderId);
+                send(exchange, 200, captured == null ? "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\"}"
+                        : "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\",\"purchase_units\":[{"
+                                + "\"payments\":{\"captures\":[" + captured + "]}}]}");
             } else if (method.equals("POST") && path.equals("/v1/notifications/verify-webhook-signature")) {
                 JsonNode request = json.readTree(body);
                 boolean valid = VALID_SIGNATURE.equals(request.path("transmission_sig").asText())
