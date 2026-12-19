@@ -1,5 +1,0 @@
-{
-  "TCP": {
-    "80": { "TCPForward": "frontend:80" }
-  }
-}

@@ -1,6 +1,0 @@
-{
-  "TCP": {
-    "5434": { "TCPForward": "identity-shard-th:5432" },
-    "5436": { "TCPForward": "review-shard-2:5432" }
-  }
-}
