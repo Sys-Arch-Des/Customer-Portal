@@ -47,6 +47,8 @@ class PaymentQueriesTests {
                 .isEqualTo("CURRENCY_NOT_SUPPORTED");
         assertThat(queries(100).providers(CUSTOMER, "MEMBERSHIP", null, "USD", "SG").unavailableReason())
                 .isEqualTo("COUNTRY_NOT_SUPPORTED");
+        assertThat(queries(100).providers(CUSTOMER, "MEMBERSHIP", null, "VND", "SG").unavailableReason())
+                .as("country comes before currency (HTTP-28)").isEqualTo("COUNTRY_NOT_SUPPORTED");
     }
 
     private static PaymentQueries queries(long usdMinimum) {
@@ -54,7 +56,8 @@ class PaymentQueriesTests {
                 Set.of(PaymentPurpose.BOOKING, PaymentPurpose.MEMBERSHIP), Set.of("USD"), Set.of("VN", "TH"),
                 List.of(Capability.PAY_NOW), Map.of("USD", usdMinimum));
         PaymentProperties properties = new PaymentProperties(URI.create("http://localhost"),
-                URI.create("http://localhost"), Duration.ofSeconds(30), Duration.ofSeconds(2), Map.of("paypal", paypal),
+                URI.create("http://localhost"), Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(30),
+                Map.of("paypal", paypal),
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
                 new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),

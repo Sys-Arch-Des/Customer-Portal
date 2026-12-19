@@ -65,8 +65,10 @@ public class PaymentQueries {
             String code = currency.toUpperCase(Locale.ROOT);
             PaymentProperties.Price premium = properties.premiumPrice();
             if (!premium.currency().equals(code)) {
-                return new ProviderList(List.of(), registry.unavailableReason(parsed, code, countryCode) == null
-                        ? null : "CURRENCY_NOT_SUPPORTED");
+                // HTTP-28 order: country first, then currency.
+                String reason = registry.unavailableReason(parsed, code, countryCode);
+                return new ProviderList(List.of(), reason == null || "COUNTRY_NOT_SUPPORTED".equals(reason)
+                        ? reason : "CURRENCY_NOT_SUPPORTED");
             }
             return list(parsed, code, countryCode, premium.amount());
         }

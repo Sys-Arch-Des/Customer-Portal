@@ -24,6 +24,9 @@ CREATE TABLE payment_transaction (
     checkout_url          text,
     -- Set when CP first asks PayPal to capture. The expiry sweep skips such rows: money may have moved.
     capture_requested_at  timestamptz,
+    -- Per-attempt capture lease: only the worker holding it may send a capture POST (two workers never overlap).
+    capture_lease_id      uuid,
+    capture_lease_until   timestamptz,
     psp_capture_reference varchar(100),
     gateway_amount_minor  bigint,
     gateway_currency      char(3),

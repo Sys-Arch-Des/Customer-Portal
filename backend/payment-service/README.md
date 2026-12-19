@@ -64,6 +64,11 @@ The return link, the cancel link and verified webhooks all go through `Settlemen
   checks this deadline again after any OAuth token refresh, right before the POST. If it passed during the refresh,
   a first capture is not sent and the attempt expires (`CHECKOUT_EXPIRED`, nothing was charged); a retry of an
   earlier unconfirmed capture only reads the order.
+- Only one worker sends a capture for an attempt: the capture step first takes a per-attempt lease
+  (`capture_lease_id`, `capture_lease_until`, 30 s, database clock). Another trigger meanwhile does nothing and
+  reports "not settled yet" (a webhook answers `503`). A first capture that missed its deadline expires the attempt
+  only while its worker still holds the lease, so an expiry can never hide a capture another worker sent. A lease
+  left by a crashed worker lapses and the next trigger retries with the same `PayPal-Request-Id`.
 - CP sends a capture POST only before `payBy`. After it, an attempt whose capture was requested but not confirmed
   (an unknown answer, or a crash after the request was marked) is only read with `GET /v2/checkout/orders/{id}`: a
   capture PayPal already took is verified as usual, and an order without one stays
@@ -130,6 +135,7 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
 | `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
+| `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture |
 | `spring.kafka.consumer.group-id` | | `rs.cp.payment` (Machine 4 grants CP groups by prefix) |
 
 Register the webhook in the PayPal app for at least `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,

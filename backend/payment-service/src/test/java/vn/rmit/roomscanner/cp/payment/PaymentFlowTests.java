@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -161,6 +162,22 @@ class PaymentFlowTests {
 
     @Autowired
     private vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter payPalAdapter;
+
+    @Autowired
+    private vn.rmit.roomscanner.cp.payment.repository.PaymentRepository paymentRepository;
+
+    @Autowired
+    private vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter outboxWriter;
+
+    @Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private vn.rmit.roomscanner.cp.payment.config.PaymentProperties paymentProperties;
+
+    @Autowired
+    @org.springframework.beans.factory.annotation.Qualifier("paypalRestClient")
+    private org.springframework.web.client.RestClient paypalRestClient;
 
     private UUID customer;
     private UUID order;
@@ -570,6 +587,57 @@ class PaymentFlowTests {
     }
 
     @Test
+    void twoWorkersNeverOverlapACaptureAndAnExpiryCannotHideACharge() throws Exception {
+        String paymentId = openCheckout();
+        UUID id = UUID.fromString(paymentId);
+        String capturePath = "/v2/checkout/orders/" + orderRef(paymentId) + "/capture";
+        // Worker A has no token yet and PayPal's OAuth is slow; worker B (the Spring bean) has a cached token.
+        SettlementService workerA = new SettlementService(paymentRepository,
+                new vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry(List.of(new vn.rmit.roomscanner.cp.payment.psp
+                        .PayPalAdapter(paypalRestClient, json, paymentProperties, java.time.Clock.systemUTC())),
+                        paymentProperties), outboxWriter, transactionTemplate, java.time.Clock.systemUTC(),
+                paymentProperties);
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() + interval '1 second' WHERE payment_id = ?::uuid",
+                paymentId);
+        PAYPAL.tokenDelayMillis = 900;
+
+        java.util.concurrent.CompletableFuture<SettlementService.Outcome> a =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> workerA.settle(id));
+        waitUntilLeased(paymentId);
+        SettlementService.Outcome b = settlement.settle(id);
+
+        assertThat(b.resolved()).as("B waits for A's lease").isFalse();
+        assertThat(PAYPAL.count("POST", capturePath)).as("B sends nothing while A holds the lease").isZero();
+        SettlementService.Outcome outcome = a.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(outcome.payment().status().name()).isEqualTo("EXPIRED");
+        assertThat(PAYPAL.count("POST", capturePath)).as("no capture was ever sent, so EXPIRED is true").isZero();
+        assertThat(outboxEvents()).isZero();
+        assertThat(jdbc.queryForObject("SELECT capture_lease_id IS NULL FROM payment_transaction WHERE payment_id = ?::uuid",
+                Boolean.class, paymentId)).isTrue();
+    }
+
+    @Test
+    void aLeaseLeftByACrashedWorkerLapsesAndTheRetryIsVerified() throws Exception {
+        String paymentId = openCheckout();
+        jdbc.update("""
+                UPDATE payment_transaction SET capture_requested_at = now(), capture_lease_id = gen_random_uuid(),
+                    capture_lease_until = now() + interval '30 seconds' WHERE payment_id = ?::uuid""", paymentId);
+        returnFromPayPal(paymentId);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture"))
+                .as("a live lease blocks other senders").isZero();
+        assertThat(statusOf(order)).isEqualTo("PAYER_ACTION_REQUIRED");
+
+        jdbc.update("UPDATE payment_transaction SET capture_lease_until = now() - interval '1 second' "
+                + "WHERE payment_id = ?::uuid", paymentId);
+        returnFromPayPal(paymentId);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture")).isEqualTo(1);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transaction WHERE purpose_ref_id = ? AND winner",
+                Integer.class, order)).isEqualTo(1);
+        assertThat(outboxEvents()).isEqualTo(1);
+    }
+
+    @Test
     void aChargeTakenBeforeTheHoldEndedIsStillVerifiedAfterIt() throws Exception {
         String paymentId = openCheckout();
         PAYPAL.capture = PayPalStub.Capture.SLOW_COMPLETED;
@@ -657,6 +725,17 @@ class PaymentFlowTests {
     private String openCheckout() throws Exception {
         MvcResult result = checkout(4500, "USD").andExpect(status().isCreated()).andReturn();
         return tree(result.getResponse().getContentAsString()).path("cpPaymentId").asText();
+    }
+
+    private void waitUntilLeased(String paymentId) throws InterruptedException {
+        for (int i = 0; i < 100; i++) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("SELECT capture_lease_id IS NOT NULL FROM payment_transaction "
+                    + "WHERE payment_id = ?::uuid", Boolean.class, paymentId))) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        throw new AssertionError("worker A never took the capture lease");
     }
 
     /** Makes the adapter's next PayPal call fetch a new OAuth token. */

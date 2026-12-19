@@ -25,7 +25,8 @@ public class PaymentRepository {
     public record PaymentRecord(UUID paymentId, UUID customerId, PaymentPurpose purpose, UUID purposeRefId,
                                 long amountMinor, String currency, String gateway, PaymentStatus status,
                                 String idempotencyKey, String requestHash, Instant payBy, String pspOrderReference,
-                                String checkoutUrl, Instant captureRequestedAt, String pspCaptureReference,
+                                String checkoutUrl, Instant captureRequestedAt, UUID captureLeaseId,
+                                String pspCaptureReference,
                                 Long gatewayAmountMinor, String gatewayCurrency, String failureCode,
                                 String failureMessage, boolean winner, Instant capturedAt, Instant createdAt,
                                 Instant updatedAt) {
@@ -40,6 +41,7 @@ public class PaymentRepository {
     private static final String COLUMNS = """
             payment_id, customer_id, purpose, purpose_ref_id, amount_minor, currency, gateway, status,
             idempotency_key, request_hash, pay_by, psp_order_reference, checkout_url, capture_requested_at,
+            capture_lease_id,
             psp_capture_reference, gateway_amount_minor, gateway_currency, failure_code, failure_message, winner,
             captured_at, created_at, updated_at""";
 
@@ -119,6 +121,26 @@ public class PaymentRepository {
                         SET status = 'PAYER_ACTION_REQUIRED', psp_order_reference = ?, checkout_url = ?, updated_at = now()
                         WHERE payment_id = ? AND status = 'CREATED'""")
                 .params(orderReference, checkoutUrl, paymentId).update();
+    }
+
+    /**
+     * Takes the capture lease of one attempt unless another worker holds an unexpired one (database clock). Only
+     * the holder sends a capture POST. Callers hold the row lock.
+     */
+    public boolean takeCaptureLease(UUID paymentId, UUID leaseId, java.time.Duration ttl) {
+        return db.sql("""
+                        UPDATE payment_transaction
+                        SET capture_lease_id = ?, capture_lease_until = now() + (? * interval '1 millisecond'),
+                            updated_at = now()
+                        WHERE payment_id = ? AND (capture_lease_until IS NULL OR capture_lease_until < now())""")
+                .params(leaseId, ttl.toMillis(), paymentId).update() == 1;
+    }
+
+    public void releaseCaptureLease(UUID paymentId, UUID leaseId) {
+        db.sql("""
+                        UPDATE payment_transaction SET capture_lease_id = NULL, capture_lease_until = NULL
+                        WHERE payment_id = ? AND capture_lease_id = ?""")
+                .params(paymentId, leaseId).update();
     }
 
     public void markCaptureRequested(UUID paymentId) {
@@ -207,6 +229,7 @@ public class PaymentRepository {
                 rs.getString("psp_order_reference"),
                 rs.getString("checkout_url"),
                 instant(rs, "capture_requested_at"),
+                rs.getObject("capture_lease_id", UUID.class),
                 rs.getString("psp_capture_reference"),
                 rs.getObject("gateway_amount_minor", Long.class),
                 rs.getString("gateway_currency"),

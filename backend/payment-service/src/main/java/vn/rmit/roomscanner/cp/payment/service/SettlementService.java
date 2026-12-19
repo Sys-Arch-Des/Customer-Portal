@@ -51,7 +51,7 @@ public class SettlementService {
      * PayPal order when a capture POST might be needed but the hold has ended: CP then only verifies a charge that
      * already happened and never sends a first capture.
      */
-    private enum Step { DONE, CAPTURE, QUERY, QUERY_ORDER }
+    private enum Step { DONE, BUSY, CAPTURE, QUERY, QUERY_ORDER }
 
     private final PaymentRepository payments;
     private final AdapterRegistry registry;
@@ -59,10 +59,12 @@ public class SettlementService {
     private final TransactionTemplate transaction;
     private final Clock clock;
     private final Duration captureMargin;
+    private final Duration captureLease;
 
     public SettlementService(PaymentRepository payments, AdapterRegistry registry, OutboxWriter outbox,
                              TransactionTemplate transaction, Clock clock, PaymentProperties properties) {
         this.captureMargin = properties.captureMargin();
+        this.captureLease = properties.captureLease();
         this.payments = payments;
         this.registry = registry;
         this.outbox = outbox;
@@ -100,6 +102,11 @@ public class SettlementService {
         if (plan.step() == Step.DONE) {
             return new Outcome(payments.find(paymentId).orElseThrow(), true);
         }
+        if (plan.step() == Step.BUSY) {
+            // Another worker holds the capture lease; its answer settles the attempt.
+            return new Outcome(payments.find(paymentId).orElseThrow(), false);
+        }
+        UUID lease = plan.leaseId();
         PspAdapter adapter = registry.adapter(plan.payment().gateway());
         Step step = plan.step();
         CaptureResult result;
@@ -114,8 +121,10 @@ public class SettlementService {
             } catch (PspAdapter.CaptureDeadlinePassed late) {
                 if (plan.firstCapture()) {
                     // No capture POST was ever sent for this attempt: nothing can have been charged.
-                    PaymentRecord expired = transaction.execute(status -> expireUncaptured(paymentId));
-                    return new Outcome(expired, true);
+                    PaymentRecord expired = transaction.execute(status -> expireUncaptured(paymentId, lease));
+                    if (expired != null) {
+                        return new Outcome(expired, true);
+                    }
                 }
                 // An earlier POST may have reached PayPal: only read the order.
                 log.warn("Hold ended before the capture retry for payment {}; reading the order", paymentId);
@@ -128,7 +137,13 @@ public class SettlementService {
         }
         CaptureResult answer = result;
         Step applied = step;
-        PaymentRecord after = transaction.execute(status -> apply(paymentId, answer, applied));
+        PaymentRecord after = transaction.execute(status -> {
+            PaymentRecord applied2 = apply(paymentId, answer, applied);
+            if (lease != null) {
+                payments.releaseCaptureLease(paymentId, lease);
+            }
+            return applied2;
+        });
         return new Outcome(after, answer.kind() != CaptureResult.Kind.UNRESOLVED);
     }
 
@@ -147,13 +162,21 @@ public class SettlementService {
         return payment.payBy().minus(captureMargin);
     }
 
-    /** First capture of this attempt was never sent because the hold ended during the OAuth refresh. */
-    private PaymentRecord expireUncaptured(UUID paymentId) {
+    /**
+     * First capture of this attempt was never sent because the hold ended during the OAuth refresh. It expires only
+     * while this worker still holds the capture lease, so no other worker can have sent a capture. Returns null
+     * when the lease was lost: the caller then reads the order instead.
+     */
+    private PaymentRecord expireUncaptured(UUID paymentId, UUID lease) {
         PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+        if (!lease.equals(payment.captureLeaseId())) {
+            return null;
+        }
         if (payment.status() == PaymentStatus.PAYER_ACTION_REQUIRED) {
             payments.close(paymentId, PaymentStatus.EXPIRED, FailureCause.CHECKOUT_EXPIRED, null);
             log.info("Payment {} expired before its capture could be sent", paymentId);
         }
+        payments.releaseCaptureLease(paymentId, lease);
         return payments.find(paymentId).orElseThrow();
     }
 
@@ -169,32 +192,45 @@ public class SettlementService {
                         // No capture POST was ever sent, so nothing was charged.
                         payments.close(payment.paymentId(), PaymentStatus.EXPIRED, FailureCause.CHECKOUT_EXPIRED,
                                 null);
-                        return new Plan(Step.DONE, payment, false);
+                        return new Plan(Step.DONE, payment, false, null);
                     }
                     payments.markCaptureRequested(payment.paymentId());
-                    return new Plan(Step.CAPTURE, payment, true);
+                    return capture(payment, true);
                 }
                 // A capture was requested but may never have been sent (crash after the mark).
-                return new Plan(noCaptureWindow ? Step.QUERY_ORDER : Step.CAPTURE, payment, false);
+                return noCaptureWindow ? new Plan(Step.QUERY_ORDER, payment, false, null) : capture(payment, false);
             }
             // A capture was sent but its answer is unknown. Before the deadline the same request ID returns PayPal's
             // first answer; after it CP only reads the order, because PayPal may never have received that request.
             case UNKNOWN_REQUIRES_RECONCILIATION -> {
-                Step step = payment.pspCaptureReference() != null ? Step.QUERY
-                        : noCaptureWindow ? Step.QUERY_ORDER : Step.CAPTURE;
-                return new Plan(step, payment, false);
+                if (payment.pspCaptureReference() != null) {
+                    return new Plan(Step.QUERY, payment, false, null);
+                }
+                return noCaptureWindow ? new Plan(Step.QUERY_ORDER, payment, false, null) : capture(payment, false);
             }
             case PAYMENT_PENDING -> {
-                return new Plan(Step.QUERY, payment, false);
+                return new Plan(Step.QUERY, payment, false, null);
             }
             default -> {
-                return new Plan(Step.DONE, payment, false);
+                return new Plan(Step.DONE, payment, false, null);
             }
         }
     }
 
-    /** {@code firstCapture}: this plan set {@code capture_requested_at}, so no capture POST was ever sent before. */
-    private record Plan(Step step, PaymentRecord payment, boolean firstCapture) {
+    /** A capture step needs the attempt's lease; without it another worker is sending, so this one waits. */
+    private Plan capture(PaymentRecord payment, boolean firstCapture) {
+        UUID lease = UUID.randomUUID();
+        if (!payments.takeCaptureLease(payment.paymentId(), lease, captureLease)) {
+            return new Plan(Step.BUSY, payment, false, null);
+        }
+        return new Plan(Step.CAPTURE, payment, firstCapture, lease);
+    }
+
+    /**
+     * {@code firstCapture}: this plan set {@code capture_requested_at}, so no capture POST was ever sent before.
+     * {@code leaseId}: the capture lease this worker holds for a {@code CAPTURE} step, otherwise null.
+     */
+    private record Plan(Step step, PaymentRecord payment, boolean firstCapture, UUID leaseId) {
     }
 
     private PaymentRecord apply(UUID paymentId, CaptureResult result, Step step) {

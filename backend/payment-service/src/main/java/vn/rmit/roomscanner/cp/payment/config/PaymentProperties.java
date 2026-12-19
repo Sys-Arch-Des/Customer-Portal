@@ -20,6 +20,8 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param expirySweep      how often unapproved attempts past {@code payBy} are marked {@code EXPIRED}
  * @param captureMargin    a capture POST is sent only while at least this much of the hold is left, so PayPal
  *                         receives it before {@code payBy} despite network delay
+ * @param captureLease     how long one worker owns the right to send a capture; longer than the OAuth and capture
+ *                         timeouts together, so a lease only lapses after its holder crashed
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
@@ -32,6 +34,7 @@ public record PaymentProperties(
         @DefaultValue("http://localhost:5173") URI callbackBaseUrl,
         @DefaultValue("30s") Duration expirySweep,
         @DefaultValue("2s") Duration captureMargin,
+        @DefaultValue("30s") Duration captureLease,
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking,
