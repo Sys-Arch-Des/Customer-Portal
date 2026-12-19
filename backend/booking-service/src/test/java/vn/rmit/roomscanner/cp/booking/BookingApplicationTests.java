@@ -34,7 +34,8 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+        "cp.messaging.reply-topics=", "cp.booking.partner-listener.enabled=false"})
 class BookingApplicationTests {
 
     private static final String OWN_PASSWORD = "booking-test-password";
@@ -79,10 +80,12 @@ class BookingApplicationTests {
     }
 
     @Test
-    void flywayAppliesTheBaselineOnStart() {
-        Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success", Integer.class);
-        assertThat(applied).isEqualTo(1);
+    void flywayAppliesTheBaselineAndBookingCoreOnStart() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).containsExactly("1", "2");
+        assertThat(jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
+                + "AND table_name IN ('booking_quote', 'booking_order', 'booking_status_history', "
+                + "'idempotency_record', 'partner_request')", String.class)).hasSize(5);
     }
 
     @Test
@@ -93,7 +96,7 @@ class BookingApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(1);
+                .as("the service's own history holds only its own migrations").isEqualTo(2);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

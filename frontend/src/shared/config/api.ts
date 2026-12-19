@@ -23,6 +23,8 @@ export const API = {
     room: (id: string) => `/api/v1/rooms/${encodeURIComponent(id)}`,
   },
   bookings: '/api/v1/bookings',
+  bookingQuotes: '/api/v1/booking-quotes',
+  bookingQuoteRelease: (quoteId: string) => `/api/v1/booking-quotes/${encodeURIComponent(quoteId)}/release`,
   reviews: {
     mine: '/api/v1/reviews/me',
     options: '/api/v1/review-options',

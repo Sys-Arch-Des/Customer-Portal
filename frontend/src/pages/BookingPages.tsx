@@ -1,0 +1,84 @@
+import { useCallback, useMemo } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { criteriaQuery, readCriteria, searchError, validStay } from '../modules/search/criteria';
+import { useRoomDetail } from '../modules/search/hooks/useCatalogue';
+import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
+import type { Quote } from '../modules/bookings/services/bookingService';
+import { StayDetails } from '../modules/bookings/ui/StayDetails';
+import { QuoteHold } from '../modules/bookings/ui/QuoteHold';
+import { Notice, ActionLink } from '../modules/bookings/ui/BookingParts';
+
+/** Navigation state carried from the room to the quote, so a reload keeps the held quote on screen. */
+export interface QuoteState {
+  quote: Quote;
+  providerName: string;
+  roomName: string;
+  query: string;
+  providerId: string;
+}
+
+function paths(roomId: string, providerId: string | undefined, query: string, criteriaValid: boolean) {
+  return {
+    roomPath: '/rooms/' + encodeURIComponent(roomId) + '?' + query,
+    providerPath: providerId && criteriaValid ? '/providers/' + encodeURIComponent(providerId) + '/rooms?' + query : null,
+    searchPath: criteriaValid ? '/search?' + query : '/search',
+  };
+}
+
+/** `/rooms/:roomId/book`: choose rooms and guests, then request the quote (HTTP-18). Signed-in customers only. */
+export function StayDetailsPage() {
+  const { roomId = '' } = useParams();
+  const { search, state } = useLocation();
+  const navigate = useNavigate();
+  const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
+  const { data: room, error, retry, providerName } = useRoomDetail(roomId, criteria, state?.providerName);
+  const query = criteriaQuery(criteria).toString();
+  const links = paths(roomId, room?.providerId, query, !searchError(criteria));
+
+  const onQuoted = useCallback((quote: Quote) => {
+    const next: QuoteState = { quote, providerName: providerName ?? '', roomName: room?.name ?? '', query,
+      providerId: room?.providerId ?? quote.providerId };
+    navigate('/booking-quotes/' + encodeURIComponent(quote.quoteId), { state: next });
+  }, [navigate, providerName, query, room]);
+
+  if (!validStay(criteria)) {
+    return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
+  }
+  return (
+    <CatalogueLayout>
+      <Link className="stay-back" to={links.roomPath}>← Back to room</Link>
+      {!room
+        ? error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>
+        : <StayDetails
+          room={{ roomId: room.roomId, name: room.name, providerName: providerName ?? '', pricePerNight: room.pricePerNight }}
+          stay={{ checkIn: criteria.checkIn, checkOut: criteria.checkOut }}
+          initial={{ rooms: criteria.rooms, adults: criteria.adults, children: criteria.children }}
+          onQuoted={onQuoted} {...links} />}
+    </CatalogueLayout>
+  );
+}
+
+/** `/booking-quotes/:quoteId`: the held quote and its expiry, then checkout (HTTP-19). */
+export function QuoteHoldPage() {
+  const { quoteId } = useParams();
+  const state = useLocation().state as QuoteState | null;
+  if (!state?.quote || state.quote.quoteId !== quoteId) {
+    return (
+      <CatalogueLayout>
+        <Notice title="This quote isn’t open here" tone="neutral" role="status"
+          actions={<ActionLink to="/search" primary>Find a stay</ActionLink>}>
+          Open the room again to request a new quote.
+        </Notice>
+      </CatalogueLayout>
+    );
+  }
+  const { quote, providerName, roomName, query, providerId } = state;
+  const criteria = readCriteria(new URLSearchParams(query));
+  const links = paths(quote.roomId, providerId, query, !searchError(criteria));
+  return (
+    <CatalogueLayout>
+      <QuoteHold quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
+        searchPath={links.searchPath} />
+    </CatalogueLayout>
+  );
+}
