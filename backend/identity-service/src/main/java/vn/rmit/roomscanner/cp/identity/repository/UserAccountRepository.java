@@ -214,6 +214,16 @@ public class UserAccountRepository {
         return statement.update() == 1;
     }
 
+    public boolean updateAvatar(AccountShard shard, UUID userId, String avatarUrl) {
+        return shard.jdbc().sql("""
+                UPDATE user_account SET avatar_url = :url, updated_at = now(), version = version + 1
+                WHERE user_id = :userId AND status = 'ACTIVE'
+                """)
+                .param("url", avatarUrl)
+                .param("userId", userId)
+                .update() == 1;
+    }
+
     private static OffsetDateTime utc(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
     }

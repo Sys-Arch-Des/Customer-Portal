@@ -219,6 +219,7 @@ services:
       JWE_KEY_BASE64: ${JWE_KEY_BASE64:-}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      CLOUDINARY_URL: ${CLOUDINARY_URL:-}
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8001/actuator/health"]
