@@ -1,0 +1,76 @@
+package vn.rmit.roomscanner.cp.booking.repository;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Repository;
+
+import vn.rmit.roomscanner.cp.booking.domain.OrderStatus;
+import vn.rmit.roomscanner.cp.booking.repository.QuoteRepository.QuoteRecord;
+
+/** {@code booking_order} and its {@code booking_status_history}. Callers hold a transaction. */
+@Repository
+public class OrderRepository {
+
+    public record OrderRecord(UUID orderId, UUID customerId, String quoteId, OrderStatus status, String currency,
+                              long totalMinor, Instant quoteExpiresAt, String paymentProvider, UUID paymentId) {
+    }
+
+    private final JdbcClient db;
+
+    public OrderRepository(JdbcClient db) {
+        this.db = db;
+    }
+
+    /** Creates the order for a held quote in {@link OrderStatus#PAYMENT_PENDING} and records the first status. */
+    public void create(UUID orderId, QuoteRecord quote, String originPlatform, String paymentProvider) {
+        db.sql("""
+                INSERT INTO booking_order (booking_id, customer_id, origin_platform, platform_code, fulfilment_route,
+                    final_quote_request_id, pp_quote_id, pp_provider_id, pp_branch_id, pp_room_id, membership_tier,
+                    pp_discount_package_id, check_in_date, check_out_date, room_quantity, adult_count, child_count,
+                    currency, subtotal_minor, discount_minor, total_minor, quote_expires_at, payment_provider, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_PENDING')
+                """).params(orderId, quote.customerId(), originPlatform, quote.platformCode(),
+                        quote.fulfilmentRoute(), quote.quoteRequestId(), quote.quoteId(), quote.providerId(),
+                        quote.branchId(), quote.roomId(), quote.membership(), quote.discountPackageId(),
+                        quote.checkIn(), quote.checkOut(), quote.quantity(), quote.adults(), quote.children(),
+                        quote.currency(), quote.subtotalMinor(), quote.discountMinor(), quote.totalMinor(),
+                        OffsetDateTime.ofInstant(quote.expiresAt(), ZoneOffset.UTC), paymentProvider)
+                .update();
+        db.sql("""
+                INSERT INTO booking_status_history (booking_id, from_status, to_status, actor, reason)
+                VALUES (?, NULL, 'PAYMENT_PENDING', 'CUSTOMER', 'Order created from quote')
+                """).param(orderId).update();
+    }
+
+    public Optional<OrderRecord> find(UUID orderId) {
+        return db.sql(SELECT + " WHERE booking_id = ?").param(orderId).query(this::map).optional();
+    }
+
+    public Optional<OrderRecord> findByQuoteId(String quoteId) {
+        return db.sql(SELECT + " WHERE pp_quote_id = ?").param(quoteId).query(this::map).optional();
+    }
+
+    /** Links the first payment attempt once; a later attempt never replaces it here. */
+    public void attachPayment(UUID orderId, UUID paymentId) {
+        db.sql("""
+                UPDATE booking_order SET payment_id = ?, version = version + 1, updated_at = now()
+                WHERE booking_id = ? AND payment_id IS NULL
+                """).params(paymentId, orderId).update();
+    }
+
+    private static final String SELECT = """
+            SELECT booking_id, customer_id, pp_quote_id, status, currency, total_minor, quote_expires_at,
+                payment_provider, payment_id FROM booking_order""";
+
+    private OrderRecord map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+        return new OrderRecord(rs.getObject("booking_id", UUID.class), rs.getObject("customer_id", UUID.class),
+                rs.getString("pp_quote_id"), OrderStatus.valueOf(rs.getString("status")), rs.getString("currency"),
+                rs.getLong("total_minor"), rs.getObject("quote_expires_at", OffsetDateTime.class).toInstant(),
+                rs.getString("payment_provider"), rs.getObject("payment_id", UUID.class));
+    }
+}
