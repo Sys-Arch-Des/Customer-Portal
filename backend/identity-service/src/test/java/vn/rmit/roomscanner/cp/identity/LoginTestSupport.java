@@ -37,6 +37,8 @@ import vn.rmit.roomscanner.cp.identity.repository.LoginRepository;
 abstract class LoginTestSupport extends IdentityTestDatabases {
     static final String PASSWORD = "Passw0rd!";
     static final String WRONG = "Wrong-Passw0rd";
+    static final String CLOUDINARY_CLOUD = "demo-cloud";
+    static final String CLOUDINARY_SECRET = "test-secret";
 
     static final GenericContainer<?> ROUTING_REDIS = redis();
     static final GenericContainer<?> REVOCATION_REDIS = redis();
@@ -51,6 +53,10 @@ abstract class LoginTestSupport extends IdentityTestDatabases {
         registry.add("ROUTING_REDIS_PORT", () -> ROUTING_REDIS.getMappedPort(6379));
         registry.add("REVOCATION_REDIS_HOST", REVOCATION_REDIS::getHost);
         registry.add("REVOCATION_REDIS_PORT", () -> REVOCATION_REDIS.getMappedPort(6379));
+        registry.add("REVOCATION_REDIS_PORT", () -> REVOCATION_REDIS.getMappedPort(6379));
+        registry.add("cp.identity.cloudinary.url",
+                () -> "cloudinary://test-key:" + CLOUDINARY_SECRET + "@" + CLOUDINARY_CLOUD);
+
     }
 
     @Autowired
