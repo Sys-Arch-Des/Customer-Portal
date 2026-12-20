@@ -44,8 +44,14 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 
 ## Login lockout (CP-LOGIN-M02)
 
-- 5 failures within 60 seconds lock for 15 minutes. Recovery: wait for the lock to end. A correct password
-  during the lock still returns 423, and does not extend the lock. A successful login resets the counters.
+- 5 failures within 60 seconds lock for 15 minutes. Recovery: wait for the lock to end. Attempts during the
+  lock do not extend it. A successful login resets the counters.
+- The identifier that reached its own fifth failure answers 423, even with the correct password.
+- An identifier answers 423 only on its own fifth failure. Before that it answers 401 `INVALID_CREDENTIALS`,
+  also when its failure is the one that completes the account count (for example 3 email + 2 phone failures),
+  and also while the account is already locked. During the account lock the password is not checked, and
+  each attempt still counts toward the identifier's own lock. Sign-in stays refused on both identifiers until
+  the account lock ends.
 - Two counters, either can lock: per account on the shard (`login_failure`, `user_account.locked_until`;
   email and phone share it) and per normalized identifier in Routing Redis
   (`identity:login-fail:id:<id>`, `identity:login-lock:id:<id>`), also for identifiers with no account.
