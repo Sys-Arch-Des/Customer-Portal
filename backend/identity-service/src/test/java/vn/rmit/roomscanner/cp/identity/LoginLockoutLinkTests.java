@@ -79,6 +79,47 @@ class LoginLockoutLinkTests extends LoginTestSupport {
                 .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"));
     }
 
+    //the phone's first failure completes the account count. It must get the same 401 as an unknown phone.
+    @Test
+    void phoneFailureThatCompletesTheAccountCountAnswersLikeAnUnknownPhone() throws Exception {
+        Account account = activated("VN");
+        String unknownPhone = "+849" + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
+        for (int i = 0; i < 4; i++) {
+            login(account.email(), WRONG).andExpect(status().isUnauthorized());
+        }
+
+        String phoneBody = body(login(account.phone(), WRONG).andExpect(status().isUnauthorized()));
+        String unknownBody = body(login(unknownPhone, WRONG).andExpect(status().isUnauthorized()));
+        assertThat(phoneBody).isEqualTo(unknownBody);
+
+        //The account is locked now, so the correct password is refused on both identifiers
+        login(account.phone(), PASSWORD).andExpect(status().isUnauthorized()); //phone failure 2
+        login(account.email(), PASSWORD).andExpect(status().isLocked());       //email failure 5
+    }
+
+    //the HTTP-03 mixed example: each identifier answers 423 only on its own fifth failure
+    @Test
+    void mixedThreeEmailAndTwoPhoneFailuresGive401UntilEachIdentifierFailsFiveTimes() throws Exception {
+        Account account = activated("TH");
+        for (int i = 0; i < 3; i++) {
+            login(account.email(), WRONG).andExpect(status().isUnauthorized());
+        }
+        login(account.phone(), WRONG).andExpect(status().isUnauthorized());
+
+        //The phone's 2nd failure locks the account (3 + 2), but the phone has failed only twice
+        login(account.phone(), WRONG)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"));
+
+        //The email's 4th failure is still 401. Its own 5th failure is the first 423.
+        login(account.email(), WRONG).andExpect(status().isUnauthorized());
+        login(account.email(), WRONG)
+                .andExpect(status().isLocked())
+                .andExpect(jsonPath("$.error.code").value("ACCOUNT_LOCKED"))
+                .andExpect(jsonPath("$.error.lockedUntil").exists())
+                .andExpect(header().exists("Retry-After"));
+    }
+
     private static String body(ResultActions actions) throws Exception {
         return actions.andReturn().getResponse().getContentAsString();
     }

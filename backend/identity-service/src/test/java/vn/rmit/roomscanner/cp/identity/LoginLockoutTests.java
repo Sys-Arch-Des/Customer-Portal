@@ -28,11 +28,8 @@ class LoginLockoutTests extends LoginTestSupport {
         login(account.email(), WRONG).andExpect(status().isUnauthorized());
         login(account.phone(), WRONG).andExpect(status().isUnauthorized());
         login(account.phone(), WRONG)
-                .andExpect(status().isLocked())
-                .andExpect(jsonPath("$.error.code").value("ACCOUNT_LOCKED"))
-                .andExpect(jsonPath("$.error.retryable").value(true))
-                .andExpect(jsonPath("$.error.lockedUntil").exists())
-                .andExpect(header().exists("Retry-After"));
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("INVALID_CREDENTIALS"));
     }
 
     @Test
@@ -44,7 +41,7 @@ class LoginLockoutTests extends LoginTestSupport {
         login(account.email(), WRONG).andExpect(status().isLocked());
 
         login(account.email(), PASSWORD).andExpect(status().isLocked());
-        login(account.phone(), PASSWORD).andExpect(status().isUnauthorized()); 
+        login(account.phone(), PASSWORD).andExpect(status().isUnauthorized());
         //the account lock refuses the phone, but as a 401 so it does not reveal the email-phone link
 
         Thread.sleep(2_500); //attempts during the lock did not extend it

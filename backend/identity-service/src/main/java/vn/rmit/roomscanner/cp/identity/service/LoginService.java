@@ -106,10 +106,7 @@ public class LoginService {
                 passwordEncoder.matches(request.password(), dummyHash); //same cost as a real check
                 throw identifierFailure(identifier.key(), now);
             }
-            case NewlyLocked locked -> {
-                attempts.lock(identifier.key(), now, locked.until());
-                throw ApiException.locked(locked.until());
-            }
+            case NewlyLocked locked -> throw identifierFailure(identifier.key(), now);
             case WrongPassword wrong -> throw identifierFailure(identifier.key(), now);
             case Unknown unknown -> {
                 passwordEncoder.matches(request.password(), dummyHash); //same cost as a real check
