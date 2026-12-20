@@ -3,6 +3,7 @@ package vn.rmit.roomscanner.cp.rating.messaging;
 import static vn.rmit.roomscanner.cp.messaging.KafkaOperations.CP_02_RATING_STATS;
 import static vn.rmit.roomscanner.cp.messaging.KafkaOperations.CP_03_REVIEW_LIST;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,6 +29,8 @@ import vn.rmit.roomscanner.cp.rating.repository.ReviewRepository;
 
 @Component
 public class RatingRequests {
+    // Allow for Kafka batch/record framing in addition to the actual UTF-8 key and envelope.
+    private static final int RECORD_BUDGET = 1024 * 1024 - 1024;
     private static final Logger log = LoggerFactory.getLogger(RatingRequests.class);
     private final EnvelopeCodec codec;
     private final EnvelopeSender sender;
@@ -71,11 +74,44 @@ public class RatingRequests {
             log.warn("Rating read failed ({})", failure.getClass().getSimpleName());
             reply = ReplyPayload.failed(new ReplyError("TEMPORARILY_UNAVAILABLE", "Rating is unavailable.", true));
         }
+        var response = request.reply(operation.replyType(), reply);
+        KafkaEnvelope<?> outgoing = reply.data() instanceof ReviewPage page
+                ? fitPage(response, page, record.key()) : response;
         // A record is acknowledged only after the reply has reached Kafka.
-        sender.send(operation.replyTopic(), record.key(), request.reply(operation.replyType(), reply)).join();
+        sender.send(operation.replyTopic(), record.key(), outgoing).join();
     }
 
     public record ReviewPage(List<PublicReview> items, String nextCursor) {}
+
+    private KafkaEnvelope<?> fitPage(KafkaEnvelope<?> response, ReviewPage page, String key) {
+        int budget = RECORD_BUDGET - (key == null ? 0 : key.getBytes(StandardCharsets.UTF_8).length);
+        if (fits(response, budget)) return response;
+
+        // All shorter prefixes include the cursor of their last item. Measure the exact
+        // envelope that will be published, including JSON escaping and the new cursor.
+        int low = 1;
+        int high = page.items().size() - 1;
+        KafkaEnvelope<?> best = null;
+        while (low <= high) {
+            int count = (low + high) / 2;
+            var prefix = new ReviewPage(page.items().subList(0, count),
+                    ReviewRepository.cursorAfter(page.items().get(count - 1)));
+            var candidate = response.reply(CP_03_REVIEW_LIST.replyType(), ReplyPayload.ok(prefix));
+            if (fits(candidate, budget)) {
+                best = candidate;
+                low = count + 1;
+            } else {
+                high = count - 1;
+            }
+        }
+        if (best != null) return best;
+        return response.reply(CP_03_REVIEW_LIST.replyType(), ReplyPayload.failed(
+                new ReplyError("REVIEW_TOO_LARGE", "A review exceeds the Kafka reply size limit.", false)));
+    }
+
+    private boolean fits(KafkaEnvelope<?> envelope, int budget) {
+        return codec.encode(envelope).getBytes(StandardCharsets.UTF_8).length <= budget;
+    }
 
     private Object query(JsonNode payload, boolean stats) {
         String platform = id(payload, "platformId");

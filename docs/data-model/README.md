@@ -8,7 +8,7 @@ The comparison covers Customer Portal [main at 0ce4464](https://github.com/Sys-A
 
 ## Migration ledger
 
-The ledger covers 16 SQL migrations and two Java migrations. SQL paths are relative to each backend module's `src/main/resources/db`. The two Java migrations live in [Rating's repository package](../../backend/rating-service/src/main/java/vn/rmit/roomscanner/cp/rating/repository) and run in the shard history. The physical pages were built from a disposable PostgreSQL 17 catalogue after applying the SQL in separate schemas for each migration history. Their 131 column entries cover 16 table definitions and one view, counting shared definitions only once.
+The ledger covers 17 SQL migrations and two Java migrations including the M2-33 revision table on A4. SQL paths are relative to each backend module's `src/main/resources/db`. The two Java migrations live in [Rating's repository package](../../backend/rating-service/src/main/java/vn/rmit/roomscanner/cp/rating/repository) and run in the shard history. The original physical pages were built from a disposable PostgreSQL 17 catalogue after applying the SQL in separate schemas for each migration history. With V5 the 134 column entries cover 17 table definitions and one view, counting shared definitions only once.
 
 | Module | Migration | Comparison and disposition |
 | --- | --- | --- |
@@ -25,6 +25,7 @@ The ledger covers 16 SQL migrations and two Java migrations. SQL paths are relat
 | Rating | shard/V2__physical_archive.sql | A4 · `review` is the active view. `archived_review` is a separate table preserving original fields and timestamps plus archived_at. DELETE moves the row. One active stay per (platform_id, source_booking_id). Both list indexes order by creation time and ID. |
 | Rating | shard/V3__BackfillReviewLocator.java | A3/A4 · Projects legacy active IDs from each shard into the directory. No archive rows or new tables. |
 | Rating | shard/V4__BackfillLocatorProviders.java | A3/A4 · Restores provider pairs from the active records on their actual shards. Never infers a provider from a shard number. |
+| Rating | shard/V5__provider_review_revision.sql | A4 · Each write to `review_record` increments the provider's shard-local revision in the same transaction. The primary key is (platform_id, provider_id). No row means revision zero. The revision survives archival of the last active review. |
 | Booking | migration/V1__baseline.sql | CP 5 · booking_order, partner_request, booking_status_history, refund_outcome and idempotency_record are planned. Recheck #44. |
 | Payment | migration/V1__baseline.sql | CP 4 · payment_transaction and payment_operation are planned. Recheck M2-19. |
 | Membership/Event | migration/V1__baseline.sql | CP 3 and 8 · membership_plan, membership_subscription, regional_event, event_favorite, suggestion_request and member_status_view are planned. Recheck M2-35/36. |

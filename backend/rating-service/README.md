@@ -79,10 +79,11 @@ without payloads and skipped. Invalid request fields yield `VALIDATION_ERROR`.
 
 ### Components and data flow
 
-1. `RatingRequests` validates the operation and reads the shared Redis hash for
-   the platform and provider. CP-02 selects the requested metrics from one
+1. `RatingRequests` validates the operation. Each instance reads the provider's
+   revision on the selected shard and accepts only Redis entries with that
+   revision. CP-02 selects the requested metrics from one
    aggregate. CP-03 separates pages by limit and cursor.
-2. On a miss, `ReviewShards` resolves the route from the directory.
+2. On a miss, Rating loads the data from the provider's shard.
    `RatingStatistics` aggregates the active view of that shard. The denominator
    for each preset is every rating in the same category and star group
    (1–2, 3 or 4–5), including those with no selection. Zero denominators
@@ -92,7 +93,19 @@ without payloads and skipped. Invalid request fields yield `VALIDATION_ERROR`.
    64 pages. Create, edit and archive delete the provider hash after the
    shard write. A generation check prevents in-flight reads from filling
    a deleted or replaced hash. A Redis outage falls back to PostgreSQL.
-   A missed eviction can leave old entries visible until the original expiry.
+   Shard migration V5 increments the revision in the same transaction as
+   each review write. If Redis misses a delete, both instances ignore old
+   values. If the revision cannot be verified, the caller gets a retryable
+   error. The v2 cache namespace isolates old unversioned entries.
+
+### CP-03 reply size
+
+Rating bounds the UTF-8 key and encoded reply to 1 MiB minus 1 KiB for
+Kafka framing. A page may contain fewer items than requested. Follow
+`nextCursor` until null. When a page exceeds the budget, Rating sends
+the longest fitting prefix with the cursor of its last review. If the
+first review cannot fit, the correlated reply carries the non-retryable
+error `REVIEW_TOO_LARGE`. Comments are never truncated or skipped.
 
 ## Verification and integration boundary
 
@@ -100,8 +113,10 @@ Run `mvn -B -pl rating-service -am verify` from `backend` with JDK 21 and Docker
 `RatingApplicationTests` starts a directory, two PostgreSQL shards, Kafka and Redis.
 `ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover` exercises both
 operations, temporarily hides a shard view to check cache hits and shard
-isolation, then stops the first listener and reads through a second Rating
-application context on the same one-partition request topic.
+isolation, denies Redis DEL during archive and checks that a second Rating
+instance ignores the stale hash after taking over the request partition.
+`multibytePageResumesAfterLastSentReviewAndRejectsOneOversizedItem` checks
+the 49+1 split, exact review order and the single-item error over Kafka.
 `RatingRequestsTests` covers invalid metrics, dependency outages and publish failures.
 Tests seed synthetic stays on the server. The migrations contain no eligible bookings.
 Until Booking supplies CP-01 evidence in M2-30, a missing projection returns retryable

@@ -22,12 +22,13 @@ import vn.rmit.roomscanner.cp.rating.messaging.RatingRequests;
 import vn.rmit.roomscanner.cp.rating.repository.RatingCache;
 import vn.rmit.roomscanner.cp.rating.repository.RatingStatistics;
 import vn.rmit.roomscanner.cp.rating.repository.ReviewRepository;
+import vn.rmit.roomscanner.cp.rating.repository.ReviewShards;
 
 class RatingRequestsTests {
     private final EnvelopeCodec codec = new EnvelopeCodec();
     private final RatingStatistics stats = mock(RatingStatistics.class);
     private final StringRedisTemplate redis = mock(StringRedisTemplate.class);
-    private final RatingCache cache = new RatingCache(redis, EnvelopeCodec.defaultMapper());
+    private final RatingCache cache = new RatingCache(redis, EnvelopeCodec.defaultMapper(), mock(ReviewShards.class));
     private KafkaEnvelope<?> reply;
 
     private RatingRequests listener(EnvelopeSender sender) {

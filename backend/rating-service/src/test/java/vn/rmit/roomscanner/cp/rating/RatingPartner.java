@@ -46,8 +46,10 @@ final class RatingPartner implements AutoCloseable {
 
     void start() throws Exception {
         try (Admin admin = Admin.create(Map.of("bootstrap.servers", RatingApplicationTests.KAFKA.getBootstrapServers()))) {
-            admin.createTopics(List.of(new NewTopic(request, 1, (short) 1), new NewTopic(response, 1, (short) 1)))
-                    .all().get(30, TimeUnit.SECONDS);
+            if (!admin.listTopics().names().get(30, TimeUnit.SECONDS).contains(request)) {
+                admin.createTopics(List.of(new NewTopic(request, 1, (short) 1), new NewTopic(response, 1, (short) 1)))
+                        .all().get(30, TimeUnit.SECONDS);
+            }
         }
         replies.assign(List.of(new TopicPartition(response, 0)));
         replies.seekToBeginning(replies.assignment());
@@ -88,6 +90,11 @@ final class RatingPartner implements AutoCloseable {
                 .required("data");
     }
 
+    JsonNode largePage(String platform, String cursor) throws Exception {
+        return ask(CP_03_REVIEW_LIST, cursor == null ? Map.of("platformId", platform, "limit", 50)
+                : Map.of("platformId", platform, "limit", 50, "cursor", cursor));
+    }
+
     void verifyCacheAndIsolation(ReviewShards shards) throws Exception {
         var own = shards.provider("kafka", "p1").db();
         var peer = shards.provider("peer", "p1").db();
@@ -113,7 +120,7 @@ final class RatingPartner implements AutoCloseable {
         }
     }
 
-    void verifyFailover() throws Exception {
+    void verifyFailover(String archivedPageCursor) throws Exception {
         var env = context.getEnvironment();
         String[] keys = {"RATING_DB_HOST", "RATING_DB_PORT", "RATING_DB_PASSWORD", "REVIEW_SHARD_1_DSN",
                 "REVIEW_SHARD_2_DSN", "KAFKA_BOOTSTRAP", "RATING_CACHE_REDIS_HOST", "RATING_CACHE_REDIS_PORT"};
@@ -122,8 +129,14 @@ final class RatingPartner implements AutoCloseable {
         for (String key : keys) app.properties(key + "=" + env.getRequiredProperty(key));
         try (var second = app.run()) {
             first.stop();
-            context.getBean(RatingCache.class).evict("kafka", "p1");
-            assertThat(stats().at("/overall/average").asDouble()).isEqualTo(5);
+            // The previous instance missed DEL. Both fields still exist in the shared hash.
+            var after = stats().required("overall");
+            assertThat(after.required("average").asDouble()).isEqualTo(5);
+            assertThat(after.required("count").asInt()).isOne();
+            var remaining = page(null);
+            assertThat(remaining.required("items").size()).isOne();
+            assertThat(remaining.required("nextCursor").isNull()).isTrue();
+            assertThat(page(archivedPageCursor).required("items").isEmpty()).isTrue();
         }
     }
 

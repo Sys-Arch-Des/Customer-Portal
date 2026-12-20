@@ -174,6 +174,10 @@ public class ReviewRepository {
         }
     }
 
+    public static String cursorAfter(PublicReview review) {
+        return new Cursor(review.createdAt(), review.reviewId()).token();
+    }
+
     private record Entry(Cursor key, String provider, String name, int overall, String comment, String ratings) {}
 
     private List<Entry> read(Shard shard, String customer, String platform, String provider, Cursor after, int limit) {

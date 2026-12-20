@@ -166,10 +166,50 @@ class RatingApplicationTests {
             assertThat(pp.stats().at("/subcategories/SERVICE/count").asInt()).isOne();
             assertThat(pp.page(page.path("nextCursor").textValue()).at("/items/0/comment").asText())
                     .isEqualTo("Edited");
-            mvc.perform(as("kafka-one", delete(path))).andExpect(status().isNoContent());
-            assertThat(pp.page(null).path("nextCursor").isNull()).isTrue();
-            assertThat(pp.stats().at("/overall/count").asInt()).isOne();
-            pp.verifyFailover();
+            assertThat(pp.page(null).required("nextCursor").isTextual()).isTrue();
+            // Simulate a failed eviction only. Redis reads still work after the archive commits.
+            assertThat(REDIS.execInContainer("redis-cli", "ACL", "SETUSER", "default", "-del")
+                    .getStdout().trim()).isEqualTo("OK");
+            try {
+                mvc.perform(as("kafka-one", delete(path))).andExpect(status().isNoContent());
+            } finally {
+                assertThat(REDIS.execInContainer("redis-cli", "ACL", "SETUSER", "default", "+del")
+                        .getStdout().trim()).isEqualTo("OK");
+            }
+            pp.verifyFailover(page.required("nextCursor").textValue());
+        }
+    }
+
+    @Test
+    void multibytePageResumesAfterLastSentReviewAndRejectsOneOversizedItem() throws Exception {
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('large','p1',1)");
+        var db = shards.provider("large", "p1").db();
+        db.sql("""
+                INSERT INTO review_record (review_id, platform_id, provider_id, provider_name, customer_id,
+                    source_booking_id, reservation_version, overall, category_ratings, comment, created_at)
+                SELECT 'rev-1-' || gen_random_uuid(), 'large', 'p1', 'Hotel', 'guest-' || n,
+                    'stay-' || n, 1, 5, '[]', repeat(chr(26085), 7000), now() - n * interval '1 minute'
+                FROM generate_series(1, 50) AS n
+                """).update();
+        var expected = db.sql("""
+                SELECT review_id FROM review_record WHERE platform_id = 'large' ORDER BY created_at DESC
+                """).query(String.class).list();
+        try (var pp = new RatingPartner(context)) {
+            pp.start();
+            var first = pp.largePage("large", null).required("data");
+            assertThat(first.required("items").size()).isEqualTo(49);
+            var second = pp.largePage("large", first.required("nextCursor").textValue()).required("data");
+            assertThat(second.required("nextCursor").isNull()).isTrue();
+            var ids = new java.util.ArrayList<String>();
+            first.required("items").forEach(item -> ids.add(item.required("reviewId").textValue()));
+            second.required("items").forEach(item -> ids.add(item.required("reviewId").textValue()));
+            assertThat(ids).containsExactlyElementsOf(expected);
+
+            db.sql("UPDATE review_record SET comment = repeat(chr(26085), 350000) WHERE review_id = ?")
+                    .param(expected.getFirst()).update();
+            var error = pp.largePage("large", null).required("error");
+            assertThat(error.required("code").textValue()).isEqualTo("REVIEW_TOO_LARGE");
+            assertThat(error.required("retryable").booleanValue()).isFalse();
         }
     }
 

@@ -28,7 +28,8 @@ public class RatingCache {
     // A write may invalidate the hash while a reader queries PostgreSQL. Never resurrect the old generation.
     private static final DefaultRedisScript<Long> FILL = new DefaultRedisScript<>("""
             if redis.call('HGET', KEYS[1], 'generation') == ARGV[1]
-                    and (ARGV[2] == 'stats' or redis.call('HLEN', KEYS[1]) < 65) then
+                    and (ARGV[2] == 'stats' or redis.call('HLEN', KEYS[1]) < 65
+                         or redis.call('HEXISTS', KEYS[1], ARGV[2]) == 1) then
                 return redis.call('HSET', KEYS[1], ARGV[2], ARGV[3])
             end
             return 0
@@ -36,24 +37,29 @@ public class RatingCache {
 
     private final StringRedisTemplate redis;
     private final ObjectMapper json;
+    private final ReviewShards shards;
 
-    public RatingCache(StringRedisTemplate redis, ObjectMapper json) {
+    public RatingCache(StringRedisTemplate redis, ObjectMapper json, ReviewShards shards) {
         this.redis = redis;
         this.json = json;
+        this.shards = shards;
     }
 
     private static String key(String platform, String provider) {
         var encoder = Base64.getUrlEncoder().withoutPadding();
-        return "cp:rating:v1:" + encoder.encodeToString(platform.getBytes(StandardCharsets.UTF_8))
+        return "cp:rating:v2:" + encoder.encodeToString(platform.getBytes(StandardCharsets.UTF_8))
                 + ":" + encoder.encodeToString(provider.getBytes(StandardCharsets.UTF_8));
     }
 
     public <T> T read(String platform, String provider, String field, Class<T> type, Supplier<T> load) {
         String key = key(platform, provider);
+        // Read before loading any data. Even if DEL fails, a late fill keeps its old revision.
+        // A shard failure must propagate rather than serve an unverifiable cache hit.
+        String prefix = shards.revision(platform, provider) + ":";
         String generation;
         try {
             String cached = redis.<String, String>opsForHash().get(key, field);
-            if (cached != null) return json.readValue(cached, type);
+            if (cached != null && cached.startsWith(prefix)) return json.readValue(cached.substring(prefix.length()), type);
             generation = redis.execute(GENERATION, List.of(key), UUID.randomUUID().toString());
         } catch (DataAccessException | JsonProcessingException ex) {
             log.warn("Rating cache unavailable, reading the provider shard");
@@ -61,7 +67,7 @@ public class RatingCache {
         }
         T value = load.get();
         try {
-            redis.execute(FILL, List.of(key), generation, field, json.writeValueAsString(value));
+            redis.execute(FILL, List.of(key), generation, field, prefix + json.writeValueAsString(value));
         } catch (DataAccessException | JsonProcessingException ex) {
             log.warn("Could not cache rating result");
         }
