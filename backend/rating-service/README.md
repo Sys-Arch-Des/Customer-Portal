@@ -1,4 +1,4 @@
-# Rating core (M2-24)
+# Rating core and provider queries (M2-24, M2-33)
 
 The gateway forwards HTTP-23–27 to Rating on port 8003. Only the two public GET routes
 allow guests. Rating trusts the gateway's verified `X-User-Id` and `X-User-Role` headers
@@ -62,11 +62,48 @@ commit fails, the owner's DELETE retry checks the archive, removes the stale loc
 and returns 204. A repeat DELETE with no locator and a request from another customer
 both return 404. My Reviews removes stale rows on `404 REVIEW_NOT_FOUND`.
 
+## Provider Kafka API (M2-33)
+
+Both Rating instances consume `rs.cp.rating.request` in group `rs.cp.rating` and
+publish to `rs.cp.rating.response` using the [CP contract, §1.3 and §9](https://github.com/Sys-Arch-Des/API_CONTRACT_SQUAD7/blob/401e08ae5efdf8f42d06148f769dbce62e9f9d0e/API%20Contract%20customer%20portal.md).
+Use the same Kafka broker, directory, shards and Redis on both instances.
+The listener echoes the record key, correlation ID and attempt in the reply
+and waits for broker acknowledgement before returning. Reads can be retried.
+Malformed envelopes and operations with no known response type are logged
+without payloads and skipped. Invalid request fields yield `VALIDATION_ERROR`.
+
+| Operation | Request payload example | Reply payload under `data` |
+| --- | --- | --- |
+| CP-02 · `rating.stats.request` → `rating.stats.response` | `{"platformId":"platform-14","providerId":"p1","metrics":["OVERALL","SERVICE","FRIENDLINESS","ROOM"]}` | Provider ID and requested summaries. Each rating has an independent count and average. A missing rating has count zero and a null average. |
+| CP-03 · `review.list.request` → `review.list.response` | `{"platformId":"platform-14","providerId":"p1","limit":10}` | Active public reviews and `nextCursor`. Send that value as `cursor` on the next request. Same Guest mask, comment and newest-first order as HTTP-23. |
+
+### Components and data flow
+
+1. `RatingRequests` validates the operation and reads the shared Redis hash for
+   the platform and provider. CP-02 selects the requested metrics from one
+   aggregate. CP-03 separates pages by limit and cursor.
+2. On a miss, `ReviewShards` resolves the route from the directory.
+   `RatingStatistics` aggregates the active view of that shard. The denominator
+   for each preset is every rating in the same category and star group
+   (1–2, 3 or 4–5), including those with no selection. Zero denominators
+   yield 0%. Averages and percentages use two decimal places, half up.
+   `ReviewRepository` handles CP-03 using the same shard routing.
+3. Each hash expires after 60 seconds and holds one aggregate and up to
+   64 pages. Create, edit and archive delete the provider hash after the
+   shard write. A generation check prevents in-flight reads from filling
+   a deleted or replaced hash. A Redis outage falls back to PostgreSQL.
+   A missed eviction can leave old entries visible until the original expiry.
+
 ## Verification and integration boundary
 
 Run `mvn -B -pl rating-service -am verify` from `backend` with JDK 21 and Docker.
-`RatingApplicationTests` starts the directory and two independent PostgreSQL containers.
-It seeds synthetic stays on the server. The migrations contain no eligible bookings.
+`RatingApplicationTests` starts a directory, two PostgreSQL shards, Kafka and Redis.
+`ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover` exercises both
+operations, temporarily hides a shard view to check cache hits and shard
+isolation, then stops the first listener and reads through a second Rating
+application context on the same one-partition request topic.
+`RatingRequestsTests` covers invalid metrics, dependency outages and publish failures.
+Tests seed synthetic stays on the server. The migrations contain no eligible bookings.
 Until Booking supplies CP-01 evidence in M2-30, a missing projection returns retryable
 503 `BOOKING_PROJECTION_NOT_READY`. Mismatched or unknown evidence returns retryable
 503 `REVIEW_EVIDENCE_UNAVAILABLE`. A verified ineligible or early stay returns
