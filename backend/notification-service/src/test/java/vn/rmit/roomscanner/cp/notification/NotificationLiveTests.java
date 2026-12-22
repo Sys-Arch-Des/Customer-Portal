@@ -83,7 +83,7 @@ class NotificationLiveTests extends NotificationTestDatabase{
         UUID other = UUID.randomUUID();
         Client ownerClient = subscribed(owner, UUID.randomUUID().toString());
         Client otherClient = subscribed(other, UUID.randomUUID().toString());
-        BookingDetails booking = new BookingDetails(UUID.randomUUID().toString(), owner, "minh@example.com",
+        BookingDetails booking = new BookingDetails(UUID.randomUUID().toString(), owner,
                 "Example Hotel", LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12), 12000, "USD");
 
         notifications.confirmed(booking);

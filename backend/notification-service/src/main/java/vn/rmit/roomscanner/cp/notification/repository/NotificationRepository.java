@@ -27,9 +27,9 @@ public class NotificationRepository {
         UUID id = UUID.randomUUID();
         int written = db.sql("""
                 INSERT INTO notification (notification_id, customer_id, template_code, channel, source_type, source_id,
-                                          payload, dedup_key, recipient, status, next_attempt_at, sent_at)
+                                          payload, dedup_key, status, next_attempt_at, sent_at)
                 SELECT :id, :customerId, t.template_code, t.channel, :sourceType, :sourceId,
-                       CAST(:payload AS jsonb), :dedupKey, CAST(:recipient AS varchar),
+                       CAST(:payload AS jsonb), :dedupKey,
                        CASE WHEN t.channel = 'EMAIL' THEN 'PENDING' ELSE 'SENT' END,
                        CASE WHEN t.channel = 'EMAIL' THEN now() END,
                        CASE WHEN t.channel = 'IN_APP' THEN now() END
@@ -43,10 +43,17 @@ public class NotificationRepository {
                 .param("sourceId", notification.sourceId())
                 .param("payload", toJson(notification.values()))
                 .param("dedupKey", notification.dedupKey())
-                .param("recipient", notification.recipient())
                 .param("template", notification.template().name())
                 .update();
         return written == 1 ? Optional.of(id) : Optional.empty();
+    }
+
+    // A confirmation email that has not left yet is no longer true after a cancellation (contract §8.14).
+    public void withdrawEmails(String bookingId) {
+        db.sql("""
+                UPDATE notification SET status = 'FAILED', next_attempt_at = NULL, failure_reason = 'Booking cancelled'
+                WHERE source_type = 'BOOKING' AND source_id = :bookingId AND channel = 'EMAIL' AND status = 'PENDING'
+                """).param("bookingId", bookingId).update();
     }
 
     private String toJson(Map<String, String> values) {

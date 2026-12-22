@@ -10,11 +10,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.client.RestClient;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.testcontainers.containers.GenericContainer;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import vn.rmit.roomscanner.cp.notification.mail.CustomerContacts;
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 import vn.rmit.roomscanner.cp.notification.service.EmailDelivery;
@@ -41,13 +44,18 @@ class NotificationMailpitTests extends NotificationTestDatabase {
     @Autowired
     private EmailDelivery delivery;
 
+    @MockitoBean
+    private CustomerContacts contacts;
+
     @Test
     void theConfirmationEmailArrives() throws Exception {
-        String email = UUID.randomUUID() + "@example.com";
+        UUID customer = UUID.randomUUID();
+        String email = customer + "@example.com";
         String bookingId = UUID.randomUUID().toString();
-        notifications.confirmed(new BookingDetails(bookingId, UUID.randomUUID(), email, "Khách sạn Hương",
+        org.mockito.Mockito.when(contacts.emailOf(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> call.getArgument(0) + "@example.com");
+        notifications.confirmed(new BookingDetails(bookingId, customer, "Khách sạn Hương",
                 LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12), 12000, "USD"));
-
         delivery.sendDue();
 
         RestClient mailpit = RestClient.create("http://" + MAILPIT.getHost() + ":" + MAILPIT.getMappedPort(8025));

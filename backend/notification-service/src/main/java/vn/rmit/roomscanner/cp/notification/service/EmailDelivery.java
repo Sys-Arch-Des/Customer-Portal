@@ -10,30 +10,33 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import vn.rmit.roomscanner.cp.notification.config.EmailSettings;
+import vn.rmit.roomscanner.cp.notification.mail.CustomerContacts;
 import vn.rmit.roomscanner.cp.notification.mail.MailFailure;
 import vn.rmit.roomscanner.cp.notification.mail.Mailer;
 import vn.rmit.roomscanner.cp.notification.mail.OutgoingEmail;
 import vn.rmit.roomscanner.cp.notification.repository.EmailRepository;
 import vn.rmit.roomscanner.cp.notification.repository.EmailRepository.DueEmail;
 
-/*
- * Sends stored emails in the background, apart from the transaction that stored them. A failed email is retried
+/* Sends stored emails in the background, apart from the transaction that stored them. A failed email is retried
  * up to three times (contract §8.14) and never changes the booking, which belongs to another service.
  */
 @Service
 public class EmailDelivery {
+
     private static final Logger log = LoggerFactory.getLogger(EmailDelivery.class);
 
-    // Longer than the mail timeouts, so two workers do not send one email at the same time.
+    // Longer than all timeouts of one attempt, so two workers do not send one email at the same time.
     private static final Duration LEASE = Duration.ofMinutes(1);
     private static final int BATCH = 50;
 
     private final EmailRepository emails;
+    private final CustomerContacts contacts;
     private final Mailer mailer;
     private final List<Duration> retryDelays;
 
-    public EmailDelivery(EmailRepository emails, Mailer mailer, EmailSettings settings) {
+    public EmailDelivery(EmailRepository emails, CustomerContacts contacts, Mailer mailer, EmailSettings settings) {
         this.emails = emails;
+        this.contacts = contacts;
         this.mailer = mailer;
         this.retryDelays = settings.retryDelays();
     }
@@ -52,7 +55,7 @@ public class EmailDelivery {
 
     private void send(DueEmail due) {
         try {
-            mailer.send(new OutgoingEmail(due.id(), due.recipient(),
+            mailer.send(new OutgoingEmail(due.id(), contacts.emailOf(due.customerId()),
                     TemplateText.render(due.subjectTemplate(), due.values()),
                     TemplateText.render(due.bodyTemplate(), due.values())));
         } catch (MailFailure e) {

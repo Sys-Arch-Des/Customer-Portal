@@ -44,6 +44,9 @@ cp:
       resend-url: https://api.resend.com
       check-interval: 1s
       retry-delays: 10s, 1m, 5m
+    identity:
+      url: ${IDENTITY_SERVICE_URL:http://identity-service}
+      load-balanced: true
     jwe-key-base64: ${JWE_KEY_BASE64:}
     live-check-interval: 10s
 

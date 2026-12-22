@@ -21,8 +21,6 @@ CREATE TABLE notification (
     payload             jsonb           NOT NULL DEFAULT '{}'::jsonb,
     -- <template_code>:<source_id>. A repeated outcome cannot create a second notification (contract §8.14).
     dedup_key           varchar(120)    NOT NULL UNIQUE,
-    -- EMAIL only: the address the message goes to.
-    recipient           varchar(254),
     -- IN_APP is SENT once stored: the inbox is the delivery and the STOMP push is only a live hint.
     -- EMAIL starts PENDING and ends SENT or FAILED.
     status              varchar(10)     NOT NULL CHECK (status IN ('PENDING', 'SENT', 'FAILED')),
@@ -33,7 +31,6 @@ CREATE TABLE notification (
     sent_at             timestamptz,
     read_at             timestamptz,
     FOREIGN KEY (template_code, channel) REFERENCES notification_template (template_code, channel),
-    CHECK (channel <> 'EMAIL' OR recipient IS NOT NULL),
     CHECK (channel = 'IN_APP' OR read_at IS NULL),
     CHECK ((status = 'SENT') = (sent_at IS NOT NULL)),
     CHECK ((status = 'PENDING') = (next_attempt_at IS NOT NULL))
@@ -47,13 +44,19 @@ CREATE INDEX notification_inbox ON notification (customer_id, created_at DESC, n
 CREATE INDEX notification_due_email ON notification (next_attempt_at)
     WHERE channel = 'EMAIL' AND status = 'PENDING';
 
+-- Latest booking.status.changed version handled per booking (contract §8.16). Older and repeated ones are skipped.
+CREATE TABLE booking_status_seen (
+    booking_id              varchar(64)     PRIMARY KEY,
+    reservation_version     bigint          NOT NULL
+);
+
 INSERT INTO notification_template (template_code, channel, subject_template, body_template) VALUES
     ('BOOKING_CONFIRMED_EMAIL', 'EMAIL',
      'Your RoomScanner booking is confirmed',
-     E'Your booking is confirmed.\n\nBooking reference: {{bookingId}}\nProperty: {{providerName}}\nCheck-in: {{checkIn}}\nCheck-out: {{checkOut}}\nTotal: {{total}}\n'),
+     E'Your booking is confirmed.\n\nBooking reference: {{bookingId}}\n{{propertyLine}}Check-in: {{checkIn}}\nCheck-out: {{checkOut}}\nTotal: {{total}}\n'),
     ('BOOKING_CONFIRMED', 'IN_APP',
      'Booking confirmed',
-     'Your booking at {{providerName}} from {{checkIn}} to {{checkOut}} is confirmed.'),
+     'Your booking{{atProperty}} from {{checkIn}} to {{checkOut}} is confirmed.'),
     ('BOOKING_CANCELLED', 'IN_APP',
      'Booking cancelled',
-     'Your booking at {{providerName}} from {{checkIn}} to {{checkOut}} was cancelled.');
+     'Your booking{{atProperty}} from {{checkIn}} to {{checkOut}} was cancelled.');

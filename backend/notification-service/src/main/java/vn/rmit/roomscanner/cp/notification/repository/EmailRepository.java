@@ -16,7 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @Repository
 public class EmailRepository {
     // {@code attempt} counts from 1 and includes the attempt this claim is for.
-    public record DueEmail(UUID id, String recipient, Map<String, String> values, int attempt, String subjectTemplate,
+    public record DueEmail(UUID id, UUID customerId, Map<String, String> values, int attempt, String subjectTemplate,
                            String bodyTemplate) {
     }
 
@@ -40,12 +40,12 @@ public class EmailRepository {
                     SELECT notification_id FROM notification
                     WHERE channel = 'EMAIL' AND status = 'PENDING' AND next_attempt_at <= now()
                     ORDER BY next_attempt_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-                RETURNING n.notification_id, n.recipient, n.payload::text AS payload, n.attempt_count,
+                RETURNING n.notification_id, n.customer_id, n.payload::text AS payload, n.attempt_count,
                           t.subject_template, t.body_template
                 """)
                 .param("lease", lease.toSeconds())
                 .query((rs, row) -> new DueEmail(rs.getObject("notification_id", UUID.class),
-                        rs.getString("recipient"), values(rs.getString("payload")), rs.getInt("attempt_count"),
+                        rs.getObject("customer_id", UUID.class), values(rs.getString("payload")), rs.getInt("attempt_count"),
                         rs.getString("subject_template"), rs.getString("body_template")))
                 .optional();
     }

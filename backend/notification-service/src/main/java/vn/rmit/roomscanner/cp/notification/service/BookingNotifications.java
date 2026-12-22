@@ -32,31 +32,28 @@ public class BookingNotifications {
         this.events = events;
     }
 
-    // PP approved the booking: one in-app notification and one email that is sent later.
+    // The booking is confirmed: one in-app notification and one email that is sent later.
     @Transactional
     public void confirmed(BookingDetails booking) {
         storeInApp(booking, TemplateCode.BOOKING_CONFIRMED);
-        if (booking.customerEmail() == null || booking.customerEmail().isBlank()) {
-            log.warn("Booking {} has no customer email; the confirmation is shown in the app only", booking.bookingId());
-            return;
-        }
-        store(booking, TemplateCode.BOOKING_CONFIRMED_EMAIL, booking.customerEmail());
+        store(booking, TemplateCode.BOOKING_CONFIRMED_EMAIL);
     }
 
     // The booking was cancelled: in-app only, no email (CP-PBI-053-AC02).
     @Transactional
     public void cancelled(BookingDetails booking) {
+        notifications.withdrawEmails(booking.bookingId());
         storeInApp(booking, TemplateCode.BOOKING_CANCELLED);
     }
 
     private void storeInApp(BookingDetails booking, TemplateCode template) {
-        store(booking, template, null)
+        store(booking, template)
                 .ifPresent(id -> events.publishEvent(new NotificationStored(booking.customerId(), id)));
     }
 
-    private Optional<UUID> store(BookingDetails booking, TemplateCode template, String recipient) {
+    private Optional<UUID> store(BookingDetails booking, TemplateCode template) {
         Optional<UUID> id = notifications.insert(new NewNotification(booking.customerId(), template,
-                SourceType.BOOKING, booking.bookingId(), booking.templateValues(), recipient));
+                SourceType.BOOKING, booking.bookingId(), booking.templateValues()));
         log.info("Notification {} for booking {}: {}", template, booking.bookingId(),
                 id.isPresent() ? "stored" : "skipped, already stored or template disabled");
         return id;

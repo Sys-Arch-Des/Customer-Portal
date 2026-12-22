@@ -23,7 +23,7 @@ import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 
 @Testcontainers
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
-    "check-interval=1h}"})
+        "cp.notification.email.check-interval=1h"})
 class BookingNotificationsTests {
     private static final String OWN_PASSWORD = "notification-test-password";
 
@@ -56,35 +56,35 @@ class BookingNotificationsTests {
 
     @Test
     void aRepeatedConfirmationStoresOneInAppNotificationAndOneEmail() {
-        BookingDetails booking = booking("minh@example.com");
+        BookingDetails booking = booking("Example Hotel");
 
         notifications.confirmed(booking);
         notifications.confirmed(booking);
 
         assertThat(templatesOf(booking)).containsExactly("BOOKING_CONFIRMED", "BOOKING_CONFIRMED_EMAIL");
-        assertThat(jdbc.queryForMap("SELECT status, recipient, payload->>'total' AS total FROM notification "
-                + "WHERE source_id = ? AND channel = 'EMAIL'", booking.bookingId()))
-                .containsEntry("status", "PENDING")
-                .containsEntry("recipient", "minh@example.com")
-                .containsEntry("total", "120.00 USD");
+        assertThat(emailOf(booking)).containsEntry("status", "PENDING").containsEntry("total", "120.00 USD")
+                .containsEntry("property", "Property: Example Hotel\n");
     }
 
     @Test
-    void aCancellationIsShownInTheAppWithoutAnEmail() {
-        BookingDetails booking = booking("minh@example.com");
-
-        notifications.cancelled(booking);
-
-        assertThat(templatesOf(booking)).containsExactly("BOOKING_CANCELLED");
-    }
-
-    @Test
-    void aMissingEmailAddressDoesNotLoseTheInAppNotification() {
+    void aMissingPropertyNameIsLeftOut() {
         BookingDetails booking = booking(null);
 
         notifications.confirmed(booking);
 
-        assertThat(templatesOf(booking)).containsExactly("BOOKING_CONFIRMED");
+        assertThat(emailOf(booking)).containsEntry("property", "");
+    }
+
+    @Test
+    void aCancellationIsShownInTheAppAndStopsTheUnsentEmail() {
+        BookingDetails booking = booking("Example Hotel");
+
+        notifications.confirmed(booking);
+        notifications.cancelled(booking);
+
+        assertThat(templatesOf(booking))
+                .containsExactly("BOOKING_CANCELLED", "BOOKING_CONFIRMED", "BOOKING_CONFIRMED_EMAIL");
+        assertThat(emailOf(booking)).containsEntry("status", "FAILED");
     }
 
     private java.util.List<String> templatesOf(BookingDetails booking) {
@@ -92,8 +92,13 @@ class BookingNotificationsTests {
                 String.class, booking.bookingId());
     }
 
-    private static BookingDetails booking(String email) {
-        return new BookingDetails(UUID.randomUUID().toString(), UUID.randomUUID(), email, "Example Hotel",
+    private Map<String, Object> emailOf(BookingDetails booking) {
+        return jdbc.queryForMap("SELECT status, payload->>'total' AS total, payload->>'propertyLine' AS property "
+                + "FROM notification WHERE source_id = ? AND channel = 'EMAIL'", booking.bookingId());
+    }
+
+    private static BookingDetails booking(String providerName) {
+        return new BookingDetails(UUID.randomUUID().toString(), UUID.randomUUID(), providerName,
                 LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12), 12000, "USD");
     }
 }

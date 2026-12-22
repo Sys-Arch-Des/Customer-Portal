@@ -91,7 +91,7 @@ class NotificationInboxTests extends NotificationTestDatabase {
     }
 
     private void confirm(UUID customer, String providerName) {
-        notifications.confirmed(new BookingDetails(UUID.randomUUID().toString(), customer, "minh@example.com",
+        notifications.confirmed(new BookingDetails(UUID.randomUUID().toString(), customer,
                 providerName, LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12), 12000, "USD"));
     }
 
