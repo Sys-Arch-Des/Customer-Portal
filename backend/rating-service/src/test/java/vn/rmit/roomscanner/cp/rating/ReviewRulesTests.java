@@ -1,6 +1,8 @@
 package vn.rmit.roomscanner.cp.rating;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -27,6 +29,14 @@ class ReviewRulesTests {
         assertThatExceptionOfType(ReviewException.class)
                 .isThrownBy(() -> stay.verify("c", "other", "p", start.toInstant()))
                 .withMessageContaining("unavailable");
+    }
+
+    @Test
+    void rejectsASingleWordLargerThanAKafkaRecord() {
+        String comment = "x".repeat(1_100_000);
+        var error = assertThrows(ReviewException.class, () -> rules.validate(comment, null));
+        assertThat(error.status).isEqualTo(422);
+        assertThat(error.code).isEqualTo("VALIDATION_ERROR");
     }
 
     @Test

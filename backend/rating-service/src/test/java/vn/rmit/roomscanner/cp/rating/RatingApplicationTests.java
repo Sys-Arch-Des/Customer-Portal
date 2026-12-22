@@ -196,6 +196,7 @@ class RatingApplicationTests {
                 """).query(String.class).list();
         try (var pp = new RatingPartner(context)) {
             pp.start();
+            assertThat(pp.defaultPage("large").required("items").size()).isEqualTo(10);
             var first = pp.largePage("large", null).required("data");
             assertThat(first.required("items").size()).isEqualTo(49);
             var second = pp.largePage("large", first.required("nextCursor").textValue()).required("data");
@@ -425,6 +426,24 @@ class RatingApplicationTests {
         } finally {
             jdbc.execute("ALTER TABLE review_locator DROP CONSTRAINT reject_locator");
         }
+    }
+
+    @Test
+    void rejectsOversizedCommentsOnCreateAndEditWithoutChangingTheReview() throws Exception {
+        stay("long-comment", "author", "length", "2020-01-01");
+        String input = CREATE.replace("b1", "long-comment");
+        String boundary = "😀".repeat(8_000);
+        String oversized = boundary + "x";
+        mvc.perform(as("author", post(PROVIDER).param("platformId", "length"))
+                .content(input.replace("Clean", oversized)))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        String body = mvc.perform(as("author", post(PROVIDER).param("platformId", "length"))
+                .content(input.replace("Clean", boundary)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String path = "/api/v1/reviews/" + mapper.readTree(body).at("/data/reviewId").asText();
+        mvc.perform(as("author", patch(path)).content("{\"comment\":\"" + oversized + "\"}"))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        mvc.perform(as("author", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value(boundary));
     }
 
     @Test

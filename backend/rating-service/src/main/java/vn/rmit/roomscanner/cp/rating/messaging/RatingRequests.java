@@ -122,7 +122,7 @@ public class RatingRequests {
                     () -> statistics.forProvider(platform, provider)).select(requested);
         }
         JsonNode size = payload.path("limit");
-        if (!size.isMissingNode() && (!size.isIntegralNumber() || !size.canConvertToInt())) {
+        if (!size.isMissingNode() && !size.isNull() && (!size.isIntegralNumber() || !size.canConvertToInt())) {
             throw ReviewException.invalid();
         }
         int limit = size.asInt(10);

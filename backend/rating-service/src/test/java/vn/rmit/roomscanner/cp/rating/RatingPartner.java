@@ -90,6 +90,14 @@ final class RatingPartner implements AutoCloseable {
                 .required("data");
     }
 
+    JsonNode defaultPage(String platform) throws Exception {
+        var params = new java.util.HashMap<String, Object>();
+        params.put("platformId", platform);
+        params.put("limit", null);
+        params.put("cursor", null);
+        return ask(CP_03_REVIEW_LIST, params).required("data");
+    }
+
     JsonNode largePage(String platform, String cursor) throws Exception {
         return ask(CP_03_REVIEW_LIST, cursor == null ? Map.of("platformId", platform, "limit", 50)
                 : Map.of("platformId", platform, "limit", 50, "cursor", cursor));

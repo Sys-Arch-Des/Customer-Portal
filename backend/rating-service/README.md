@@ -19,10 +19,14 @@ Pass the cursor back to the same list. The default limit is 10 and the range is 
 Temporary failures return HTTP 503 with `Retry-After: 10` and `error.retryable=true`.
 
 POST takes `sourceBookingId`, independent integer `overall` (1–5), optional `comment`
-(up to 1,000 whitespace-separated words) and optional `categoryRatings`. Each of
+and optional `categoryRatings`. Each of
 `SERVICE`, `FRIENDLINESS` and `ROOM` may occur once with a score of 1–5 and
 zero to two distinct `selectedOptionIds` from HTTP-24 for that score.
-Comments accept only JSON strings or null. PATCH preserves omitted fields.
+HTTP-25 POST and HTTP-27 PATCH accept a JSON string or null for `comment`.
+A comment may contain at most 1,000 whitespace-separated words and 8,000
+Unicode code points. Exceeding the character limit returns HTTP 422
+`VALIDATION_ERROR` before any write, even for a single unbroken word.
+PATCH preserves omitted fields.
 Explicit null clears the comment and an array replaces
 all category scores. Booking, provider and customer references are immutable.
 
@@ -93,10 +97,14 @@ without payloads and skipped. Invalid request fields yield `VALIDATION_ERROR`.
    64 pages. Create, edit and archive delete the provider hash after the
    shard write. A generation check prevents in-flight reads from filling
    a deleted or replaced hash. A Redis outage falls back to PostgreSQL.
-   Shard migration V5 increments the revision in the same transaction as
-   each review write. If Redis misses a delete, both instances ignore old
-   values. If the revision cannot be verified, the caller gets a retryable
-   error. The v2 cache namespace isolates old unversioned entries.
+   If the shard is unavailable, CP-02 and CP-03 return a retryable error
+   even on a warm cache. Without the shard revision, Rating cannot tell
+   whether a missed Redis delete left stale data in the cache.
+   The v2 cache namespace isolates old unversioned entries.
+
+`ReviewShards` registers V3 and V4 as Java migrations to backfill review
+locators and their provider routes. The next SQL migration, V5, increments
+the provider revision in the same transaction as each review write.
 
 ### CP-03 reply size
 
@@ -105,7 +113,9 @@ Kafka framing. A page may contain fewer items than requested. Follow
 `nextCursor` until null. When a page exceeds the budget, Rating sends
 the longest fitting prefix with the cursor of its last review. If the
 first review cannot fit, the correlated reply carries the non-retryable
-error `REVIEW_TOO_LARGE`. Comments are never truncated or skipped.
+error `REVIEW_TOO_LARGE`. This guard covers oversized legacy or imported
+records. The HTTP write limit keeps new comments within the single-record
+budget even after JSON escaping. Comments are never truncated or skipped.
 
 ## Verification and integration boundary
 

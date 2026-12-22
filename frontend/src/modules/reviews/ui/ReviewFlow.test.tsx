@@ -77,6 +77,11 @@ it('loads eligible stays across pages and submits one scoped HTTP-25 request wit
   await rate('Overall rating', 4);
   comment('word '.repeat(1001));
   expect(button('Publish review').disabled).toBe(true);
+  comment('😀'.repeat(8000));
+  expect(button('Publish review').disabled).toBe(false);
+  comment('😀'.repeat(8000) + 'x');
+  expect(button('Publish review').disabled).toBe(true);
+  expect(document.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true');
   comment('A relaxing stay.');
   request.mockResolvedValueOnce(response({ reviewId: 'r1' })).mockResolvedValueOnce(page([published]));
   await act(async () => {

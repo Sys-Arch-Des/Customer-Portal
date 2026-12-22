@@ -57,9 +57,11 @@ export function ReviewForm({ target, onCancel }: { target: ReviewTarget; onCance
             })}
             <label htmlFor="review-comment">Your comments (optional)</label>
             <textarea id="review-comment" rows={4} value={form.comment} aria-describedby="word-count"
-              aria-invalid={form.words > 1000} placeholder="Tell other travellers about your stay…"
+              aria-invalid={form.commentInvalid} placeholder="Tell other travellers about your stay…"
               onChange={event => form.setComment(event.target.value)} />
-            <p id="word-count">{form.words} / 1,000 words · Your review will be public.</p>
+            <p id="word-count">
+              {form.words} / 1,000 words · {form.characters} / 8,000 characters · Your review will be public.
+            </p>
             {form.error && <p role="alert">{form.error}</p>}
             <div className="review-row">
               <button type="button" onClick={() => onCancel(form.blocked)}>
