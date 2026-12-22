@@ -325,10 +325,15 @@ services:
       <<: *eureka-env
       NOTIFICATION_DB_HOST: postgres-shared
       NOTIFICATION_DB_PASSWORD: ${NOTIFICATION_DB_PASSWORD:?set NOTIFICATION_DB_PASSWORD in .env}
+      JWE_KEY_BASE64: ${JWE_KEY_BASE64:-}
+      REVOCATION_REDIS_HOST: revocation-redis
+      REVOCATION_REDIS_PORT: 6379
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8007/actuator/health"]
-    depends_on: *app-depends
+    depends_on:
+      <<: *app-depends
+      revocation-redis: { condition: service_healthy }
 
   frontend:
     profiles: [apps]

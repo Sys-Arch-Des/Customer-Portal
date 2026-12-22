@@ -20,6 +20,19 @@ spring:
       group-id: notification-service
       auto-offset-reset: earliest
       enable-auto-commit: false
+  data:
+    redis:
+      # Revocation Redis (CP-LOGIN-M04), read when a customer opens a live connection. No other Redis here.
+      host: ${REVOCATION_REDIS_HOST:localhost}
+      port: ${REVOCATION_REDIS_PORT:6379}
+      timeout: 500ms
+      repositories:
+        enabled: false
+
+cp:
+  notification:
+    jwe-key-base64: ${JWE_KEY_BASE64:}
+    live-check-interval: 10s
 
 eureka:
   client:
@@ -34,3 +47,6 @@ management:
     web:
       exposure:
         include: health,info
+  health:
+    redis:
+      enabled: false

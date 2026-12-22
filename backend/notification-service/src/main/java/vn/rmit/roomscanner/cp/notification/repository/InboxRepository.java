@@ -57,6 +57,16 @@ public class InboxRepository {
         return query.query((rs, row) -> entry(rs)).list();
     }
 
+    public Optional<Entry> find(UUID customerId, UUID notificationId) {
+        return db.sql("SELECT " + COLUMNS + """
+                FROM notification n JOIN notification_template t ON t.template_code = n.template_code
+                WHERE n.notification_id = :id AND n.customer_id = :customerId AND n.channel = 'IN_APP'
+                """)
+                .param("id", notificationId)
+                .param("customerId", customerId)
+                .query((rs, row) -> entry(rs)).optional();
+    }
+    
     // Keeps the first read time. Empty when this customer has no such notification.
     public Optional<Entry> markRead(UUID customerId, UUID notificationId) {
         return db.sql("""

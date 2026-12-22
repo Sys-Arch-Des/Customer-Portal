@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.notification.service;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -40,9 +41,17 @@ public class InboxService {
         return new Inbox.Page(page.stream().map(InboxService::item).toList(), next);
     }
 
+    public Inbox.Item find(UUID customerId, UUID notificationId) {
+        return found(inbox.find(customerId, notificationId));
+    }
+
     // Another customer's notification looks the same as a missing one.
     public Inbox.Item markRead(UUID customerId, UUID notificationId) {
-        return inbox.markRead(customerId, notificationId).map(InboxService::item)
+        return found(inbox.markRead(customerId, notificationId));
+    }
+
+    private static Inbox.Item found(Optional<Entry> entry) {
+        return entry.map(InboxService::item)
                 .orElseThrow(() -> new NotificationException(HttpStatus.NOT_FOUND, "NOTIFICATION_NOT_FOUND",
                         "This notification does not exist."));
     }
