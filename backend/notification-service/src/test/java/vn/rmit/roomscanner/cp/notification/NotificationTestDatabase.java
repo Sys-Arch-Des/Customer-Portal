@@ -33,5 +33,6 @@ abstract class NotificationTestDatabase {
         registry.add("NOTIFICATION_DB_HOST", SHARED_CLUSTER::getHost);
         registry.add("NOTIFICATION_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("NOTIFICATION_DB_PASSWORD", () -> OWN_PASSWORD);
+        registry.add("cp.notification.email.check-interval", () -> "1h");
     }
 }

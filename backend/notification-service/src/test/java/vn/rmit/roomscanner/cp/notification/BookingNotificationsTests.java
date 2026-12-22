@@ -22,7 +22,8 @@ import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 
 @Testcontainers
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+    "check-interval=1h}"})
 class BookingNotificationsTests {
     private static final String OWN_PASSWORD = "notification-test-password";
 

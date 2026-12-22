@@ -22,15 +22,28 @@ spring:
       enable-auto-commit: false
   data:
     redis:
-      # Revocation Redis (CP-LOGIN-M04), read when a customer opens a live connection. No other Redis here.
       host: ${REVOCATION_REDIS_HOST:localhost}
       port: ${REVOCATION_REDIS_PORT:6379}
       timeout: 500ms
       repositories:
         enabled: false
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    properties:
+      "[mail.smtp.connectiontimeout]": 3000
+      "[mail.smtp.timeout]": 5000
+      "[mail.smtp.writetimeout]": 5000
 
 cp:
   notification:
+    email:
+      provider: ${MAIL_PROVIDER:smtp}
+      from: ${MAIL_FROM:onboarding@resend.dev}
+      resend-api-key: ${RESEND_API_KEY:}
+      resend-url: https://api.resend.com
+      check-interval: 1s
+      retry-delays: 10s, 1m, 5m
     jwe-key-base64: ${JWE_KEY_BASE64:}
     live-check-interval: 10s
 
@@ -49,4 +62,6 @@ management:
         include: health,info
   health:
     redis:
+      enabled: false
+    mail:
       enabled: false
