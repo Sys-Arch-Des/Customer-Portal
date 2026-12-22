@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { clock } from '../search/criteria';
 import { checkoutRedirect } from './hooks/useQuoteHold';
 import { holdTime } from './ui/format';
 
@@ -34,6 +35,7 @@ const byText = (selector: string, copy: string) =>
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(clock, 'today').mockReturnValue('2027-01-10'); // keeps the 18–20 Jan stays in the future
   vi.stubGlobal('IntersectionObserver', undefined);
   routes = {
     'GET /api/v1/rooms/r-1': () => result(room),

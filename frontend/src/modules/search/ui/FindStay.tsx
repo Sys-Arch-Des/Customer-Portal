@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
-import { amenities, criteriaQuery, roomTypes, type Criteria } from '../criteria';
+import { amenities, clock, criteriaQuery, nextDay, roomTypes, type Criteria } from '../criteria';
 import { useProviderSearch } from '../hooks/useCatalogue';
 import { useSearchForm } from '../hooks/useSearchForm';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
@@ -9,6 +9,7 @@ import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayou
 export function SearchForm({ initial }: { initial: Criteria }) {
   const { destination, query, error, submit } = useSearchForm(initial);
   const search = useButton({ type: 'submit' });
+  const today = clock.today();
   return (
     <form className="stay-search" onSubmit={submit} role="search" aria-label="Find a stay">
       <div className="stay-fields">
@@ -19,8 +20,10 @@ export function SearchForm({ initial }: { initial: Criteria }) {
         <label>Country code
           <input name="country" defaultValue={initial.country} required pattern="[A-Za-z]{2}" maxLength={2} />
         </label>
-        <label>Check-in<input name="checkIn" type="date" defaultValue={initial.checkIn} required /></label>
-        <label>Check-out<input name="checkOut" type="date" defaultValue={initial.checkOut} required /></label>
+        <label>Check-in<input name="checkIn" type="date" defaultValue={initial.checkIn} min={today} required /></label>
+        <label>Check-out
+          <input name="checkOut" type="date" defaultValue={initial.checkOut} min={nextDay(today)} required />
+        </label>
         <div className="stay-guests">
           <label>Adults<input name="adults" type="number" min="1" defaultValue={initial.adults} required /></label>
           <label>Children<input name="children" type="number" min="0" defaultValue={initial.children} required /></label>

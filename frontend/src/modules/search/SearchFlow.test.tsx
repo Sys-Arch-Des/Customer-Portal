@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { clock } from './criteria';
 
 const request = vi.fn<typeof fetch>();
 let root: Root;
@@ -20,6 +21,7 @@ const room = {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(clock, 'today').mockReturnValue('2027-01-10'); // keeps the 18–20 Jan stays in the future
   vi.stubGlobal('fetch', request.mockReset());
   vi.stubGlobal('IntersectionObserver', undefined);
   root = createRoot(document.body.appendChild(document.createElement('div')));

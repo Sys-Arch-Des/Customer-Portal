@@ -81,6 +81,16 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
         "cp.booking.payment.timeout=2s"})
 class BookingFlowTests {
 
+    /** Fixed "today" (10 Jan 2027, 12:00 in VN) so the 18–20 Jan stays used below never become past dates. */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class FixedClock {
+        @org.springframework.context.annotation.Bean
+        @org.springframework.context.annotation.Primary
+        java.time.Clock fixedClock() {
+            return java.time.Clock.fixed(java.time.Instant.parse("2027-01-10T05:00:00Z"), java.time.ZoneOffset.UTC);
+        }
+    }
+
     static final String REQUESTS = KafkaOperations.PP_08_QUOTE.requestTopic();
     static final String REPLIES = KafkaOperations.PP_08_QUOTE.replyTopic();
 
@@ -237,6 +247,15 @@ class BookingFlowTests {
         MockHttpServletResponse backwards = quote(customer, "{\"roomId\":\"room-c\",\"checkIn\":\"2027-01-20\","
                 + "\"checkOut\":\"2027-01-18\",\"quantity\":1,\"adults\":1}");
         assertThat(body(backwards).at("/error/fieldErrors/0/field").asText()).isEqualTo("checkOut");
+        MockHttpServletResponse past = quote(customer, "{\"roomId\":\"room-c\",\"checkIn\":\"2027-01-09\","
+                + "\"checkOut\":\"2027-01-11\",\"quantity\":1,\"adults\":1}");
+        assertThat(past.getStatus()).isEqualTo(422);
+        assertThat(code(past)).isEqualTo("VALIDATION_ERROR");
+        assertThat(body(past).at("/error/fieldErrors/0/field").asText()).isEqualTo("checkIn");
+        MockHttpServletResponse longStay = quote(customer, "{\"roomId\":\"room-c\",\"checkIn\":\"2027-01-18\","
+                + "\"checkOut\":\"2027-02-18\",\"quantity\":1,\"adults\":1}");
+        assertThat(longStay.getStatus()).isEqualTo(422);
+        assertThat(body(longStay).at("/error/fieldErrors/0/field").asText()).isEqualTo("checkOut");
         MockHttpServletResponse fraction = quote(customer, "{\"roomId\":\"room-c\",\"checkIn\":\"2027-01-18\","
                 + "\"checkOut\":\"2027-01-20\",\"quantity\":1.5,\"adults\":2}");
         assertThat(fraction.getStatus()).isEqualTo(400);
