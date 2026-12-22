@@ -17,7 +17,7 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: notification-service
+      group-id: rs.cp.notification
       auto-offset-reset: earliest
       enable-auto-commit: false
   data:
