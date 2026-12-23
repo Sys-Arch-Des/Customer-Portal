@@ -102,12 +102,31 @@ The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there
 together with the Booking consumer in M2-30. A second verified success for an order is recorded with
 `LATE_SUCCESS_REQUIRES_COMPENSATION` and never becomes the winner (compensation is M2-31).
 
-## Physical data model (`payment_db`, Flyway V2)
+### Refund after a definitive PP rejection (M2-30)
+
+`POST /internal/v1/booking-payments/{paymentId}/refunds` (Booking only, no Gateway route):
+
+```json
+{ "operationId": "refund-<orderId>-v1", "orderId": "…", "amount": { "amount": 4500, "currency": "USD" },
+  "reasonCode": "BOOKING_REJECTED" }
+```
+
+- Only the order's winning attempt is refundable, only in full (`422 REFUND_AMOUNT_MISMATCH`), and only under one
+  `operationId` per payment (`409 IDEMPOTENCY_CONFLICT`). Another order's payment answers `404`.
+- The `payment_refund` row is committed before PayPal is called. PayPal gets `PayPal-Request-Id: cp-<operationId>`,
+  so a retry after a timeout or crash returns PayPal's first refund (`POST /v2/payments/captures/{id}/refund`).
+- Reply `200` with `status`: `PENDING` (no definitive answer yet; Booking asks again with the same operationId),
+  `SUCCEEDED` (`refundReference` is PayPal's refund ID) or `FAILED` (`failureCode` is PayPal's issue). The attempt
+  moves `SUCCEEDED → REFUND_PENDING → REFUNDED | REFUND_FAILED`. A refund already made in the PayPal dashboard
+  (`CAPTURE_FULLY_REFUNDED`) counts as `SUCCEEDED`.
+
+## Physical data model (`payment_db`, Flyway V2, V3)
 
 | Table | Purpose |
 | --- | --- |
 | `payment_transaction` | One row per attempt: caller key and hash, amount, `pay_by`, PayPal order and capture, status, exact failure, winner |
 | `payment_gateway_event` | Verified PayPal webhook deliveries by event ID, with the attempt they settled |
+| `payment_refund` | V3: the one refund of a booking's winning capture, keyed by Booking's `operationId` |
 
 Constraints: `UNIQUE (customer_id, idempotency_key)`, PayPal order and capture IDs unique per gateway, one winner per
 order (partial unique index) and one open attempt per order (partial unique index on the open statuses).

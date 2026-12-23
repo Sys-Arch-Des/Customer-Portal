@@ -87,13 +87,24 @@ public class QuoteRepository {
         db.sql("""
                 UPDATE booking_quote SET status = 'HELD', error_code = NULL, pp_quote_id = ?, pp_provider_id = ?,
                     pp_branch_id = ?, membership_tier = ?, pp_discount_package_id = ?, currency = ?,
-                    subtotal_minor = ?, discount_minor = ?, total_minor = ?, expires_at = ?, updated_at = now()
+                    subtotal_minor = ?, discount_minor = ?, total_minor = ?, expires_at = ?, provider_name = ?,
+                    room_name = ?, updated_at = now()
                 WHERE quote_request_id = ?
                 """).params(reply.quoteId(), reply.providerId(), reply.branchId(), reply.membership(),
                         reply.discountPackageId(), reply.totalAmount().currency(), reply.subtotalAmount().amount(),
                         reply.discountAmount().amount(), reply.totalAmount().amount(),
-                        OffsetDateTime.ofInstant(reply.expiresAt(), ZoneOffset.UTC), quoteRequestId)
+                        OffsetDateTime.ofInstant(reply.expiresAt(), ZoneOffset.UTC), name(reply.providerName()),
+                        name(reply.roomName()), quoteRequestId)
                 .update();
+    }
+
+    /** D26 names are optional display text: blank becomes null, and an overlong one is cut, never rejected. */
+    static String name(String value) {
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+        String trimmed = value.strip();
+        return trimmed.length() > 200 ? trimmed.substring(0, 200) : trimmed;
     }
 
     public void markStatus(UUID quoteRequestId, QuoteStatus status, String errorCode) {

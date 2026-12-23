@@ -34,7 +34,10 @@ public enum PaymentStatus {
             PAYER_ACTION_REQUIRED, EnumSet.of(PAYMENT_PENDING, SUCCEEDED, FAILED, EXPIRED,
                     UNKNOWN_REQUIRES_RECONCILIATION),
             PAYMENT_PENDING, EnumSet.of(SUCCEEDED, FAILED, UNKNOWN_REQUIRES_RECONCILIATION),
-            UNKNOWN_REQUIRES_RECONCILIATION, EnumSet.of(PAYER_ACTION_REQUIRED, PAYMENT_PENDING, SUCCEEDED, FAILED));
+            UNKNOWN_REQUIRES_RECONCILIATION, EnumSet.of(PAYER_ACTION_REQUIRED, PAYMENT_PENDING, SUCCEEDED, FAILED),
+            // M2-30: the winning capture of a booking PP rejected is refunded once (contract §8.6).
+            SUCCEEDED, EnumSet.of(REFUND_PENDING),
+            REFUND_PENDING, EnumSet.of(REFUNDED, REFUND_FAILED));
 
     public boolean canMoveTo(PaymentStatus next) {
         return MOVES.getOrDefault(this, Set.of()).contains(next);

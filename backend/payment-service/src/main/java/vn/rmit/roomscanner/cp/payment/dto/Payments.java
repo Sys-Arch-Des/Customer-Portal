@@ -43,6 +43,15 @@ public final class Payments {
                               String failureCode, String failureMessage, String checkoutUrl, Instant expiresAt) {
     }
 
+    /** Booking's refund request after a definitive PP-04 rejection (M2-30). */
+    public record RefundRequest(String operationId, UUID orderId, Money amount, String reasonCode) {
+    }
+
+    /** {@code status}: {@code PENDING} (ask again with the same operationId), {@code SUCCEEDED} or {@code FAILED}. */
+    public record Refund(String operationId, UUID paymentId, String status, String refundReference,
+                         String failureCode) {
+    }
+
     public record Envelope<T>(T data) {
     }
 

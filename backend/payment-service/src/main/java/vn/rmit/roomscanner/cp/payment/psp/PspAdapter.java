@@ -51,6 +51,14 @@ public interface PspAdapter {
     CaptureResult queryCapture(String captureReference);
 
     /**
+     * Refunds a completed capture in full (M2-30, contract §8.6). Retrying with the same {@code requestId} returns the
+     * first refund and never refunds twice.
+     *
+     * @throws PspUnavailable no definitive answer; retry with the same {@code requestId}
+     */
+    RefundResult refund(String captureReference, String requestId, long amountMinor, String currency);
+
+    /**
      * Checks a webhook delivery with the PSP.
      *
      * @param headers request headers with lower-case names
@@ -91,6 +99,12 @@ public interface PspAdapter {
         public static CaptureResult unresolved(String reference) {
             return new CaptureResult(Kind.UNRESOLVED, reference, null, null, null, null);
         }
+    }
+
+    /** What the PSP says about a refund. {@code PENDING} settles later; retry with the same request ID. */
+    record RefundResult(Kind kind, String refundReference, String failureCode) {
+
+        public enum Kind { COMPLETED, PENDING, FAILED }
     }
 
     /** No definitive answer: timeout, connection error, 5xx, throttling or an authentication problem on our side. */

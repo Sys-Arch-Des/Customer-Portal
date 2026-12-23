@@ -24,7 +24,8 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: rating-service
+      # Machine 4 grants CP consumer groups by the rs.cp. prefix only (same change as #125).
+      group-id: rs.cp.rating
       auto-offset-reset: earliest
       enable-auto-commit: false
   data:

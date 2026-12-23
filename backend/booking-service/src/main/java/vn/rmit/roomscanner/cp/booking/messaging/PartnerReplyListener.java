@@ -9,13 +9,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import vn.rmit.roomscanner.cp.booking.service.HoldReleaseService;
+import vn.rmit.roomscanner.cp.booking.service.PaidBookingService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.KafkaOperations;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 
 /**
- * Applies replies to requests Booking queued in its outbox (PP-10). PP-08 replies on the same topic are handled
+ * Applies replies to requests Booking queued in its outbox (PP-10, PP-04, PP-06b). PP-08 replies on the same topic are handled
  * by the shared request/reply client and skipped here. The consumer group is shared by every Booking instance,
  * so each reply is applied once; the inbox drops broker redeliveries.
  */
@@ -23,18 +24,21 @@ import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 public class PartnerReplyListener {
 
     static final String CONSUMER = "booking-service.pp-10";
+    static final String DECISIONS = "booking-service.pp-04-06b";
     private static final Logger log = LoggerFactory.getLogger(PartnerReplyListener.class);
 
     private final EnvelopeCodec codec;
     private final InboxDeduplicator inbox;
     private final HoldReleaseService releases;
+    private final PaidBookingService decisions;
     private final TransactionTemplate transaction;
 
     public PartnerReplyListener(EnvelopeCodec codec, InboxDeduplicator inbox, HoldReleaseService releases,
-                                TransactionTemplate transaction) {
+                                PaidBookingService decisions, TransactionTemplate transaction) {
         this.codec = codec;
         this.inbox = inbox;
         this.releases = releases;
+        this.decisions = decisions;
         this.transaction = transaction;
     }
 
@@ -49,10 +53,14 @@ public class PartnerReplyListener {
             log.warn("Skipped an invalid message on rs.pp.booking.response: {}", invalid.getMessage());
             return;
         }
-        if (!KafkaOperations.PP_10_RELEASE_QUOTE.replyType().equals(envelope.type())) {
-            return;
+        String type = envelope.type();
+        if (KafkaOperations.PP_10_RELEASE_QUOTE.replyType().equals(type)) {
+            transaction.executeWithoutResult(status -> inbox.processOnce(CONSUMER, envelope,
+                    () -> releases.onReply(envelope)));
+        } else if (KafkaOperations.PP_04_CREATE_BOOKING.replyType().equals(type)
+                || KafkaOperations.PP_06B_LOOKUP_ORDER.replyType().equals(type)) {
+            transaction.executeWithoutResult(status -> inbox.processOnce(DECISIONS, envelope,
+                    () -> decisions.onReply(envelope)));
         }
-        transaction.executeWithoutResult(status -> inbox.processOnce(CONSUMER, envelope,
-                () -> releases.onReply(envelope)));
     }
 }
