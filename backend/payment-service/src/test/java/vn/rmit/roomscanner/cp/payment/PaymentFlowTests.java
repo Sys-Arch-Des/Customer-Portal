@@ -51,6 +51,9 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
         "cp.payment.frontend-base-url=https://app.example",
         "cp.payment.callback-base-url=https://app.example",
         "cp.payment.expiry-sweep=1h",
+        "cp.payment.reconciliation.interval=1h",
+        "cp.payment.reconciliation.backoff=300ms",
+        "cp.payment.reconciliation.max-backoff=1s",
         "cp.payment.capture-margin=200ms",
         "cp.payment.paypal.client-id=" + PayPalStub.CLIENT_ID,
         "cp.payment.paypal.client-secret=" + PayPalStub.CLIENT_SECRET,
@@ -108,6 +111,7 @@ class PaymentFlowTests {
 
         final com.sun.net.httpserver.HttpServer server;
         final java.util.Map<String, Stored> quotes = new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.Map<String, Stored> orders = new java.util.concurrent.ConcurrentHashMap<>();
         volatile int status = 200;
 
         BookingStub() {
@@ -131,7 +135,31 @@ class PaymentFlowTests {
                 exchange.getResponseBody().write(bytes);
                 exchange.close();
             });
+            server.createContext("/internal/v1/booking-orders/", exchange -> {
+                String orderId = exchange.getRequestURI().getPath().substring("/internal/v1/booking-orders/".length());
+                String query = exchange.getRequestURI().getQuery();
+                String customerId = query == null ? "" : query.replace("customerId=", "");
+                Stored stored = orders.get(orderId);
+                int code = status != 200 ? status
+                        : stored == null || !stored.customerId().toString().equals(customerId) ? 404 : 200;
+                String body = code == 200 ? stored.body()
+                        : "{\"error\":{\"code\":\"" + (code == 404 ? "ORDER_NOT_FOUND" : "UNAVAILABLE") + "\"}}";
+                byte[] bytes = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(code, bytes.length);
+                exchange.getResponseBody().write(bytes);
+                exchange.close();
+            });
             server.start();
+        }
+
+        /** Booking's view of an order for HTTP-30 (InternalOrderController). */
+        void order(UUID orderId, UUID customerId, String status, boolean closed, String holdStatus, long total,
+                   Instant expiresAt) {
+            orders.put(orderId.toString(), new Stored(customerId, """
+                    {"orderId":"%s","quoteId":"q-%s","status":"%s","closed":%s,"holdStatus":"%s",\
+                    "expiresAt":"%s","totalAmount":{"amount":%d,"currency":"USD"},"paymentProvider":"PAYPAL"}"""
+                    .formatted(orderId, orderId, status, closed, holdStatus, expiresAt, total)));
         }
 
         String url() {
@@ -156,6 +184,10 @@ class PaymentFlowTests {
 
     @Autowired
     private SettlementService settlement;
+    @Autowired
+    private vn.rmit.roomscanner.cp.payment.service.ReconciliationSweep sweep;
+    @Autowired
+    private vn.rmit.roomscanner.cp.payment.repository.RefundRepository refundRepository;
 
     @Autowired
     private javax.sql.DataSource dataSource;
@@ -592,7 +624,7 @@ class PaymentFlowTests {
         UUID id = UUID.fromString(paymentId);
         String capturePath = "/v2/checkout/orders/" + orderRef(paymentId) + "/capture";
         // Worker A has no token yet and PayPal's OAuth is slow; worker B (the Spring bean) has a cached token.
-        SettlementService workerA = new SettlementService(paymentRepository,
+        SettlementService workerA = new SettlementService(paymentRepository, refundRepository,
                 new vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry(List.of(new vn.rmit.roomscanner.cp.payment.psp
                         .PayPalAdapter(paypalRestClient, json, paymentProperties, java.time.Clock.systemUTC())),
                         paymentProperties), outboxWriter, transactionTemplate, java.time.Clock.systemUTC(),
@@ -746,6 +778,233 @@ class PaymentFlowTests {
     private void expireHold(String paymentId) {
         jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second' WHERE payment_id = ?::uuid",
                 paymentId);
+    }
+
+    // ------------------------------------------------------------------ M2-31 HTTP-30, late success, sweep
+
+    @Test
+    void aDeclinedAttemptIsRetriedOnTheSameOrderWithANewAttempt() throws Exception {
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, Instant.now().plusSeconds(600));
+        String first = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.INSTRUMENT_DECLINED;
+        returnFromPayPal(first);
+        assertThat(statusOf(order)).isEqualTo("FAILED");
+
+        PAYPAL.capture = PayPalStub.Capture.COMPLETED;
+        MvcResult started = retry(order, "retry-key-0001").andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.orderId").value(order.toString()))
+                .andExpect(jsonPath("$.data.quoteId").value("q-" + order))
+                .andExpect(jsonPath("$.data.paymentProvider").value("PAYPAL"))
+                .andExpect(jsonPath("$.data.orderStatus").value("PAYMENT_PENDING"))
+                .andExpect(jsonPath("$.data.paymentStatus").value("PAYER_ACTION_REQUIRED"))
+                .andExpect(jsonPath("$.data.checkoutUrl").exists()).andReturn();
+        String second = tree(started.getResponse().getContentAsString()).path("data").path("cpPaymentId").asText();
+        assertThat(second).isNotEqualTo(first);
+        assertThat(orderRef(second)).isNotEqualTo(orderRef(first));
+
+        // The same key replays the same attempt and PayPal order.
+        long creates = PAYPAL.count("POST", "/v2/checkout/orders");
+        retry(order, "retry-key-0001").andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.cpPaymentId").value(second));
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isEqualTo(creates);
+
+        returnFromPayPal(second);
+        assertThat(jdbc.queryForMap("SELECT status, winner, amount_minor, pay_by FROM payment_transaction "
+                + "WHERE payment_id = ?::uuid", second)).containsEntry("status", "SUCCEEDED")
+                .containsEntry("winner", true).containsEntry("amount_minor", 4500L);
+        assertThat(outboxEvents()).as("one winner event, for the second attempt").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT envelope::text FROM outbox_event WHERE message_key = ?", String.class,
+                order.toString())).contains(second);
+        retry(order, "retry-key-0002").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ALREADY_SUCCEEDED"));
+    }
+
+    @Test
+    void aRetryIsRefusedWhenTheOrderCannotTakeANewAttempt() throws Exception {
+        Instant later = Instant.now().plusSeconds(600);
+        mvc.perform(asCustomer(post("/api/v1/bookings/" + order + "/payment-attempts")))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error.code").value("IDEMPOTENCY_KEY_REQUIRED"));
+        mvc.perform(post("/api/v1/bookings/" + order + "/payment-attempts").header("Idempotency-Key", "key-00000001"))
+                .andExpect(status().isUnauthorized());
+        retry(order, "key-00000001").andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("ORDER_NOT_FOUND"));
+        BOOKING.order(order, UUID.randomUUID(), "PAYMENT_PENDING", false, "HELD", 4500, later);
+        retry(order, "key-00000001").andExpect(status().isNotFound());
+        retry(UUID.randomUUID(), "key-00000001").andExpect(status().isNotFound());
+
+        Map<String, String> refusals = new java.util.LinkedHashMap<>();
+        refusals.put("closed", "QUOTE_EXPIRED");
+        refusals.put("RELEASED", "QUOTE_EXPIRED");
+        refusals.put("past", "QUOTE_EXPIRED");
+        refusals.put("PAYMENT_VERIFIED", "PAYMENT_ALREADY_SUCCEEDED");
+        refusals.put("BOOKING_SUBMISSION_PENDING", "BOOKING_SUBMISSION_STARTED");
+        refusals.put("BOOKING_ACCEPTED", "BOOKING_SUBMISSION_STARTED");
+        refusals.forEach((state, code) -> {
+            BOOKING.order(order, customer, state.startsWith("BOOKING") || state.startsWith("PAYMENT")
+                            ? state : "PAYMENT_PENDING", state.equals("closed"), state.equals("RELEASED") ? "RELEASED"
+                            : "HELD", 4500, state.equals("past") ? Instant.now().minusSeconds(1) : later);
+            try {
+                retry(order, "key-" + state).andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.error.code").value(code));
+            } catch (Exception failure) {
+                throw new AssertionError(state, failure);
+            }
+        });
+
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, later);
+        openCheckout(); // waiting for the buyer on PayPal
+        retry(order, "key-00000002").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ATTEMPT_IN_PROGRESS"));
+        BOOKING.status = 503;
+        retry(order, "key-00000003").andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error.code").value("BOOKING_TEMPORARILY_UNAVAILABLE"));
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transaction WHERE purpose_ref_id = ?",
+                Integer.class, order)).as("no refused retry created an attempt").isEqualTo(1);
+    }
+
+    @Test
+    void aKeyUsedForAnotherOrderIsAConflict() throws Exception {
+        Instant later = Instant.now().plusSeconds(600);
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, later);
+        retry(order, "shared-key-001").andExpect(status().isAccepted());
+        UUID other = UUID.randomUUID();
+        BOOKING.order(other, customer, "PAYMENT_PENDING", false, "HELD", 4500, later);
+        retry(other, "shared-key-001").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("IDEMPOTENCY_CONFLICT"));
+    }
+
+    @Test
+    void aPendingCaptureIsAskedAboutBeforeANewAttempt() throws Exception {
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, Instant.now().plusSeconds(600));
+        String first = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.PENDING;
+        returnFromPayPal(first);
+        assertThat(statusOf(order)).isEqualTo("PAYMENT_PENDING");
+
+        retry(order, "pending-key-1").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ATTEMPT_IN_PROGRESS"));
+        long queries = PAYPAL.count("GET", "/v2/payments/captures/");
+        assertThat(queries).as("PayPal was asked before the refusal").isGreaterThanOrEqualTo(1);
+
+        PAYPAL.settleCapture("CAP-" + orderRef(first), "DECLINED");
+        PAYPAL.capture = PayPalStub.Capture.COMPLETED;
+        String second = tree(retry(order, "pending-key-2").andExpect(status().isAccepted()).andReturn().getResponse()
+                .getContentAsString()).path("data").path("cpPaymentId").asText();
+        assertThat(jdbc.queryForObject("SELECT status FROM payment_transaction WHERE payment_id = ?::uuid",
+                String.class, first)).as("declined while the customer waited").isEqualTo("FAILED");
+        assertThat(second).isNotEqualTo(first);
+        assertThat(outboxEvents()).isZero();
+    }
+
+    @Test
+    void aPendingCaptureThatCompletedMakesTheRetryAPaidOrder() throws Exception {
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, Instant.now().plusSeconds(600));
+        String first = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.PENDING;
+        returnFromPayPal(first);
+        PAYPAL.settleCapture("CAP-" + orderRef(first), "COMPLETED");
+
+        retry(order, "pending-key-3").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_ALREADY_SUCCEEDED"));
+        assertThat(jdbc.queryForObject("SELECT winner FROM payment_transaction WHERE payment_id = ?::uuid",
+                Boolean.class, first)).isTrue();
+        assertThat(outboxEvents()).isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_transaction WHERE purpose_ref_id = ?",
+                Integer.class, order)).isEqualTo(1);
+    }
+
+    @Test
+    void theSweepSettlesAnUnknownCaptureWithoutAReturnOrWebhook() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.ERROR;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+
+        Thread.sleep(400); // quiet for longer than the first backoff
+        assertThat(sweep.reconcileAttempts()).as("PayPal still has no answer").isZero();
+        assertThat(jdbc.queryForMap("SELECT reconcile_attempts, next_reconcile_at > now() AS later "
+                + "FROM payment_transaction WHERE payment_id = ?::uuid", paymentId))
+                .containsEntry("reconcile_attempts", 1).containsEntry("later", true);
+        long captures = PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture");
+        sweep.reconcileAttempts();
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture"))
+                .as("not due again yet").isEqualTo(captures);
+
+        PAYPAL.capture = PayPalStub.Capture.COMPLETED;
+        Thread.sleep(700);
+        assertThat(sweep.reconcileAttempts()).isEqualTo(1);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/capture")).map(PayPalStub.Call::requestId)
+                .distinct()).as("the same capture request every time").containsExactly("cp-" + paymentId + "-capture");
+        assertThat(outboxEvents()).isEqualTo(1);
+    }
+
+    @Test
+    void theSweepVerifiesACaptureThatLandedAfterTheHoldEnded() throws Exception {
+        String paymentId = openCheckout();
+        PAYPAL.capture = PayPalStub.Capture.SLOW_COMPLETED; // PayPal captured, CP's read timed out
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second', "
+                + "updated_at = now() - interval '1 second' WHERE payment_id = ?::uuid", paymentId);
+        long captures = PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture");
+
+        assertThat(sweep.reconcileAttempts()).isEqualTo(1);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/capture"))
+                .as("after the hold only the order is read").isEqualTo(captures);
+        assertThat(jdbc.queryForObject("SELECT winner FROM payment_transaction WHERE payment_id = ?::uuid",
+                Boolean.class, paymentId)).as("Booking gets it and PP decides (D20)").isTrue();
+        assertThat(outboxEvents()).isEqualTo(1);
+    }
+
+    /**
+     * The one-open-attempt rule keeps a second charge from happening; this forces the state anyway (an attempt
+     * left unknown next to a winner) to check the defence of contract §8.4 rules 2 and 4.
+     */
+    @Test
+    void aLateExtraSuccessIsRefundedOnceAndNeverReachesBooking() throws Exception {
+        BOOKING.order(order, customer, "PAYMENT_PENDING", false, "HELD", 4500, Instant.now().plusSeconds(600));
+        String late = openCheckout();
+        jdbc.update("UPDATE payment_transaction SET status = 'FAILED' WHERE payment_id = ?::uuid", late);
+        String winner = tree(retry(order, "late-key-0001").andExpect(status().isAccepted()).andReturn().getResponse()
+                .getContentAsString()).path("data").path("cpPaymentId").asText();
+        returnFromPayPal(winner);
+        assertThat(outboxEvents()).isEqualTo(1);
+        jdbc.update("UPDATE payment_transaction SET status = 'UNKNOWN_REQUIRES_RECONCILIATION', "
+                + "capture_requested_at = now(), updated_at = now() - interval '1 second' WHERE payment_id = ?::uuid",
+                late);
+
+        PAYPAL.refund = "ERROR";
+        assertThat(sweep.reconcileAttempts()).isEqualTo(1);
+        assertThat(jdbc.queryForMap("SELECT status, winner, failure_code FROM payment_transaction "
+                + "WHERE payment_id = ?::uuid", late)).containsEntry("status", "REFUND_PENDING")
+                .containsEntry("winner", false).containsEntry("failure_code", "LATE_SUCCESS_REQUIRES_COMPENSATION");
+        assertThat(outboxEvents()).as("never handed to Booking, so no second PP-04").isEqualTo(1);
+
+        assertThat(sweep.compensateLateSuccesses()).as("PayPal did not answer").isZero();
+        assertThat(sweep.compensateLateSuccesses()).as("waits its backoff").isZero();
+        PAYPAL.refund = "COMPLETED";
+        Thread.sleep(700);
+        assertThat(sweep.compensateLateSuccesses()).isEqualTo(1);
+        assertThat(sweep.compensateLateSuccesses()).isZero();
+
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/refund")).map(PayPalStub.Call::requestId)
+                .toList()).containsExactly("cp-late-" + late + "-v1", "cp-late-" + late + "-v1");
+        assertThat(jdbc.queryForMap("SELECT operation_id, status, reason_code, amount_minor FROM payment_refund "
+                + "WHERE payment_id = ?::uuid", late)).containsEntry("operation_id", "late-" + late + "-v1")
+                .containsEntry("status", "SUCCEEDED").containsEntry("reason_code", "LATE_SUCCESS_REQUIRES_COMPENSATION")
+                .containsEntry("amount_minor", 4500L);
+        mvc.perform(asCustomer(get("/api/v1/payments/" + late))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.data.failureCode").value("LATE_SUCCESS_REQUIRES_COMPENSATION"));
+        assertThat(jdbc.queryForMap("SELECT status, winner FROM payment_transaction WHERE payment_id = ?::uuid",
+                winner)).containsEntry("status", "SUCCEEDED").containsEntry("winner", true);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions retry(UUID orderId, String key) throws Exception {
+        return mvc.perform(asCustomer(post("/api/v1/bookings/" + orderId + "/payment-attempts"))
+                .header("Idempotency-Key", key).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"paymentProvider\":\"PAYPAL\"}"));
     }
 
     // ------------------------------------------------------------------ M2-30 refund after PP rejection

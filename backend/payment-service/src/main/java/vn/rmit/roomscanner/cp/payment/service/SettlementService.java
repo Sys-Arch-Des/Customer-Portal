@@ -23,6 +23,7 @@ import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.CaptureResult;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.PspUnavailable;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
+import vn.rmit.roomscanner.cp.payment.repository.RefundRepository;
 
 /**
  * Turns buyer approval into a verified result. The PayPal return, the cancel link and verified webhooks all end
@@ -35,6 +36,9 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord
  *       5xx leaves {@code UNKNOWN_REQUIRES_RECONCILIATION}; it is never read as success or failure.</li>
  *   <li>The first success of an order is its winner. Payment queues {@code payment.attempt.succeeded} in the same
  *       transaction, so Booking learns of it exactly once even after a crash.</li>
+ *   <li>Any later verified success of the same order is recorded as {@code LATE_SUCCESS_REQUIRES_COMPENSATION}
+ *       and gets its one refund in the same transaction; it never reaches Booking, so it never causes a second
+ *       PP-04 (contract §8.4, D5b, M2-31).</li>
  * </ul>
  */
 @Service
@@ -54,6 +58,7 @@ public class SettlementService {
     private enum Step { DONE, BUSY, CAPTURE, QUERY, QUERY_ORDER }
 
     private final PaymentRepository payments;
+    private final RefundRepository refunds;
     private final AdapterRegistry registry;
     private final OutboxWriter outbox;
     private final TransactionTemplate transaction;
@@ -61,8 +66,10 @@ public class SettlementService {
     private final Duration captureMargin;
     private final Duration captureLease;
 
-    public SettlementService(PaymentRepository payments, AdapterRegistry registry, OutboxWriter outbox,
-                             TransactionTemplate transaction, Clock clock, PaymentProperties properties) {
+    public SettlementService(PaymentRepository payments, RefundRepository refunds, AdapterRegistry registry,
+                             OutboxWriter outbox, TransactionTemplate transaction, Clock clock,
+                             PaymentProperties properties) {
+        this.refunds = refunds;
         this.captureMargin = properties.captureMargin();
         this.captureLease = properties.captureLease();
         this.payments = payments;
@@ -277,8 +284,8 @@ public class SettlementService {
             return;
         }
         boolean winner = !payments.hasWinner(payment.purpose(), payment.purposeRefId());
-        // A second verified charge for the same order is compensated in M2-31; it never becomes the winner.
-        FailureCause note = winner ? null : new FailureCause("LATE_SUCCESS_REQUIRES_COMPENSATION",
+        // A second verified charge for the same order never becomes the winner; it is returned once (D5b).
+        FailureCause note = winner ? null : new FailureCause(RefundService.LATE_SUCCESS,
                 "This payment was taken after another payment for the same booking. It will be returned.");
         move(payment, PaymentStatus.SUCCEEDED, () -> payments.succeed(payment.paymentId(), result.captureReference(),
                 result.amountMinor(), result.currency(), result.capturedAt(), winner, note));
@@ -291,9 +298,14 @@ public class SettlementService {
             outbox.enqueue(PaymentEvents.TOPIC, payment.purposeRefId().toString(),
                     KafkaEnvelope.event(PaymentEvents.SUCCEEDED, payment.paymentId().toString(), event));
             log.info("Payment {} succeeded and won order {}", payment.paymentId(), payment.purposeRefId());
-        } else {
-            log.error("Payment {} succeeded after order {} already had a winner", payment.paymentId(),
-                    payment.purposeRefId());
+        } else if (payment.status().canMoveTo(PaymentStatus.SUCCEEDED)) {
+            // The charge is verified (a COMPLETED capture with the expected amount), so its refund starts now, in
+            // this transaction: one operation ID per charge, sent to PayPal by ReconciliationSweep.
+            refunds.insertIfAbsent(RefundService.lateOperationId(payment.paymentId()), payment.paymentId(),
+                    payment.purposeRefId(), result.amountMinor(), result.currency(), RefundService.LATE_SUCCESS);
+            refunds.markRefundPending(payment.paymentId());
+            log.error("Payment {} succeeded after order {} already had a winner; refund {} queued",
+                    payment.paymentId(), payment.purposeRefId(), RefundService.lateOperationId(payment.paymentId()));
         }
     }
 

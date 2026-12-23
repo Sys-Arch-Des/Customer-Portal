@@ -1,4 +1,4 @@
-# Payment core (M2-19)
+# Payment core (M2-19, M2-30, M2-31)
 
 Payment owns the PayPal merchant integration. It opens pay-now checkouts for Booking, captures approved PayPal
 orders server-side, verifies webhooks and tells Booking about the one winning payment of each order. PayPal is the
@@ -9,6 +9,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 | GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
 | GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. |
 | POST `/internal/v1/booking-payments` | booking-service README | Booking via Eureka | First pay-now attempt of an order. Not routed by the Gateway. |
+| POST `/api/v1/bookings/{orderId}/payment-attempts` | HTTP-30 | SPA (customer), `Idempotency-Key` | A new PayPal attempt for the same unpaid order and hold (M2-31, below). The Gateway routes it here before the Booking route. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
 | GET `/api/v1/payment-callbacks/paypal/cancel` | §5 callbacks | Browser from PayPal | Closes an uncaptured attempt as `FAILED` / `PAYER_CANCELLED`, then the same `303`. |
 | POST `/api/v1/payment-callbacks/paypal/webhook` | §5 callbacks | PayPal | Verified with PayPal, deduplicated by event ID, then settled by a PayPal query. |
@@ -72,7 +73,8 @@ The return link, the cancel link and verified webhooks all go through `Settlemen
 - CP sends a capture POST only before `payBy`. After it, an attempt whose capture was requested but not confirmed
   (an unknown answer, or a crash after the request was marked) is only read with `GET /v2/checkout/orders/{id}`: a
   capture PayPal already took is verified as usual, and an order without one stays
-  `UNKNOWN_REQUIRES_RECONCILIATION` / `HOLD_ENDED_BEFORE_CAPTURE` for M2-31, because an earlier POST may still land.
+  `UNKNOWN_REQUIRES_RECONCILIATION` / `HOLD_ENDED_BEFORE_CAPTURE`, because an earlier POST may still land. The
+  reconciliation sweep (below) keeps reading it.
 - Claiming a new attempt and recording a winner take the same per-order advisory lock
   (`pg_advisory_xact_lock(hashtext('cp-payment-order:<purpose>:<id>'))`), so a paid order never gets a second
   checkout. A verified `PAYMENT.CAPTURE.COMPLETED`/`DENIED`/`DECLINED` webhook stays unprocessed (`503`) while
@@ -100,7 +102,7 @@ In the transaction that records the winner, Payment writes `payment.attempt.succ
 
 The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
 together with the Booking consumer in M2-30. A second verified success for an order is recorded with
-`LATE_SUCCESS_REQUIRES_COMPENSATION` and never becomes the winner (compensation is M2-31).
+`LATE_SUCCESS_REQUIRES_COMPENSATION`, never becomes the winner and is refunded once (M2-31, below).
 
 ### Refund after a definitive PP rejection (M2-30)
 
@@ -120,13 +122,74 @@ together with the Booking consumer in M2-30. A second verified success for an or
   moves `SUCCEEDED → REFUND_PENDING → REFUNDED | REFUND_FAILED`. A refund already made in the PayPal dashboard
   (`CAPTURE_FULLY_REFUNDED`) counts as `SUCCEEDED`.
 
-## Physical data model (`payment_db`, Flyway V2, V3)
+## Retries, late success and reconciliation (M2-31)
+
+Contract §1.5 and §8.4, D5a, D5b, D19, D20; M1 acceptance checks 2, 3 and 7.
+
+### HTTP-30 · a new attempt for the same order
+
+`POST /api/v1/bookings/{orderId}/payment-attempts` with `Idempotency-Key` (8–80 of `A–Z a–z 0–9 _ . : -`) and an
+optional body `{ "paymentProvider": "PAYPAL" }`. Reply `202`, the HTTP-19 shape with the new attempt:
+
+```json
+{ "data": { "orderId": "…", "cpPaymentId": "<new>", "quoteId": "…", "paymentProvider": "PAYPAL",
+  "orderStatus": "PAYMENT_PENDING", "paymentStatus": "PAYER_ACTION_REQUIRED",
+  "checkoutUrl": "https://www.sandbox.paypal.com/checkoutnow?token=…", "expiresAt": "<hold expiry>" } }
+```
+
+1. Payment reads the order from Booking (`GET /internal/v1/booking-orders/{orderId}?customerId=`, Eureka, 2 s).
+   Unknown or another customer's order: `404 ORDER_NOT_FOUND`. Booking unavailable:
+   `503 BOOKING_TEMPORARILY_UNAVAILABLE`. The amount and `payBy` come from that order, never from the browser.
+2. The key becomes the attempt key `retry:<key>`. The same key and order return the same attempt and PayPal order;
+   the same key for another order is `409 IDEMPOTENCY_CONFLICT`.
+3. A new key is refused with:
+   - `409 QUOTE_EXPIRED`: the order is closed (decision B1), or the hold is no longer `HELD` or has passed `expiresAt`;
+   - `409 PAYMENT_ALREADY_SUCCEEDED`: the order is paid (a winner exists or Booking is `PAYMENT_VERIFIED`);
+   - `409 BOOKING_SUBMISSION_STARTED`: Booking has queued or sent PP-04;
+   - `409 PAYMENT_ATTEMPT_IN_PROGRESS`: an earlier attempt is still open (waiting for the buyer on PayPal, pending
+     or unknown).
+4. **Reconcile before retry (D19).** When the open attempt has a pending, unknown or requested capture, Payment
+   settles it with PayPal first. A capture PayPal declined frees the order for the new attempt; one PayPal completed
+   makes it the winner, and the reply is `409 PAYMENT_ALREADY_SUCCEEDED`.
+5. The order, `quoteId`, `quoteRequestId` and PP hold stay the same. Booking learns nothing about failed attempts, so
+   no PP-10 follows one (D5a). Only the winner reaches Booking, as before.
+
+### Late extra success (D5b)
+
+The winner is still chosen under the per-order advisory lock with the one-winner index (§8.4 rule 4). Any later
+verified `COMPLETED` capture of the same order is stored `SUCCEEDED` with `winner = false` and failure code
+`LATE_SUCCESS_REQUIRES_COMPENSATION`. In the same transaction it gets its one `payment_refund` row
+(`late-<paymentId>-v1`, reason `LATE_SUCCESS_REQUIRES_COMPENSATION`) and moves to `REFUND_PENDING`. It is never
+published to Booking, so it can never cause a second PP-04. The sweep sends the refund with
+`PayPal-Request-Id: cp-late-<paymentId>-v1` until PayPal answers definitively: `REFUNDED`, or `REFUND_FAILED` for a
+manual check. HTTP-29 shows the attempt's status and failure code (Figma "We detected an extra payment").
+
+With server-side capture, the one-open-attempt rule normally prevents a second charge: a new attempt starts only
+after the earlier one is `FAILED` or `EXPIRED`, and CP closes an attempt only when no capture POST was sent or PayPal
+answered it definitively. The refund above is the defence for the case that still happens. A verified
+`PAYMENT.CAPTURE.COMPLETED` webhook for an attempt CP closed is logged as an error for a manual check, and the
+final status is not rewritten.
+
+### Reconciliation sweep (D19)
+
+`ReconciliationSweep` runs every `cp.payment.reconciliation.interval` (15 s):
+
+- It settles attempts in `PAYMENT_PENDING` or `UNKNOWN_REQUIRES_RECONCILIATION`, and capture requests left by a
+  crashed worker (lease lapsed), through `SettlementService`. It only reads PayPal or repeats the same capture
+  request ID, and after `payBy` it only reads the order. A capture that landed after the hold ended is verified and
+  becomes the winner, so Booking sends PP-04 and PP decides; Booking refunds after `REJECTED / QUOTE_EXPIRED` (D20).
+- It sends the pending late-success refunds.
+- Each item waits `backoff` (10 s) after it was last touched, doubled after every answer that settles nothing, up to
+  `max-backoff` (10 min); `batch` (20) items per run. An attempt with `HOLD_ENDED_BEFORE_CAPTURE` is asked every
+  10 min until PayPal shows a capture or a person closes it.
+
+## Physical data model (`payment_db`, Flyway V2–V4)
 
 | Table | Purpose |
 | --- | --- |
 | `payment_transaction` | One row per attempt: caller key and hash, amount, `pay_by`, PayPal order and capture, status, exact failure, winner |
 | `payment_gateway_event` | Verified PayPal webhook deliveries by event ID, with the attempt they settled |
-| `payment_refund` | V3: the one refund of a booking's winning capture, keyed by Booking's `operationId` |
+| `payment_refund` | V3: the one refund of a booking's winning capture, keyed by Booking's `operationId`. V4: also the one refund of a late extra success (`late-<paymentId>-v1`); `reason_code` CHECK `BOOKING_REJECTED` or `LATE_SUCCESS_REQUIRES_COMPENSATION` |
 
 Constraints: `UNIQUE (customer_id, idempotency_key)`, PayPal order and capture IDs unique per gateway, one winner per
 order (partial unique index) and one open attempt per order (partial unique index on the open statuses).
@@ -140,6 +203,8 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
   `payment_operation`, which M2-19 does not create (refunds and payouts arrive with M2-30 and M2-40).
 - `escrow_state` and `settlement_mode` are not created yet (escrow, M2-49).
 - New table `payment_gateway_event` replaces `payment_operation.gateway_event_id` for webhook deduplication.
+- V4 (M2-31): `payment_transaction.reconcile_attempts` and `next_reconcile_at` for the sweep (partial index on the
+  open capture statuses); `payment_refund.reason_code` CHECK and a partial index on pending refunds.
 
 ## Configuration
 
@@ -155,6 +220,7 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
 | `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
 | `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture |
+| `cp.payment.reconciliation.interval` / `backoff` / `max-backoff` / `batch` | | `15s` / `10s` / `10m` / `20` (M2-31 sweep) |
 | `spring.kafka.consumer.group-id` | | `rs.cp.payment` (Machine 4 grants CP groups by prefix) |
 
 Register the webhook in the PayPal app for at least `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,

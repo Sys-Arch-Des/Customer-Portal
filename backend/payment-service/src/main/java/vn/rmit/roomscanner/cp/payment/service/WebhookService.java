@@ -15,6 +15,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
+import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.PspUnavailable;
@@ -96,6 +97,14 @@ public class WebhookService {
                 : payments.findByOrderReference(PayPalAdapter.PROVIDER, orderReference);
         UUID paymentId = payment.map(PaymentRecord::paymentId).orElse(null);
         if (paymentId != null) {
+            PaymentStatus before = payment.get().status();
+            if ("PAYMENT.CAPTURE.COMPLETED".equals(type)
+                    && (before == PaymentStatus.FAILED || before == PaymentStatus.EXPIRED)) {
+                // CP closes an attempt only when no capture POST was sent or PayPal answered it definitively, so
+                // this should never happen. Kept visible for a manual check instead of rewriting a final state.
+                log.error("PayPal reports capture {} completed for payment {}, which CP closed as {}",
+                        resource.path("id").asText(null), paymentId, before);
+            }
             SettlementService.Outcome outcome = settlement.settle(paymentId);
             // A final capture event whose capture PayPal still shows as pending stays unprocessed: the 503 makes
             // PayPal deliver it again once the capture query agrees.
