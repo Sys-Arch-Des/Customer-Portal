@@ -33,6 +33,10 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  * connects with its own role and connection string, and Flyway applies its migrations on start (M2-05).
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
         "cp.messaging.reply-topics=", "cp.booking.partner-listener.enabled=false"})
