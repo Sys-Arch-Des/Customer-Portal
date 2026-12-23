@@ -156,6 +156,37 @@ public class PayPalAdapter implements PspAdapter {
     }
 
     @Override
+    public RefundResult refund(String captureReference, String requestId, long amountMinor, String currency) {
+        ObjectNode body = json.createObjectNode();
+        body.putObject("amount").put("currency_code", currency).put("value", decimal(amountMinor, currency));
+        JsonNode refund;
+        try {
+            refund = send("refund capture", () -> paypal.post()
+                    .uri("/v2/payments/captures/{id}/refund", captureReference)
+                    .headers(h -> {
+                        write(h, requestId);
+                        h.set("Prefer", "return=representation");
+                    })
+                    .body(body.toString()).retrieve().body(String.class));
+        } catch (PspRejected rejected) {
+            String issue = rejected.failure().code();
+            // Refunded already (for example by hand in the PayPal dashboard): the money is back with the customer.
+            if ("CAPTURE_FULLY_REFUNDED".equals(issue)) {
+                return new RefundResult(RefundResult.Kind.COMPLETED, null, null);
+            }
+            return new RefundResult(RefundResult.Kind.FAILED, null, issue);
+        }
+        String id = refund.path("id").asText(null);
+        return switch (refund.path("status").asText("")) {
+            case "COMPLETED" -> new RefundResult(RefundResult.Kind.COMPLETED, id, null);
+            case "FAILED", "CANCELLED" -> new RefundResult(RefundResult.Kind.FAILED, id,
+                    refund.path("status_details").path("reason").asText("REFUND_" + refund.path("status").asText()));
+            // PENDING, or a value PayPal adds later: not final, the same request ID is asked again.
+            default -> new RefundResult(RefundResult.Kind.PENDING, id, null);
+        };
+    }
+
+    @Override
     public boolean verifyWebhook(Map<String, String> headers, String rawBody) {
         if (settings.webhookId().isBlank()) {
             throw new PspUnavailable("PAYPAL_WEBHOOK_ID is not configured", null);

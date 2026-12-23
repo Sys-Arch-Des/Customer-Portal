@@ -748,6 +748,80 @@ class PaymentFlowTests {
                 paymentId);
     }
 
+    // ------------------------------------------------------------------ M2-30 refund after PP rejection
+
+    @Test
+    void aRejectedBookingIsRefundedOnceWithTheSameRequestId() throws Exception {
+        String paymentId = winner();
+        String operation = "refund-" + order + "-v1";
+
+        PAYPAL.refund = "ERROR";
+        refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PENDING"));
+        assertThat(statusOf(order)).as("not final until PayPal answers").isEqualTo("REFUND_PENDING");
+
+        PAYPAL.refund = "COMPLETED";
+        refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.refundReference").value("REF-CAP-" + orderRef(paymentId)));
+        refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/refund")).map(PayPalStub.Call::requestId)
+                .distinct()).containsExactly("cp-" + operation);
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).as("a final refund is not asked again")
+                .isEqualTo(2);
+        assertThat(statusOf(order)).isEqualTo("REFUNDED");
+        assertThat(jdbc.queryForMap("SELECT status, attempt_count FROM payment_refund WHERE operation_id = ?",
+                operation)).containsEntry("status", "SUCCEEDED").containsEntry("attempt_count", 2);
+    }
+
+    @Test
+    void onlyTheFullWinnerOfTheSameOrderCanBeRefundedUnderOneOperation() throws Exception {
+        String paymentId = winner();
+        refund(paymentId, "refund-" + order + "-v1", UUID.randomUUID(), 4500).andExpect(status().isNotFound());
+        refund(paymentId, "refund-" + order + "-v1", order, 100).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("REFUND_AMOUNT_MISMATCH"));
+        refund(paymentId, "refund-" + order + "-v1", order, 4500).andExpect(status().isOk());
+        refund(paymentId, "refund-" + order + "-v2", order, 4500).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("IDEMPOTENCY_CONFLICT"));
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isEqualTo(1);
+    }
+
+    @Test
+    void aRefusedRefundIsFinalAndShowsPayPalsReason() throws Exception {
+        String paymentId = winner();
+        PAYPAL.refund = "REFUND_FAILED_INSUFFICIENT_FUNDS";
+        refund(paymentId, "refund-" + order + "-v1", order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FAILED"))
+                .andExpect(jsonPath("$.failureCode").value("REFUND_FAILED_INSUFFICIENT_FUNDS"));
+        assertThat(statusOf(order)).isEqualTo("REFUND_FAILED");
+    }
+
+    @Test
+    void anAttemptThatDidNotWinCannotBeRefundedHere() throws Exception {
+        checkout(4500, "USD").andExpect(status().isCreated());
+        String paymentId = jdbc.queryForObject("SELECT payment_id::text FROM payment_transaction WHERE purpose_ref_id = ?",
+                String.class, order);
+        refund(paymentId, "refund-" + order + "-v1", order, 4500).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_NOT_REFUNDABLE"));
+    }
+
+    private String winner() throws Exception {
+        String paymentId = openCheckout();
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        return paymentId;
+    }
+
+    private org.springframework.test.web.servlet.ResultActions refund(String paymentId, String operation, UUID orderId,
+                                                                      long amount) throws Exception {
+        String body = json.writeValueAsString(Map.of("operationId", operation, "orderId", orderId,
+                "amount", Map.of("amount", amount, "currency", "USD"), "reasonCode", "BOOKING_REJECTED"));
+        return mvc.perform(post("/internal/v1/booking-payments/" + paymentId + "/refunds")
+                .contentType(MediaType.APPLICATION_JSON).content(body));
+    }
+
     private void waitForAdvisoryWaiter() throws InterruptedException {
         for (int i = 0; i < 100; i++) {
             Integer waiting = jdbc.queryForObject(
