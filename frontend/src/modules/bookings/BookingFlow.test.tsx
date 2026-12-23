@@ -92,6 +92,13 @@ it('offers booking from the room and asks a guest to sign in first', async () =>
   expect((byText('a', 'Back to room') as HTMLAnchorElement).getAttribute('href')).toBe('/rooms/r-1?' + query);
 });
 
+it.each(['checkIn=2027-01-09&checkOut=2027-01-11', 'checkIn=2027-01-10&checkOut=2027-02-10'])(
+  'asks for valid dates before loading the room on a booking link with %s', async dates => {
+    await open('/rooms/r-1/book?country=VN&city=dalat&' + dates + '&adults=2&children=0&rooms=1');
+    expect(document.querySelector('[role=alert]')?.textContent).toContain('Choose your stay dates first.');
+    expect(calls('GET', '/api/v1/rooms/r-1')).toHaveLength(0);
+  });
+
 it('checks the party, requests a quote and shows the member price with its hold', async () => {
   const held = quote();
   routes['POST /api/v1/booking-quotes'] = () => result(held);

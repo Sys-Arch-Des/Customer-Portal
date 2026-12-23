@@ -128,6 +128,21 @@ it('discards a late response after a new search and displays the current empty r
   expect(document.querySelector('.stay-card')).toBeNull();
 });
 
+it('keeps a fresh search page free of date errors', async () => {
+  await open('/search');
+  expect(document.querySelector('form [role=alert]')).toBeNull();
+});
+
+it.each([
+  ['checkIn=2027-01-09&checkOut=2027-01-11', 'Choose a check-in date from today onwards.'],
+  ['checkIn=2027-01-10&checkOut=2027-02-10', 'A stay can be at most 30 nights.'],
+])('explains a stale search link (%s) on load without searching', async (dates, message) => {
+  await open('/search?country=VN&city=hcmc&' + dates + '&adults=2');
+  expect(document.querySelector('form [role=alert]')?.textContent).toBe(message);
+  expect(document.querySelector('.stay-results')).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('reports zero availability on a dates-only link without an invalid provider lookup', async () => {
   request.mockResolvedValueOnce(result({ ...room, availableQuantity: 0 }));
   await open('/rooms/r-1?checkIn=2027-01-18&checkOut=2027-01-20');

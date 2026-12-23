@@ -6,8 +6,8 @@ import { useProviderSearch } from '../hooks/useCatalogue';
 import { useSearchForm } from '../hooks/useSearchForm';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
 
-export function SearchForm({ initial }: { initial: Criteria }) {
-  const { destination, query, error, submit } = useSearchForm(initial);
+export function SearchForm({ initial, submitted = false }: { initial: Criteria; submitted?: boolean }) {
+  const { destination, query, error, submit } = useSearchForm(initial, submitted);
   const search = useButton({ type: 'submit' });
   const today = clock.today();
   return (
