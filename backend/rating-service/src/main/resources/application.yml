@@ -53,3 +53,9 @@ cp:
   review-shards:
     REVIEW_SHARD_1_DSN: ${REVIEW_SHARD_1_DSN:jdbc:postgresql://localhost:5435/review_shard_1}
     REVIEW_SHARD_2_DSN: ${REVIEW_SHARD_2_DSN:jdbc:postgresql://localhost:5436/review_shard_2}
+
+logging:
+  level:
+    # The Eureka client writes its serviceUrl, which carries the Eureka password, at INFO when Discovery is
+    # unreachable or pins an endpoint. WARN keeps its real warnings and drops those lines.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN
