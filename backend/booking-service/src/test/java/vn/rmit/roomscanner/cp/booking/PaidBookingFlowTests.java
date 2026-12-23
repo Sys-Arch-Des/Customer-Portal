@@ -327,8 +327,10 @@ class PaidBookingFlowTests {
 
         assertThat(history(order)).containsSubsequence("BOOKING_SUBMISSION_PENDING", "RECONCILIATION_REQUIRED",
                 "BOOKING_ACCEPTED");
+        // The resent PP-04 travels through the outbox relay, so it can reach PP after the lookup reply settled the order.
+        waitUntil(() -> requests(order, "booking.create.request").size() >= 3,
+                "2 sends, then the same PP-04 again after UNKNOWN");
         List<KafkaEnvelope<JsonNode>> creates = requests(order, "booking.create.request");
-        assertThat(creates.size()).as("2 sends, then the same PP-04 again after UNKNOWN").isGreaterThanOrEqualTo(3);
         assertThat(creates.stream().map(c -> c.payload().path("idempotencyKey").asText()).distinct())
                 .containsExactly("booking-" + order.id() + "-v1");
         assertThat(creates.stream().map(c -> c.payload().path("customerEmail").asText()).distinct()).hasSize(1);
