@@ -19,7 +19,9 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.messaging.PaymentEvents;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter;
+import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.AuthorizationResult;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.CaptureResult;
+import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.VoidResult;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.PspUnavailable;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
@@ -55,7 +57,22 @@ public class SettlementService {
      * PayPal order when a capture POST might be needed but the hold has ended: CP then only verifies a charge that
      * already happened and never sends a first capture.
      */
-    private enum Step { DONE, BUSY, CAPTURE, QUERY, QUERY_ORDER }
+    private enum Step {
+        DONE, BUSY, CAPTURE, QUERY, QUERY_ORDER,
+        /** Escrow: authorize the approved order. */
+        AUTHORIZE,
+        /** Escrow: capture the authorization. */
+        CAPTURE_AUTH,
+        /** Escrow: void the uncaptured authorization after the hold ended. */
+        VOID,
+        /** Escrow: read the order for an authorization whose request got no answer, after the hold ended. */
+        FIND_AUTH,
+        /** Escrow: read an authorization PayPal showed as pending. */
+        QUERY_AUTH
+    }
+
+    /** How many PSP steps one {@link #settle} call may chain (authorize, capture, and a read after a void). */
+    private static final int MAX_STEPS = 4;
 
     private final PaymentRepository payments;
     private final RefundRepository refunds;
@@ -95,7 +112,8 @@ public class SettlementService {
     public Optional<PaymentRecord> onCancel(String gateway, String orderReference) {
         return payments.findByOrderReference(gateway, orderReference).map(found -> transaction.execute(status -> {
             PaymentRecord current = payments.lock(found.paymentId()).orElseThrow();
-            if (current.status() == PaymentStatus.PAYER_ACTION_REQUIRED && current.captureRequestedAt() == null) {
+            if (current.status() == PaymentStatus.PAYER_ACTION_REQUIRED && current.captureRequestedAt() == null
+                    && current.authorizeRequestedAt() == null && current.pspAuthorizationReference() == null) {
                 payments.close(current.paymentId(), PaymentStatus.FAILED, FailureCause.PAYER_CANCELLED, null);
                 log.info("Payment {} cancelled by the payer on PayPal", current.paymentId());
             }
@@ -105,13 +123,29 @@ public class SettlementService {
 
     /** Moves one attempt as far as PayPal's current answer allows. Safe to call any number of times. */
     public Outcome settle(UUID paymentId) {
+        Round round = settleOnce(paymentId);
+        for (int step = 1; round.again() && step < MAX_STEPS; step++) {
+            // Escrow: PayPal authorized, so the capture (or the void after the hold) follows right away.
+            round = settleOnce(paymentId);
+        }
+        return round.outcome();
+    }
+
+    /** One PSP step. {@code again}: the attempt is ready for its next escrow step now. */
+    private record Round(Outcome outcome, boolean again) {
+    }
+
+    private Round settleOnce(UUID paymentId) {
         Plan plan = transaction.execute(status -> plan(payments.lock(paymentId).orElseThrow()));
         if (plan.step() == Step.DONE) {
-            return new Outcome(payments.find(paymentId).orElseThrow(), true);
+            return new Round(new Outcome(payments.find(paymentId).orElseThrow(), true), false);
         }
         if (plan.step() == Step.BUSY) {
             // Another worker holds the capture lease; its answer settles the attempt.
-            return new Outcome(payments.find(paymentId).orElseThrow(), false);
+            return new Round(new Outcome(payments.find(paymentId).orElseThrow(), false), false);
+        }
+        if (plan.payment().escrow()) {
+            return escrowStep(paymentId, plan);
         }
         UUID lease = plan.leaseId();
         PspAdapter adapter = registry.adapter(plan.payment().gateway());
@@ -130,7 +164,7 @@ public class SettlementService {
                     // No capture POST was ever sent for this attempt: nothing can have been charged.
                     PaymentRecord expired = transaction.execute(status -> expireUncaptured(paymentId, lease));
                     if (expired != null) {
-                        return new Outcome(expired, true);
+                        return new Round(new Outcome(expired, true), false);
                     }
                 }
                 // An earlier POST may have reached PayPal: only read the order.
@@ -142,8 +176,11 @@ public class SettlementService {
             log.warn("No PayPal answer for payment {} ({}): {}", paymentId, step, unavailable.getMessage());
             result = CaptureResult.unresolved(null);
         }
-        CaptureResult answer = result;
-        Step applied = step;
+        return new Round(applyCapture(paymentId, result, step, lease), false);
+    }
+
+    /** Applies a capture answer and releases this worker's lease in one transaction. */
+    private Outcome applyCapture(UUID paymentId, CaptureResult answer, Step applied, UUID lease) {
         PaymentRecord after = transaction.execute(status -> {
             PaymentRecord applied2 = apply(paymentId, answer, applied);
             if (lease != null) {
@@ -152,6 +189,237 @@ public class SettlementService {
             return applied2;
         });
         return new Outcome(after, answer.kind() != CaptureResult.Kind.UNRESOLVED);
+    }
+
+    // ------------------------------------------------------------------ escrow (M2-41)
+
+    private Round escrowStep(UUID paymentId, Plan plan) {
+        PaymentRecord payment = plan.payment();
+        PspAdapter adapter = registry.adapter(payment.gateway());
+        UUID lease = plan.leaseId();
+        switch (plan.step()) {
+            case AUTHORIZE, FIND_AUTH, QUERY_AUTH -> {
+                AuthorizationResult result;
+                Step step = plan.step();
+                try {
+                    try {
+                        result = switch (step) {
+                            case AUTHORIZE -> adapter.authorize(payment.pspOrderReference(),
+                                    "cp-" + paymentId + "-authorize", captureDeadline(payment));
+                            case FIND_AUTH -> adapter.findAuthorization(payment.pspOrderReference());
+                            default -> adapter.queryAuthorization(payment.pspAuthorizationReference());
+                        };
+                    } catch (PspAdapter.CaptureDeadlinePassed late) {
+                        if (plan.firstCapture()) {
+                            // No authorize POST was ever sent: nothing is held for the buyer.
+                            PaymentRecord expired = transaction.execute(status -> expireUncaptured(paymentId, lease));
+                            if (expired != null) {
+                                return new Round(new Outcome(expired, true), false);
+                            }
+                        }
+                        log.warn("Hold ended before the authorize retry for payment {}; reading the order", paymentId);
+                        step = Step.FIND_AUTH;
+                        result = adapter.findAuthorization(payment.pspOrderReference());
+                    }
+                } catch (PspUnavailable unavailable) {
+                    log.warn("No PayPal answer for payment {} ({}): {}", paymentId, step, unavailable.getMessage());
+                    result = null;
+                }
+                if (result != null && result.kind() == AuthorizationResult.Kind.CAPTURED) {
+                    // The authorization was captured already: verify that capture from the order.
+                    AuthorizationResult captured = result;
+                    transaction.executeWithoutResult(status -> payments.recordAuthorization(paymentId,
+                            captured.authorizationReference(), true));
+                    return new Round(queryOrderAfterCapture(paymentId, payment, lease), false);
+                }
+                AuthorizationResult answer = result;
+                Step applied = step;
+                PaymentRecord after = transaction.execute(status -> {
+                    PaymentRecord changed = applyAuthorization(paymentId, answer, applied);
+                    if (lease != null) {
+                        payments.releaseCaptureLease(paymentId, lease);
+                    }
+                    return changed;
+                });
+                boolean authorized = answer != null && answer.kind() == AuthorizationResult.Kind.AUTHORIZED
+                        && after.status() == PaymentStatus.PAYER_ACTION_REQUIRED
+                        && after.pspAuthorizationReference() != null;
+                return new Round(new Outcome(after, answer != null), authorized);
+            }
+            case CAPTURE_AUTH -> {
+                CaptureResult result;
+                try {
+                    result = adapter.captureAuthorization(payment.pspOrderReference(),
+                            payment.pspAuthorizationReference(), "cp-" + paymentId + "-capture",
+                            payment.amountMinor(), payment.currency(), captureDeadline(payment));
+                } catch (PspAdapter.CaptureDeadlinePassed late) {
+                    // The hold ended during the OAuth refresh. Voiding is safe whether or not an earlier capture
+                    // POST landed: PayPal refuses to void a captured authorization, and CP then reads the order.
+                    log.info("Hold ended before the capture of payment {}; voiding its authorization", paymentId);
+                    return new Round(voidAuthorization(paymentId, payment, lease), false);
+                } catch (PspUnavailable unavailable) {
+                    log.warn("No PayPal answer for payment {} (CAPTURE_AUTH): {}", paymentId,
+                            unavailable.getMessage());
+                    result = CaptureResult.unresolved(null);
+                }
+                if (result.kind() == CaptureResult.Kind.NOT_APPROVED) {
+                    // An authorized order is never "not approved" again; keep it for reconciliation.
+                    result = CaptureResult.unresolved(result.captureReference());
+                }
+                Outcome outcome = applyCapture(paymentId, result, Step.CAPTURE_AUTH, lease);
+                if (result.kind() == CaptureResult.Kind.FAILED && outcome.payment().status() == PaymentStatus.FAILED) {
+                    releaseAfterFailedCapture(paymentId, payment);
+                }
+                return new Round(outcome, false);
+            }
+            case VOID -> {
+                return new Round(voidAuthorization(paymentId, payment, lease), false);
+            }
+            default -> {
+                // QUERY of a known capture: the same read as pay-now.
+                CaptureResult result;
+                try {
+                    result = adapter.queryCapture(payment.pspCaptureReference());
+                } catch (PspUnavailable unavailable) {
+                    log.warn("No PayPal answer for payment {} (QUERY): {}", paymentId, unavailable.getMessage());
+                    result = CaptureResult.unresolved(null);
+                }
+                return new Round(applyCapture(paymentId, result, Step.QUERY, lease), false);
+            }
+        }
+    }
+
+    /**
+     * Voids the authorization after the hold ended. {@code VOIDED}: no money moved, the attempt is {@code EXPIRED}.
+     * {@code CAPTURED}: PayPal captured it before the void, so the capture is read from the order and verified.
+     */
+    private Outcome voidAuthorization(UUID paymentId, PaymentRecord payment, UUID lease) {
+        VoidResult result;
+        try {
+            result = registry.adapter(payment.gateway()).voidAuthorization(payment.pspAuthorizationReference(),
+                    "cp-" + paymentId + "-void");
+        } catch (PspUnavailable unavailable) {
+            log.warn("No PayPal answer to the void for payment {}: {}", paymentId, unavailable.getMessage());
+            PaymentRecord after = transaction.execute(status -> {
+                PaymentRecord current = payments.lock(paymentId).orElseThrow();
+                if (current.status() == PaymentStatus.PAYER_ACTION_REQUIRED) {
+                    // Kept open for the reconciliation sweep, which asks for the void again.
+                    payments.unknown(paymentId, FailureCause.HOLD_ENDED_BEFORE_CAPTURE, null);
+                }
+                if (lease != null) {
+                    payments.releaseCaptureLease(paymentId, lease);
+                }
+                return payments.find(paymentId).orElseThrow();
+            });
+            return new Outcome(after, false);
+        }
+        if (result.kind() == VoidResult.Kind.CAPTURED) {
+            log.warn("PayPal refused to void payment {}: the authorization was captured; reading the order",
+                    paymentId);
+            return queryOrderAfterCapture(paymentId, payment, lease);
+        }
+        PaymentRecord after = transaction.execute(status -> {
+            PaymentRecord found = payments.find(paymentId).orElseThrow();
+            payments.lockOrder(found.purpose(), found.purposeRefId());
+            PaymentRecord current = payments.lock(paymentId).orElseThrow();
+            move(current, PaymentStatus.EXPIRED, () -> payments.close(paymentId, PaymentStatus.EXPIRED,
+                    FailureCause.HOLD_ENDED_AUTHORIZATION_VOIDED, null));
+            if (lease != null) {
+                payments.releaseCaptureLease(paymentId, lease);
+            }
+            return payments.find(paymentId).orElseThrow();
+        });
+        log.info("Payment {}: hold ended after authorization; authorization voided, attempt {}", paymentId,
+                after.status());
+        return new Outcome(after, true);
+    }
+
+    /** Reads the order for the capture of an authorization PayPal says was captured, and verifies it. */
+    private Outcome queryOrderAfterCapture(UUID paymentId, PaymentRecord payment, UUID lease) {
+        CaptureResult result;
+        try {
+            result = registry.adapter(payment.gateway()).queryOrder(payment.pspOrderReference());
+        } catch (PspUnavailable unavailable) {
+            result = CaptureResult.unresolved(null);
+        }
+        if (result.kind() == CaptureResult.Kind.NOT_APPROVED) {
+            // Captured according to PayPal, but the order does not show the capture yet.
+            result = CaptureResult.unresolved(null);
+        }
+        CaptureResult answer = result;
+        PaymentRecord after = transaction.execute(status -> {
+            PaymentRecord applied = apply(paymentId, answer, Step.QUERY_ORDER);
+            if (answer.kind() == CaptureResult.Kind.UNRESOLVED && applied.status().open()) {
+                payments.unknown(paymentId, FailureCause.HOLD_ENDED_BEFORE_CAPTURE, null);
+                applied = payments.find(paymentId).orElseThrow();
+            }
+            if (lease != null) {
+                payments.releaseCaptureLease(paymentId, lease);
+            }
+            return applied;
+        });
+        return new Outcome(after, answer.kind() != CaptureResult.Kind.UNRESOLVED);
+    }
+
+    /**
+     * PayPal declined the capture: nothing was taken. The authorization is voided as a courtesy so the buyer's funds
+     * are not held until it expires; any answer is only logged, because the attempt is already final.
+     */
+    private void releaseAfterFailedCapture(UUID paymentId, PaymentRecord payment) {
+        try {
+            VoidResult released = registry.adapter(payment.gateway()).voidAuthorization(
+                    payment.pspAuthorizationReference(), "cp-" + paymentId + "-void");
+            log.info("Payment {}: authorization after the declined capture is {}", paymentId, released.kind());
+        } catch (RuntimeException unavailable) {
+            log.warn("Payment {}: authorization after the declined capture not voided: {}", paymentId,
+                    unavailable.getMessage());
+        }
+    }
+
+    /** Applies an authorize or authorization read. {@code result} null means PayPal gave no answer. */
+    private PaymentRecord applyAuthorization(UUID paymentId, AuthorizationResult result, Step step) {
+        PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+        PaymentStatus from = payment.status();
+        if (!from.open()) {
+            return payment;
+        }
+        if (result == null) {
+            if (step == Step.AUTHORIZE && from == PaymentStatus.PAYER_ACTION_REQUIRED) {
+                // The authorize POST may have reached PayPal: never expired by the clock, read again later.
+                payments.unknown(paymentId, null, null);
+            }
+            return payments.find(paymentId).orElseThrow();
+        }
+        if (result.payerReference() != null) {
+            payments.recordPayer(paymentId, result.payerReference());
+        }
+        switch (result.kind()) {
+            case AUTHORIZED -> payments.recordAuthorization(paymentId, result.authorizationReference(), true);
+            case PENDING -> payments.recordAuthorization(paymentId, result.authorizationReference(), false);
+            case FAILED -> move(payment, PaymentStatus.FAILED, () -> payments.close(paymentId, PaymentStatus.FAILED,
+                    result.cause() == null ? FailureCause.AUTHORIZATION_DENIED : result.cause(), null));
+            case CLOSED -> {
+                // Voided or expired at PayPal: nothing can be captured, and nothing was.
+                boolean holdEnded = !clock.instant().isBefore(captureDeadline(payment));
+                PaymentStatus next = holdEnded ? PaymentStatus.EXPIRED : PaymentStatus.FAILED;
+                move(payment, next, () -> payments.close(paymentId, next, holdEnded
+                        ? FailureCause.HOLD_ENDED_AUTHORIZATION_VOIDED : FailureCause.paypal("AUTHORIZATION_VOIDED"),
+                        null));
+            }
+            case NOT_APPROVED -> {
+                if (step == Step.FIND_AUTH) {
+                    // After the hold, the order shows no authorization: nothing is held and CP never authorizes now.
+                    move(payment, PaymentStatus.EXPIRED, () -> payments.close(paymentId, PaymentStatus.EXPIRED,
+                            FailureCause.CHECKOUT_EXPIRED, null));
+                } else {
+                    payments.awaitApproval(paymentId);
+                }
+            }
+            case CAPTURED -> {
+                // handled by the caller before this transaction
+            }
+        }
+        return payments.find(paymentId).orElseThrow();
     }
 
     /** Closes unapproved attempts whose hold ended. Nothing was captured for them, so nothing moved. */
@@ -192,6 +460,9 @@ public class SettlementService {
         boolean holdEnded = !now.isBefore(payment.payBy());
         // A capture POST also needs the network margin; inside it only a read is allowed.
         boolean noCaptureWindow = !now.isBefore(captureDeadline(payment));
+        if (payment.escrow()) {
+            return planEscrow(payment, noCaptureWindow);
+        }
         switch (payment.status()) {
             case PAYER_ACTION_REQUIRED -> {
                 if (payment.captureRequestedAt() == null) {
@@ -226,11 +497,78 @@ public class SettlementService {
 
     /** A capture step needs the attempt's lease; without it another worker is sending, so this one waits. */
     private Plan capture(PaymentRecord payment, boolean firstCapture) {
+        return leased(Step.CAPTURE, payment, firstCapture);
+    }
+
+    /** Authorize, capture and void all need the attempt's capture lease (M2-41). */
+    private Plan leased(Step step, PaymentRecord payment, boolean first) {
         UUID lease = UUID.randomUUID();
         if (!payments.takeCaptureLease(payment.paymentId(), lease, captureLease)) {
             return new Plan(Step.BUSY, payment, false, null);
         }
-        return new Plan(Step.CAPTURE, payment, firstCapture, lease);
+        return new Plan(step, payment, first, lease);
+    }
+
+    /**
+     * Escrow (M2-41). Authorize and capture are sent only inside the capture window; after it, CP only reads PayPal
+     * or voids the authorization, and never authorizes for the first time.
+     */
+    private Plan planEscrow(PaymentRecord payment, boolean noCaptureWindow) {
+        UUID id = payment.paymentId();
+        boolean authorized = payment.pspAuthorizationReference() != null;
+        switch (payment.status()) {
+            case PAYER_ACTION_REQUIRED -> {
+                if (!authorized) {
+                    if (payment.authorizeRequestedAt() == null) {
+                        if (noCaptureWindow) {
+                            // Nothing was authorized, so nothing is held for the buyer.
+                            payments.close(id, PaymentStatus.EXPIRED, FailureCause.CHECKOUT_EXPIRED, null);
+                            return new Plan(Step.DONE, payment, false, null);
+                        }
+                        payments.markAuthorizeRequested(id);
+                        return leased(Step.AUTHORIZE, payment, true);
+                    }
+                    // An authorize was requested but its answer was lost (crash after the mark).
+                    return noCaptureWindow ? new Plan(Step.FIND_AUTH, payment, false, null)
+                            : leased(Step.AUTHORIZE, payment, false);
+                }
+                if (noCaptureWindow) {
+                    return leased(Step.VOID, payment, false);
+                }
+                if (payment.captureRequestedAt() == null) {
+                    payments.markCaptureRequested(id);
+                    return leased(Step.CAPTURE_AUTH, payment, true);
+                }
+                return leased(Step.CAPTURE_AUTH, payment, false);
+            }
+            case UNKNOWN_REQUIRES_RECONCILIATION -> {
+                if (payment.pspCaptureReference() != null) {
+                    return new Plan(Step.QUERY, payment, false, null);
+                }
+                if (!authorized) {
+                    // The authorize answer was lost: repeat it inside the window, only read the order after it.
+                    return noCaptureWindow ? new Plan(Step.FIND_AUTH, payment, false, null)
+                            : leased(Step.AUTHORIZE, payment, false);
+                }
+                if (payment.authorizedAt() == null) {
+                    return new Plan(Step.QUERY_AUTH, payment, false, null);
+                }
+                if (noCaptureWindow) {
+                    return leased(Step.VOID, payment, false);
+                }
+                if (payment.captureRequestedAt() == null) {
+                    payments.markCaptureRequested(id);
+                    return leased(Step.CAPTURE_AUTH, payment, true);
+                }
+                return leased(Step.CAPTURE_AUTH, payment, false);
+            }
+            case PAYMENT_PENDING -> {
+                return new Plan(Step.QUERY, payment, false, null);
+            }
+            default -> {
+                return new Plan(Step.DONE, payment, false, null);
+            }
+        }
     }
 
     /**
@@ -291,18 +629,24 @@ public class SettlementService {
         // A second verified charge for the same order never becomes the winner; it is returned once (D5b).
         FailureCause note = winner ? null : new FailureCause(RefundService.LATE_SUCCESS,
                 "This payment was taken after another payment for the same booking. It will be returned.");
-        move(payment, PaymentStatus.SUCCEEDED, () -> payments.succeed(payment.paymentId(), result.captureReference(),
-                result.amountMinor(), result.currency(), result.capturedAt(), winner, note));
+        // Escrow funds stay in the platform account until the provider confirms (ESCROW.md rules 5 and 6).
+        PaymentStatus paid = payment.escrow() ? PaymentStatus.CAPTURED_HELD : PaymentStatus.SUCCEEDED;
+        if (!payment.status().canMoveTo(paid)) {
+            log.warn("Ignored {} → {} for payment {}", payment.status(), paid, payment.paymentId());
+            return;
+        }
+        payments.succeed(payment.paymentId(), paid, result.captureReference(), result.amountMinor(),
+                result.currency(), result.capturedAt(), winner, note);
         if (winner) {
             PaymentEvents.Money amount = new PaymentEvents.Money(payment.amountMinor(), payment.currency());
             PaymentEvents.Succeeded event = new PaymentEvents.Succeeded(payment.paymentId(), payment.purpose().name(),
-                    payment.purposeRefId(), payment.customerId(), payment.gateway(), PaymentStatus.SUCCEEDED.name(),
+                    payment.purposeRefId(), payment.customerId(), payment.gateway(), paid.name(),
                     amount, new PaymentEvents.Money(result.amountMinor(), result.currency()),
                     result.captureReference(), payment.purposeRefId().toString(), result.capturedAt());
             outbox.enqueue(PaymentEvents.TOPIC, payment.purposeRefId().toString(),
                     KafkaEnvelope.event(PaymentEvents.SUCCEEDED, payment.paymentId().toString(), event));
-            log.info("Payment {} succeeded and won order {}", payment.paymentId(), payment.purposeRefId());
-        } else if (payment.status().canMoveTo(PaymentStatus.SUCCEEDED)) {
+            log.info("Payment {} {} and won order {}", payment.paymentId(), paid, payment.purposeRefId());
+        } else {
             // The charge is verified (a COMPLETED capture with the expected amount), so its refund starts now, in
             // this transaction: one operation ID per charge, sent to PayPal by ReconciliationSweep.
             refunds.insertIfAbsent(RefundService.lateOperationId(payment.paymentId()), payment.paymentId(),

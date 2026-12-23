@@ -92,11 +92,11 @@ public class RefundRepository {
         }
     }
 
-    /** {@code SUCCEEDED → REFUND_PENDING} on the first refund request. */
+    /** {@code SUCCEEDED | CAPTURED_HELD → REFUND_PENDING} on the first refund request (CAPTURED_HELD: M2-41). */
     public void markRefundPending(UUID paymentId) {
         db.sql("""
                 UPDATE payment_transaction SET status = 'REFUND_PENDING', updated_at = now()
-                WHERE payment_id = ? AND status = 'SUCCEEDED'
+                WHERE payment_id = ? AND status IN ('SUCCEEDED', 'CAPTURED_HELD')
                 """).param(paymentId).update();
     }
 }

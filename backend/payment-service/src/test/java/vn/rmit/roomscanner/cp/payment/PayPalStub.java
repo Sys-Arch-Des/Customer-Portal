@@ -18,13 +18,16 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 /**
- * Plays the PayPal REST API for the tests: OAuth, Orders v2 create/capture/show, Payments v2 capture show and
- * webhook verification. Writes honour {@code PayPal-Request-Id} the way PayPal does: the same ID returns the
+ * Plays the PayPal REST API for the tests: OAuth, Orders v2 create/capture/authorize/show, Payments v2 capture show,
+ * authorization capture/void/show (escrow, M2-41) and webhook verification. Writes honour {@code PayPal-Request-Id} the way PayPal does: the same ID returns the
  * first answer and never creates or captures twice.
  */
 final class PayPalStub {
 
     enum Capture { COMPLETED, PENDING, DECLINED, INSTRUMENT_DECLINED, NOT_APPROVED, SLOW_COMPLETED, ERROR }
+
+    /** Escrow authorize behaviour (M2-41). {@code SLOW}: PayPal authorizes, but CP's read timeout fires first. */
+    enum Authorize { CREATED, PENDING, INSTRUMENT_DECLINED, NOT_APPROVED, ERROR, SLOW }
 
     static final String CLIENT_ID = "test-client";
     static final String CLIENT_SECRET = "test-secret";
@@ -49,6 +52,15 @@ final class PayPalStub {
     final List<Call> calls = new CopyOnWriteArrayList<>();
     volatile int createStatus = 201;
     volatile Capture capture = Capture.COMPLETED;
+    volatile Authorize authorize = Authorize.CREATED;
+    /** Void behaviour: {@code OK}, or {@code ERROR} (500, no answer). */
+    volatile String voidBehaviour = "OK";
+    /** Order ID → intent of its create request. */
+    final Map<String, String> intents = new ConcurrentHashMap<>();
+    /** Authorization ID → authorization, as PayPal holds it. */
+    final Map<String, ObjectNode> authorizations = new ConcurrentHashMap<>();
+    private final Map<String, String> authorizedByRequestId = new ConcurrentHashMap<>();
+    private final Map<String, String> capturedAuthorizationByRequestId = new ConcurrentHashMap<>();
     volatile long slowMillis = 1_500;
     volatile long tokenDelayMillis = 0;
     /** Refund behaviour: COMPLETED, PENDING, ERROR (500), IN_PROGRESS (409) or a PayPal issue code answered with 422. */
@@ -83,6 +95,8 @@ final class PayPalStub {
         calls.clear();
         createStatus = 201;
         capture = Capture.COMPLETED;
+        authorize = Authorize.CREATED;
+        voidBehaviour = "OK";
         tokenDelayMillis = 0;
         refund = "COMPLETED";
         omitPayerInCapture = false;
@@ -100,6 +114,11 @@ final class PayPalStub {
 
     long count(String method, String pathPrefix) {
         return calls.stream().filter(c -> c.method().equals(method) && c.path().startsWith(pathPrefix)).count();
+    }
+
+    /** Changes an authorization PayPal already holds, as when a pending one settles. */
+    void settleAuthorization(String authorizationId, String status) {
+        authorizations.get(authorizationId).put("status", status);
     }
 
     /** Changes a capture PayPal already holds, as when a pending capture settles. */
@@ -156,6 +175,16 @@ final class PayPalStub {
             }
             if (method.equals("POST") && path.equals("/v2/checkout/orders")) {
                 createOrder(exchange, requestId, body);
+            } else if (method.equals("POST") && path.matches("/v2/checkout/orders/[^/]+/authorize")) {
+                authorizeOrder(exchange, requestId, path.split("/")[4]);
+            } else if (method.equals("POST") && path.matches("/v2/payments/authorizations/[^/]+/capture")) {
+                captureAuthorization(exchange, requestId, path.split("/")[4], body);
+            } else if (method.equals("POST") && path.matches("/v2/payments/authorizations/[^/]+/void")) {
+                voidAuthorization(exchange, path.split("/")[4]);
+            } else if (method.equals("GET") && path.startsWith("/v2/payments/authorizations/")) {
+                ObjectNode found = authorizations.get(path.substring("/v2/payments/authorizations/".length()));
+                send(exchange, found == null ? 404 : 200, found == null ? "{\"name\":\"RESOURCE_NOT_FOUND\"}"
+                        : found.toString());
             } else if (method.equals("POST") && path.matches("/v2/checkout/orders/[^/]+/capture")) {
                 captureOrder(exchange, requestId, path.split("/")[4]);
             } else if (method.equals("POST") && path.matches("/v2/payments/captures/[^/]+/refund")) {
@@ -167,6 +196,10 @@ final class PayPalStub {
             } else if (method.equals("GET") && path.startsWith("/v2/checkout/orders/")) {
                 String orderId = path.substring("/v2/checkout/orders/".length());
                 ObjectNode captured = captures.get("CAP-" + orderId);
+                if ("AUTHORIZE".equals(intents.get(orderId))) {
+                    send(exchange, 200, escrowOrder(orderId).toString());
+                    return;
+                }
                 String payer = ",\"payer\":{\"payer_id\":\"" + payerOf(orderId) + "\"}";
                 send(exchange, 200, captured == null ? "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\""
                         + payer + "}"
@@ -199,6 +232,7 @@ final class PayPalStub {
         String orderId = createdByRequestId.computeIfAbsent(requestId, id -> "ORDER-" + orders.incrementAndGet());
         JsonNode request = json.readTree(body);
         orderAmounts.put(orderId, request.path("purchase_units").path(0).path("amount").path("value").asText());
+        intents.put(orderId, request.path("intent").asText());
         send(exchange, 200, "{\"id\":\"" + orderId + "\",\"status\":\"PAYER_ACTION_REQUIRED\",\"links\":["
                 + "{\"href\":\"https://api-m.sandbox.paypal.com/v2/checkout/orders/" + orderId + "\",\"rel\":\"self\"},"
                 + "{\"href\":\"https://www.sandbox.paypal.com/checkoutnow?token=" + orderId
@@ -245,6 +279,137 @@ final class PayPalStub {
                 send(exchange, 201, reply);
             }
         }
+    }
+
+    /** An AUTHORIZE order as {@code GET /v2/checkout/orders/{id}} shows it: its authorization and any capture. */
+    private ObjectNode escrowOrder(String orderId) {
+        ObjectNode authorization = authorizations.get("AUTH-" + orderId);
+        ObjectNode order = json.createObjectNode().put("id", orderId)
+                .put("status", authorization == null ? "APPROVED" : "COMPLETED");
+        order.putObject("payer").put("payer_id", payerOf(orderId));
+        if (authorization != null) {
+            ObjectNode payments = order.putArray("purchase_units").addObject().putObject("payments");
+            payments.putArray("authorizations").add(authorization);
+            ObjectNode captured = captures.get("CAP-" + orderId);
+            if (captured != null) {
+                payments.putArray("captures").add(captured);
+            }
+        }
+        return order;
+    }
+
+    private void authorizeOrder(HttpExchange exchange, String requestId, String orderId)
+            throws IOException, InterruptedException {
+        String replay = authorizedByRequestId.get(requestId);
+        if (replay != null) {
+            send(exchange, 201, replay);
+            return;
+        }
+        Authorize behaviour = authorize;
+        switch (behaviour) {
+            case NOT_APPROVED -> send(exchange, 422,
+                    "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"ORDER_NOT_APPROVED\"}]}");
+            case INSTRUMENT_DECLINED -> send(exchange, 422,
+                    "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"INSTRUMENT_DECLINED\"}]}");
+            case ERROR -> send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            default -> {
+                if (authorizations.containsKey("AUTH-" + orderId)) {
+                    send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":"
+                            + "\"ORDER_ALREADY_AUTHORIZED\"}]}");
+                    return;
+                }
+                ObjectNode authorization = json.createObjectNode().put("id", "AUTH-" + orderId)
+                        .put("status", behaviour == Authorize.PENDING ? "PENDING" : "CREATED");
+                authorization.putObject("amount").put("currency_code", "USD").put("value", orderAmounts.get(orderId));
+                authorization.put("expiration_time", "2027-01-30T05:00:00Z");
+                authorization.putObject("supplementary_data").putObject("related_ids").put("order_id", orderId);
+                authorizations.put("AUTH-" + orderId, authorization);
+                String reply = escrowOrder(orderId).toString();
+                authorizedByRequestId.put(requestId, reply);
+                if (behaviour == Authorize.SLOW) {
+                    Thread.sleep(slowMillis); // PayPal authorized, but CP's read timeout fires first
+                }
+                send(exchange, 201, reply);
+            }
+        }
+    }
+
+    private void captureAuthorization(HttpExchange exchange, String requestId, String authorizationId, String body)
+            throws IOException, InterruptedException {
+        String replay = capturedAuthorizationByRequestId.get(requestId);
+        if (replay != null) {
+            send(exchange, 201, replay);
+            return;
+        }
+        ObjectNode authorization = authorizations.get(authorizationId);
+        if (authorization == null) {
+            send(exchange, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+            return;
+        }
+        String state = authorization.path("status").asText();
+        if (state.equals("VOIDED")) {
+            send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"AUTHORIZATION_VOIDED\"}]}");
+            return;
+        }
+        if (state.equals("CAPTURED")) {
+            send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":"
+                    + "\"AUTHORIZATION_ALREADY_CAPTURED\"}]}");
+            return;
+        }
+        String orderId = authorization.path("supplementary_data").path("related_ids").path("order_id").asText();
+        Capture behaviour = capture;
+        switch (behaviour) {
+            case INSTRUMENT_DECLINED -> send(exchange, 422,
+                    "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"INSTRUMENT_DECLINED\"}]}");
+            case ERROR -> send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            default -> {
+                JsonNode request = json.readTree(body);
+                String status = switch (behaviour) {
+                    case PENDING -> "PENDING";
+                    case DECLINED -> "DECLINED";
+                    default -> "COMPLETED";
+                };
+                ObjectNode captureNode = json.createObjectNode().put("id", "CAP-" + orderId).put("status", status);
+                captureNode.set("amount", request.path("amount"));
+                captureNode.put("final_capture", request.path("final_capture").asBoolean());
+                captureNode.put("create_time", "2026-12-19T05:00:00Z");
+                captureNode.putObject("supplementary_data").putObject("related_ids").put("order_id", orderId)
+                        .put("authorization_id", authorizationId);
+                if (behaviour == Capture.PENDING) {
+                    captureNode.putObject("status_details").put("reason", "PENDING_REVIEW");
+                }
+                captures.put("CAP-" + orderId, captureNode);
+                if (!status.equals("DECLINED")) {
+                    authorization.put("status", "CAPTURED");
+                }
+                String reply = captureNode.toString();
+                capturedAuthorizationByRequestId.put(requestId, reply);
+                if (behaviour == Capture.SLOW_COMPLETED) {
+                    Thread.sleep(slowMillis); // PayPal captured, but CP's read timeout fires first
+                }
+                send(exchange, 201, reply);
+            }
+        }
+    }
+
+    private void voidAuthorization(HttpExchange exchange, String authorizationId) throws IOException {
+        if (voidBehaviour.equals("ERROR")) {
+            send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            return;
+        }
+        ObjectNode authorization = authorizations.get(authorizationId);
+        if (authorization == null) {
+            send(exchange, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+            return;
+        }
+        if (authorization.path("status").asText().equals("CAPTURED")) {
+            send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":"
+                    + "\"AUTHORIZATION_ALREADY_CAPTURED\"}]}");
+            return;
+        }
+        authorization.put("status", "VOIDED");
+        exchange.sendResponseHeaders(204, -1);
+        exchange.close();
     }
 
     private void refundCapture(HttpExchange exchange, String requestId, String captureId) throws IOException {

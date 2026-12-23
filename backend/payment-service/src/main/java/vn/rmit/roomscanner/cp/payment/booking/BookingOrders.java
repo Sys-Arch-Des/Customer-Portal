@@ -20,9 +20,14 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 @Component
 public class BookingOrders {
 
-    /** Booking's view; {@code closed} means Payment refused the first checkout and the hold was released (B1). */
+    /**
+     * Booking's view; {@code closed} means Payment refused the first checkout and the hold was released (B1).
+     * {@code platformCode}, {@code providerId} and {@code checkIn} (M2-41) choose escrow for an order without an
+     * earlier attempt; an older Booking omits them, and the attempt is then pay-now.
+     */
     public record OrderPayment(UUID orderId, String quoteId, String status, boolean closed, String holdStatus,
-                               Instant expiresAt, Money totalAmount, String paymentProvider) {
+                               Instant expiresAt, Money totalAmount, String paymentProvider, String platformCode,
+                               String providerId, java.time.LocalDate checkIn) {
     }
 
     private final RestClient booking;

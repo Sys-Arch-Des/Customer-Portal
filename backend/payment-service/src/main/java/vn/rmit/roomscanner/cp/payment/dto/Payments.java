@@ -17,9 +17,19 @@ public final class Payments {
     public record Money(Long amount, String currency) {
     }
 
-    /** Booking → Payment: open the first PayPal attempt of an order (booking-service README). */
+    /**
+     * Booking → Payment: open the first PayPal attempt of an order (booking-service README). {@code platformCode},
+     * {@code providerId} and {@code checkIn} choose between pay-now and escrow (M2-41); without them the attempt is
+     * pay-now. They are not part of the request hash (see the payment README, "Escrow capture").
+     */
     public record BookingPaymentRequest(UUID orderId, UUID customerId, String attemptKey, String purpose,
-                                        String paymentProvider, Money amount, Instant payBy) {
+                                        String paymentProvider, Money amount, Instant payBy, String platformCode,
+                                        String providerId, java.time.LocalDate checkIn) {
+
+        public BookingPaymentRequest(UUID orderId, UUID customerId, String attemptKey, String purpose,
+                                     String paymentProvider, Money amount, Instant payBy) {
+            this(orderId, customerId, attemptKey, purpose, paymentProvider, amount, payBy, null, null, null);
+        }
     }
 
     /** Reply to Booking, unwrapped: Booking reads these fields at the top level. */

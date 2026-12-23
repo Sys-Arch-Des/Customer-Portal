@@ -61,7 +61,7 @@ class PaymentQueriesTests {
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
                 new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
-                new PaymentProperties.Price(10_000, "USD"));
+                new PaymentProperties.Price(10_000, "USD"), new PaymentProperties.Escrow(false, 150));
         return new PaymentQueries(new AdapterRegistry(List.of(new ConfiguredPayPal()), properties), null, null,
                 Clock.systemUTC(), properties);
     }

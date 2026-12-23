@@ -38,8 +38,28 @@ class PaymentStatusTests {
 
     @Test
     void anUnknownOutcomeIsNeverExpiredByTheClock() {
-        assertThat(PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION.canMoveTo(PaymentStatus.EXPIRED)).isFalse();
-        assertThat(PaymentStatus.PAYMENT_PENDING.canMoveTo(PaymentStatus.EXPIRED)).isFalse();
+        // M2-41: UNKNOWN → EXPIRED is taken only after PayPal confirmed the escrow authorization was voided (or never
+        // existed); the expiry sweep only closes CREATED and PAYER_ACTION_REQUIRED (PaymentRepository).
+        assertThat(PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION.canMoveTo(PaymentStatus.EXPIRED)).isTrue();
+        assertThat(PaymentStatus.PAYMENT_PENDING.canMoveTo(PaymentStatus.EXPIRED))
+                .as("a pending capture is money in flight; it settles from PayPal only").isFalse();
         assertThat(PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION.open()).isTrue();
+    }
+
+    @Test
+    void onlyAVerifiedCaptureLeadsToHeldFunds() {
+        // M2-41 escrow: the same sources as SUCCEEDED, and CAPTURED_HELD is never reached from a final state.
+        assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(s -> s.canMoveTo(PaymentStatus.CAPTURED_HELD)))
+                .containsExactlyInAnyOrder(PaymentStatus.PAYER_ACTION_REQUIRED, PaymentStatus.PAYMENT_PENDING,
+                        PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION);
+        assertThat(PaymentStatus.CAPTURED_HELD.open()).isFalse();
+    }
+
+    @Test
+    void heldFundsCanOnlyStartARefundUntilTheReleaseCard() {
+        assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(PaymentStatus.CAPTURED_HELD::canMoveTo))
+                .containsExactly(PaymentStatus.REFUND_PENDING);
+        assertThat(PaymentStatus.CAPTURED_HELD.canMoveTo(PaymentStatus.SUCCEEDED)).isFalse();
+        assertThat(PaymentStatus.SUCCEEDED.canMoveTo(PaymentStatus.CAPTURED_HELD)).isFalse();
     }
 }

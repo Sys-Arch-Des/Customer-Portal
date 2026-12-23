@@ -134,7 +134,8 @@ public class RefundService {
             throw new PaymentException(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
                     "This payment already has a refund with another operationId.");
         }
-        if (payment.status() == PaymentStatus.SUCCEEDED) {
+        if (payment.status() == PaymentStatus.SUCCEEDED || payment.status() == PaymentStatus.CAPTURED_HELD) {
+            // CAPTURED_HELD: an escrow capture is refunded the same way (M2-41, ESCROW.md rule 1).
             refunds.markRefundPending(paymentId);
         }
         return new Claim(payment, refund);

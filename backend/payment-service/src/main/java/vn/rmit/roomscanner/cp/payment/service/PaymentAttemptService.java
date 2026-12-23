@@ -34,6 +34,8 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord
  *   <li>Booking's order decides whether a retry is possible at all. A closed order (decision B1) or a hold that is
  *       no longer {@code HELD} answers {@code 409 QUOTE_EXPIRED}; a paid order {@code 409 PAYMENT_ALREADY_SUCCEEDED};
  *       an order whose PP-04 started {@code 409 BOOKING_SUBMISSION_STARTED}.</li>
+ *   <li>A new attempt keeps the capture mode of the order's first attempt (pay-now or escrow, M2-41); see
+ *       {@link CaptureModePolicy}.</li>
  *   <li>Before refusing with {@code 409 PAYMENT_ATTEMPT_IN_PROGRESS}, an earlier attempt whose capture is pending
  *       or unknown is reconciled with PayPal first (D19): a capture PayPal declined frees the order for the new
  *       attempt, and one PayPal completed makes the order paid instead.</li>
@@ -80,7 +82,8 @@ public class PaymentAttemptService {
         }
         Checkout checkout = checkouts.startBookingPayment(new BookingPaymentRequest(orderId, customerId, attemptKey,
                 PaymentPurpose.BOOKING.name(), provider,
-                new Money(order.totalAmount().amount(), order.totalAmount().currency()), order.expiresAt()));
+                new Money(order.totalAmount().amount(), order.totalAmount().currency()), order.expiresAt(),
+                order.platformCode(), order.providerId(), order.checkIn()));
         if (!replay) {
             log.info("Payment {} is a new attempt for order {}", checkout.cpPaymentId(), orderId);
         }
@@ -112,7 +115,9 @@ public class PaymentAttemptService {
         payments.findOpen(PaymentPurpose.BOOKING, orderId)
                 .filter(open -> open.status() == PaymentStatus.PAYMENT_PENDING
                         || open.status() == PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION
-                        || open.captureRequestedAt() != null)
+                        || open.captureRequestedAt() != null
+                        // Escrow (M2-41): an authorize was requested or PayPal holds an authorization.
+                        || open.authorizeRequestedAt() != null || open.pspAuthorizationReference() != null)
                 .map(PaymentRecord::paymentId)
                 .ifPresent(paymentId -> {
                     SettlementService.Outcome outcome = settlement.settle(paymentId);

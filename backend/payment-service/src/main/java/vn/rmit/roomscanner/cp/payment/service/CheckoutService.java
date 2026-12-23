@@ -15,6 +15,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import vn.rmit.roomscanner.cp.payment.config.PaymentProperties;
 import vn.rmit.roomscanner.cp.payment.domain.Capability;
+import vn.rmit.roomscanner.cp.payment.domain.CaptureMode;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
@@ -31,9 +32,13 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.NewPayment;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
 
 /**
- * Opens a pay-now checkout for Booking ({@code POST /internal/v1/booking-payments}). The caller's
- * {@code attemptKey} is the idempotency key: the same key and body always return the same attempt and the same
- * PayPal order, also after a timeout on either side.
+ * Opens a booking checkout for Booking ({@code POST /internal/v1/booking-payments}): pay-now, or escrow when
+ * {@link CaptureModePolicy} allows it (M2-41). The caller's {@code attemptKey} is the idempotency key: the same key
+ * and body always return the same attempt, mode and PayPal order, also after a timeout on either side.
+ *
+ * <p>The request hash covers the money fields only (order, customer, provider, amount, currency, payBy). The mode is
+ * decided by CP and stored with the attempt on its first claim, and {@code platformCode}, {@code providerId} and
+ * {@code checkIn} are fixed by {@code orderId}, so leaving them out keeps keys stored before M2-41 replayable.
  */
 @Service
 public class CheckoutService {
@@ -49,9 +54,11 @@ public class CheckoutService {
     private final TransactionTemplate transaction;
     private final PaymentProperties properties;
     private final Clock clock;
+    private final CaptureModePolicy modes;
 
     public CheckoutService(PaymentRepository payments, AdapterRegistry registry, TransactionTemplate transaction,
-                           PaymentProperties properties, Clock clock) {
+                           PaymentProperties properties, Clock clock, CaptureModePolicy modes) {
+        this.modes = modes;
         this.payments = payments;
         this.registry = registry;
         this.transaction = transaction;
@@ -88,9 +95,13 @@ public class CheckoutService {
         if (!known && payments.hasWinner(PaymentPurpose.BOOKING, request.orderId())) {
             throw alreadyPaid();
         }
-        payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), PaymentPurpose.BOOKING,
-                request.orderId(), request.amount().amount(), request.amount().currency(), provider,
-                request.attemptKey(), hash, request.payBy()));
+        if (!known) {
+            CaptureMode mode = modes.forNewAttempt(PaymentPurpose.BOOKING, request.orderId(), provider,
+                    new CaptureModePolicy.Stay(request.platformCode(), request.providerId(), request.checkIn()));
+            payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), PaymentPurpose.BOOKING,
+                    request.orderId(), request.amount().amount(), request.amount().currency(), provider,
+                    request.attemptKey(), hash, request.payBy(), mode));
+        }
         PaymentRecord attempt = payments.lockByKey(request.customerId(), request.attemptKey())
                 // Nothing inserted and no row for this key: the order already has an open attempt.
                 .orElseThrow(() -> new PaymentException(HttpStatus.CONFLICT, "PAYMENT_ATTEMPT_IN_PROGRESS",
@@ -105,11 +116,14 @@ public class CheckoutService {
     /** Creates the PayPal order outside any transaction, then records it. A retry reuses PayPal's first answer. */
     private PaymentRecord open(PspAdapter adapter, PaymentRecord attempt) {
         CheckoutCommand command = new CheckoutCommand(attempt.paymentId(), attempt.purpose(), attempt.purposeRefId(),
-                attempt.amountMinor(), attempt.currency(), callback(RETURN_PATH), callback(CANCEL_PATH));
+                attempt.amountMinor(), attempt.currency(), callback(RETURN_PATH), callback(CANCEL_PATH),
+                attempt.escrow());
         try {
             CheckoutSession session = adapter.createCheckout(command);
             transaction.executeWithoutResult(status -> payments.openCheckout(attempt.paymentId(),
                     session.orderReference(), session.checkoutUrl().toString()));
+            log.info("Payment {} opened PayPal order {} ({})", attempt.paymentId(), session.orderReference(),
+                    attempt.captureMode());
         } catch (PspRejected rejected) {
             log.warn("PayPal refused checkout for payment {}: {}", attempt.paymentId(), rejected.failure().code());
             transaction.executeWithoutResult(status -> {
@@ -180,6 +194,12 @@ public class CheckoutService {
         }
         if (request.payBy() == null) {
             throw PaymentException.invalid("payBy", "Required.");
+        }
+        if (request.platformCode() != null && request.platformCode().length() > 64) {
+            throw PaymentException.invalid("platformCode", "At most 64 characters.");
+        }
+        if (request.providerId() != null && request.providerId().length() > 100) {
+            throw PaymentException.invalid("providerId", "At most 100 characters.");
         }
     }
 }

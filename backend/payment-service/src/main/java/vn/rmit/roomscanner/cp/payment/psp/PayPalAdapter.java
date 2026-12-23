@@ -34,8 +34,8 @@ import vn.rmit.roomscanner.cp.payment.domain.FailureCause;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 
 /**
- * PayPal REST adapter: Orders v2 pay-now ({@code intent=CAPTURE}), Payments v2 capture lookup and webhook
- * verification. Every write sends a {@code PayPal-Request-Id} derived from CP's payment ID, so a retry after a
+ * PayPal REST adapter: Orders v2 pay-now ({@code intent=CAPTURE}), escrow ({@code intent=AUTHORIZE}, then Payments v2
+ * capture or void of the authorization, M2-41), Payments v2 capture lookup and webhook verification. Every write sends a {@code PayPal-Request-Id} derived from CP's payment ID, so a retry after a
  * timeout returns PayPal's first answer instead of creating or capturing again.
  */
 @Component
@@ -74,7 +74,7 @@ public class PayPalAdapter implements PspAdapter {
 
     @Override
     public CheckoutSession createCheckout(CheckoutCommand command) {
-        ObjectNode body = json.createObjectNode().put("intent", "CAPTURE");
+        ObjectNode body = json.createObjectNode().put("intent", command.authorize() ? "AUTHORIZE" : "CAPTURE");
         ObjectNode unit = body.putArray("purchase_units").addObject()
                 .put("reference_id", command.paymentId().toString())
                 .put("custom_id", command.purposeRefId().toString())
@@ -128,6 +128,165 @@ public class PayPalAdapter implements PspAdapter {
                 default -> CaptureResult.failed(null, rejected.failure());
             };
         }
+    }
+
+    // ------------------------------------------------------------------ escrow (M2-41)
+
+    /** Authorization issues that mean the order was authorized before (a retry): read the order instead. */
+    private static final Set<String> ALREADY_AUTHORIZED = Set.of("ORDER_ALREADY_AUTHORIZED");
+    /** Issues of a capture or void that mean the authorization was captured already. */
+    private static final Set<String> ALREADY_CAPTURED = Set.of("AUTHORIZATION_ALREADY_CAPTURED",
+            "PREVIOUSLY_CAPTURED");
+    /** Issues of a void that mean no money can move any more. */
+    private static final Set<String> ALREADY_CLOSED = Set.of("PREVIOUSLY_VOIDED", "AUTHORIZATION_VOIDED",
+            "AUTHORIZATION_EXPIRED");
+
+    /**
+     * {@code POST /v2/checkout/orders/{id}/authorize}. The reply is the order with
+     * {@code purchase_units[0].payments.authorizations[0]}.
+     */
+    @Override
+    public AuthorizationResult authorize(String orderReference, String requestId, Instant sendBefore) {
+        String bearer = token();
+        if (!clock.instant().isBefore(sendBefore)) {
+            throw new CaptureDeadlinePassed();
+        }
+        try {
+            JsonNode order = send("authorize order", () -> paypal.post()
+                    .uri("/v2/checkout/orders/{id}/authorize", orderReference)
+                    .headers(h -> {
+                        h.setBearerAuth(bearer);
+                        h.setContentType(MediaType.APPLICATION_JSON);
+                        h.set("PayPal-Request-Id", requestId);
+                        h.set("Prefer", "return=representation");
+                    })
+                    .body("{}").retrieve().body(String.class));
+            return fromOrderAuthorization(order);
+        } catch (PspRejected rejected) {
+            String issue = rejected.failure().code();
+            if ("ORDER_NOT_APPROVED".equals(issue) || "PAYER_ACTION_REQUIRED".equals(issue)) {
+                return AuthorizationResult.of(AuthorizationResult.Kind.NOT_APPROVED, null);
+            }
+            if (ALREADY_AUTHORIZED.contains(issue)) {
+                return findAuthorization(orderReference);
+            }
+            return new AuthorizationResult(AuthorizationResult.Kind.FAILED, null, rejected.failure(), null);
+        }
+    }
+
+    /**
+     * {@code POST /v2/payments/authorizations/{id}/capture} with the full amount and {@code final_capture: true}. The
+     * reply is a capture and maps like a pay-now capture.
+     */
+    @Override
+    public CaptureResult captureAuthorization(String orderReference, String authorizationReference,
+                                              String requestId, long amountMinor, String currency,
+                                              Instant sendBefore) {
+        String bearer = token();
+        if (!clock.instant().isBefore(sendBefore)) {
+            throw new CaptureDeadlinePassed();
+        }
+        ObjectNode body = json.createObjectNode().put("final_capture", true);
+        body.putObject("amount").put("currency_code", currency).put("value", decimal(amountMinor, currency));
+        try {
+            JsonNode capture = send("capture authorization", () -> paypal.post()
+                    .uri("/v2/payments/authorizations/{id}/capture", authorizationReference)
+                    .headers(h -> {
+                        h.setBearerAuth(bearer);
+                        h.setContentType(MediaType.APPLICATION_JSON);
+                        h.set("PayPal-Request-Id", requestId);
+                        h.set("Prefer", "return=representation");
+                    })
+                    .body(body.toString()).retrieve().body(String.class));
+            return fromCapture(capture);
+        } catch (PspRejected rejected) {
+            String issue = rejected.failure().code();
+            if (ALREADY_CAPTURED.contains(issue)) {
+                return capturedBefore(orderReference);
+            }
+            // Declined, or the authorization was voided or expired: nothing was captured.
+            return CaptureResult.failed(null, rejected.failure());
+        }
+    }
+
+    /** {@code POST /v2/payments/authorizations/{id}/void}; PayPal answers {@code 204} or the voided authorization. */
+    @Override
+    public VoidResult voidAuthorization(String authorizationReference, String requestId) {
+        try {
+            // 409: PayPal is still running an earlier call with this request ID.
+            send("void authorization", true, () -> paypal.post()
+                    .uri("/v2/payments/authorizations/{id}/void", authorizationReference)
+                    .headers(h -> write(h, requestId))
+                    .retrieve().body(String.class));
+            return new VoidResult(VoidResult.Kind.VOIDED);
+        } catch (PspRejected rejected) {
+            String issue = rejected.failure().code();
+            if (ALREADY_CAPTURED.contains(issue)) {
+                return new VoidResult(VoidResult.Kind.CAPTURED);
+            }
+            if (ALREADY_CLOSED.contains(issue)) {
+                return new VoidResult(VoidResult.Kind.VOIDED);
+            }
+            // Another refusal does not say what happened to the money: ask PayPal for the authorization.
+            AuthorizationResult current = queryAuthorization(authorizationReference);
+            return switch (current.kind()) {
+                case CLOSED, FAILED -> new VoidResult(VoidResult.Kind.VOIDED);
+                case CAPTURED -> new VoidResult(VoidResult.Kind.CAPTURED);
+                default -> throw new PspUnavailable("PayPal refused the void (" + issue + ") of authorization "
+                        + "that is still " + current.kind(), rejected);
+            };
+        }
+    }
+
+    @Override
+    public AuthorizationResult queryAuthorization(String authorizationReference) {
+        try {
+            return fromAuthorization(get("/v2/payments/authorizations/{id}", authorizationReference), null);
+        } catch (PspRejected rejected) {
+            // CP created this authorization, so a refusal to show it is not an answer about money.
+            throw new PspUnavailable("PayPal refused to show authorization: " + rejected.failure().code(), rejected);
+        }
+    }
+
+    @Override
+    public AuthorizationResult findAuthorization(String orderReference) {
+        try {
+            return fromOrderAuthorization(get("/v2/checkout/orders/{id}", orderReference));
+        } catch (PspRejected rejected) {
+            throw new PspUnavailable("PayPal refused to show order: " + rejected.failure().code(), rejected);
+        }
+    }
+
+    private AuthorizationResult fromOrderAuthorization(JsonNode order) {
+        String payer = order.path("payer").path("payer_id").asText("");
+        JsonNode authorizations = order.path("purchase_units").path(0).path("payments").path("authorizations");
+        if (authorizations.isArray() && !authorizations.isEmpty()) {
+            return fromAuthorization(authorizations.get(0), payer.isBlank() ? null : payer);
+        }
+        String status = order.path("status").asText("");
+        if (status.equals("APPROVED") || status.equals("PAYER_ACTION_REQUIRED") || status.equals("CREATED")) {
+            return new AuthorizationResult(AuthorizationResult.Kind.NOT_APPROVED, null, null,
+                    payer.isBlank() ? null : payer);
+        }
+        throw new PspUnavailable("PayPal order " + order.path("id").asText("") + " is " + status
+                + " without an authorization", null);
+    }
+
+    /** Authorization status of Payments v2: {@code CREATED} is the only state CP captures from. */
+    private static AuthorizationResult fromAuthorization(JsonNode authorization, String payer) {
+        String id = authorization.path("id").asText(null);
+        String reason = authorization.path("status_details").path("reason").asText(null);
+        AuthorizationResult.Kind kind = switch (authorization.path("status").asText("")) {
+            case "CREATED" -> AuthorizationResult.Kind.AUTHORIZED;
+            case "PENDING" -> AuthorizationResult.Kind.PENDING;
+            case "CAPTURED", "PARTIALLY_CAPTURED" -> AuthorizationResult.Kind.CAPTURED;
+            case "VOIDED", "EXPIRED" -> AuthorizationResult.Kind.CLOSED;
+            case "DENIED" -> AuthorizationResult.Kind.FAILED;
+            default -> throw new PspUnavailable("PayPal authorization " + id + " has an unknown status", null);
+        };
+        FailureCause cause = kind != AuthorizationResult.Kind.FAILED ? null
+                : reason == null ? FailureCause.AUTHORIZATION_DENIED : FailureCause.paypal(reason);
+        return new AuthorizationResult(kind, id, cause, payer);
     }
 
     private CaptureResult capturedBefore(String orderReference) {
