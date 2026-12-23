@@ -37,14 +37,18 @@ public class OrderRepository {
                 INSERT INTO booking_order (booking_id, customer_id, origin_platform, platform_code, fulfilment_route,
                     final_quote_request_id, pp_quote_id, pp_provider_id, pp_branch_id, pp_room_id, membership_tier,
                     pp_discount_package_id, check_in_date, check_out_date, room_quantity, adult_count, child_count,
-                    currency, subtotal_minor, discount_minor, total_minor, quote_expires_at, payment_provider, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_PENDING')
+                    currency, subtotal_minor, discount_minor, total_minor, quote_expires_at, payment_provider, status,
+                    provider_name, room_name)
+                SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAYMENT_PENDING',
+                    q.provider_name, q.room_name
+                FROM booking_quote q WHERE q.quote_request_id = ?
                 """).params(orderId, quote.customerId(), originPlatform, quote.platformCode(),
                         quote.fulfilmentRoute(), quote.quoteRequestId(), quote.quoteId(), quote.providerId(),
                         quote.branchId(), quote.roomId(), quote.membership(), quote.discountPackageId(),
                         quote.checkIn(), quote.checkOut(), quote.quantity(), quote.adults(), quote.children(),
                         quote.currency(), quote.subtotalMinor(), quote.discountMinor(), quote.totalMinor(),
-                        OffsetDateTime.ofInstant(quote.expiresAt(), ZoneOffset.UTC), paymentProvider)
+                        OffsetDateTime.ofInstant(quote.expiresAt(), ZoneOffset.UTC), paymentProvider,
+                        quote.quoteRequestId())
                 .update();
         db.sql("""
                 INSERT INTO booking_status_history (booking_id, from_status, to_status, actor, reason)

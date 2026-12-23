@@ -27,4 +27,19 @@ public class PaymentClientConfig {
         }
         return builder.build();
     }
+
+    /** Identity's internal contact read for PP-04 {@code customerEmail} (M2-30). Short timeouts: it runs in a job. */
+    @Bean
+    RestClient identityRestClient(BookingProperties properties, RestClient.Builder builder,
+                                  ObjectProvider<DeferringLoadBalancerInterceptor> loadBalancer) {
+        BookingProperties.Identity identity = properties.identity();
+        JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(2)).build());
+        requests.setReadTimeout(java.time.Duration.ofSeconds(3));
+        RestClient.Builder copy = builder.clone().baseUrl(identity.baseUrl().toString()).requestFactory(requests);
+        if (identity.loadBalanced()) {
+            copy.requestInterceptor(loadBalancer.getObject());
+        }
+        return copy.build();
+    }
 }
