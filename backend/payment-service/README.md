@@ -1,4 +1,4 @@
-# Payment core (M2-19, M2-30, M2-31)
+# Payment core (M2-19, M2-30, M2-31, M2-40)
 
 Payment owns the PayPal merchant integration. It opens pay-now checkouts for Booking, captures approved PayPal
 orders server-side, verifies webhooks and tells Booking about the one winning payment of each order. PayPal is the
@@ -13,6 +13,8 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
 | GET `/api/v1/payment-callbacks/paypal/cancel` | §5 callbacks | Browser from PayPal | Closes an uncaptured attempt as `FAILED` / `PAYER_CANCELLED`, then the same `303`. |
 | POST `/api/v1/payment-callbacks/paypal/webhook` | §5 callbacks | PayPal | Verified with PayPal, deduplicated by event ID, then settled by a PayPal query. |
+| Kafka `rs.cp.payment.command.request` → `rs.pp.payment.command.response` | PP-09 | PP Booking | `payment.operation.request` → `payment.operation.acknowledged` (M2-40, below). No Gateway route. |
+| Kafka → `rs.pp.payment.command.result` | CP-05 | PP | `payment.operation.result`, one per `operationId` (M2-40). |
 
 The `payment-callbacks` routes are public on the Gateway (no customer token). The SPA page at `/payments/:paymentId`
 belongs to M2-42; it reads HTTP-29 and shows `failureMessage`.
@@ -22,7 +24,9 @@ belongs to M2-42; it reads HTTP-29 and shows `failureMessage`.
 `cp.payment.providers.<code>` lists purposes, currencies, countries, capabilities and minimum totals. A
 combination is offered only when the entry is enabled and its adapter has credentials, so HTTP-28 never lists what
 checkout would refuse. The PayPal entry offers `BOOKING` and `MEMBERSHIP` in USD for VN and TH, with capability
-`PAY_NOW` only: `AUTHORIZE`, `CAPTURE`, `REFUND` and `PAYOUT` are added together with the code that runs them.
+`PAY_NOW`, `REFUND` and `RETURN_PAYOUT` (the PP-09 operations of M2-40). `AUTHORIZE`, `CAPTURE` and the escrow
+release are added together with the code that runs them (M2-49). A PP-09 `REFUND` or `RETURN_PAYOUT` for a provider
+whose entry lacks the capability ends `UNSUPPORTED` / `CAPABILITY_NOT_ENABLED`.
 For BOOKING, HTTP-28 takes `quoteId` and reads that quote's total, currency and hold from Booking
 (`GET /internal/v1/booking-quotes/{quoteId}?customerId=`, Eureka `booking-service`, 2 s timeout), never from the
 browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_EXPIRED`; Booking unavailable:
@@ -183,13 +187,123 @@ final status is not rewritten.
   `max-backoff` (10 min); `batch` (20) items per run. An attempt with `HOLD_ENDED_BEFORE_CAPTURE` is asked every
   10 min until PayPal shows a capture or a person closes it.
 
-## Physical data model (`payment_db`, Flyway V2–V4)
+## PP-09 and CP-05 (M2-40)
+
+Contract §8.8, §8.13, D9, D17; PP contract §4.9 and §4.11; SRS CP-MONEY-M02–M03. PP decides the business outcome of an
+accepted booking; Payment executes the PSP operation once per `operationId` and reports one final result.
+
+**Intake.** `PaymentOperationListener` consumes `rs.cp.payment.command.request` (group `rs.cp.payment`). The inbox
+(by `messageId`), the stored command and its acknowledgement commit in one transaction, so a broker redelivery is
+dropped and a PP resend (new `messageId`, same `operationId`) gets the stored state again.
+
+1. The payload of §8.8 is checked: `operationId` (1–120) and `idempotencyKey` (1–160) of `A–Z a–z 0–9 . _ : -`,
+   `orderId` and `cpPaymentId` UUIDs, `bookingId`, `providerId`, `paymentProvider`, `operation` (§1.4
+   `PaymentOperation`), `amount` `{amount: integer ≥ 0, currency}`; `originalCaptureReference` is required for
+   `REFUND`. Anything else is a reply `{"error":{"code":"VALIDATION_ERROR","retryable":false}}`.
+2. The command is stored in `payment_operation` with the SHA-256 of the whole payload. The same `operationId` and
+   payload replays the stored state; the same `operationId` or `idempotencyKey` with another payload is a reply
+   `{"error":{"code":"IDEMPOTENCY_CONFLICT","retryable":false}}` and changes nothing.
+3. The acknowledgement goes to `rs.pp.payment.command.response` through the outbox, keyed by `operationId`, with
+   the request's `correlationId` and `attempt`:
+   `{"data":{"operationId","idempotencyKey","status","providerOperationReference","failureCode"}}`. A new
+   `REFUND` or `RETURN_PAYOUT` is acknowledged `PENDING`; the operation then runs right after the commit.
+
+**Binding check (R4).** Before any PSP call Payment reads Booking's
+`GET /internal/v1/booking-orders/{orderId}/binding?bookingId=` (Eureka, 2 s), which answers
+`{orderId, bookingId, customerId, platformId, providerId, cpPaymentId, paymentProvider, totalAmount, reservationStatus, orderStatus}`
+or `404 BINDING_NOT_FOUND`.
+
+| Check | Result |
+| --- | --- |
+| `404`, `5xx` or timeout | stays `PENDING`; the sweep asks Booking again. The PSP is never called. |
+| `orderId`, `bookingId`, `cpPaymentId`, `providerId` or `paymentProvider` differ from the binding | `FAILED` / `BINDING_MISMATCH` |
+| `cpPaymentId` is not the order's winning capture, or `originalCaptureReference` is another capture | `FAILED` / `BINDING_MISMATCH` |
+| Currency differs from the capture | `FAILED` / `CURRENCY_MISMATCH` |
+| `amount` ≤ 0 or above the captured amount | `FAILED` / `AMOUNT_EXCEEDS_CAPTURE` |
+| The winner has an M2-30 refund, a full refund, or another `REFUND`/`RETURN_PAYOUT` that succeeded or was sent | `FAILED` / `ALREADY_RETURNED` |
+
+The binding's `platformId` is stored with the operation for retries. The checks run under the order's advisory lock,
+so two operations of one payment cannot both pass.
+
+**Operations.**
+
+| `operation` | What Payment does | Final result |
+| --- | --- | --- |
+| `REFUND` | `POST /v2/payments/captures/{capture}/refund` with `PayPal-Request-Id: cp-<operationId>`, full or partial. A full refund moves the payment `SUCCEEDED → REFUND_PENDING → REFUNDED / REFUND_FAILED`; a partial one leaves it `SUCCEEDED` and is tracked on the operation only. | `SUCCEEDED` with the PayPal refund ID; `FAILED` with PayPal's issue. PayPal `PENDING` stays `PENDING`; no answer is `UNKNOWN_REQUIRES_RECONCILIATION`, and the sweep repeats the same request ID. |
+| `RETURN_PAYOUT` | Needs an `ACTIVE` `provider_account` for `(platformId, providerId, PAYPAL, RETURN_SOURCE)`. Payment gets a token for that provider's own PayPal app and sends `POST /v1/payments/payouts` with `sender_batch_id = cp-<operationId>` (also `PayPal-Request-Id`), one item `recipient_type: PAYPAL_ID`, receiver = PayPal payer ID of the winning capture. The payment status does not change: this is a separate transfer, not a refund. | Item `SUCCESS`: `SUCCEEDED` with the `payout_item_id`. `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED`: `FAILED` with the item's `errors.name`. `PENDING`, `UNCLAIMED`, `ONHOLD`: `PENDING`, read again with `GET /v1/payments/payouts/{batch_id}`. No answer: `UNKNOWN_REQUIRES_RECONCILIATION`; the sweep repeats the POST with the same IDs (PayPal replays it, or refuses the reused `sender_batch_id` with a link to the first batch, which is then read). No account or a `DISABLED` one: `UNSUPPORTED` / `PROVIDER_ACCOUNT_NOT_REGISTERED`. |
+| `VOID` | Nothing: pay-now never authorizes. | `UNSUPPORTED` / `NO_AUTHORIZATION` |
+| `RELEASE`, `PAYOUT` | Nothing until escrow (M2-49, D17). | `UNSUPPORTED` / `ESCROW_NOT_ENABLED` |
+| `QUERY` | Nothing; PP resends PP-09 with the same `operationId` to read the state. | `UNSUPPORTED` / `QUERY_NOT_SUPPORTED` |
+
+The payer ID comes from `payer.payer_id` of PayPal's capture or order reply and is stored in
+`payment_transaction.payer_reference` when the payment settles. For a payment captured before M2-40 it is read once
+with `GET /v2/checkout/orders/{id}`; none there is `FAILED` / `PAYER_NOT_FOUND`. A registry row whose secret file is
+missing, or a provider app PayPal refuses a token for, keeps the operation open (nothing was sent) and logs an error.
+
+**CP-05.** Every final status (`SUCCEEDED`, `FAILED`, `UNSUPPORTED`) is written with its one
+`payment.operation.result` to `rs.pp.payment.command.result` in the same transaction, keyed by `operationId`, with the
+PP-09 `correlationId` and no `attempt`:
+
+```json
+{ "operationId": "op-return-1", "idempotencyKey": "pp-booking-b-1-return-v1", "orderId": "…", "bookingId": "b-1",
+  "cpPaymentId": "…", "paymentProvider": "PAYPAL", "operation": "RETURN_PAYOUT",
+  "sourceAccountOwner": "PP_PROVIDER_ACCOUNT", "providerId": "p-1", "providerOperationReference": "<payout item ID>",
+  "amount": 12000, "currency": "USD", "status": "SUCCEEDED", "failureCode": null,
+  "completedAt": "2026-12-24T10:00:00Z" }
+```
+
+`amount` is in minor units of `currency`, the flat field list of §8.8. `providerOperationReference` is `null` when CP
+decided without a PSP call. Its meaning follows `operation` (refund ID or payout item ID), so references of different
+operations never overwrite one another. The update that sets the final status only applies to an open row, so a
+second CP-05 cannot be written.
+
+**Sweep.** `ReconciliationSweep` also retries `PENDING` and `UNKNOWN_REQUIRES_RECONCILIATION` operations with the same
+`backoff` / `max-backoff` / `batch` settings: a binding that had not arrived is asked again, a refund repeats its
+request ID, a payout reads its batch or repeats its `sender_batch_id`. Only the worker holding the operation's lease
+(`cp.payment.provider-accounts.operation-lease`, 60 s) calls Booking or PayPal.
+
+### Provider account registry (§8.8)
+
+Team 13 sends one JSON file over the private channel:
+
+```json
+{ "platformCode": "platform-14",
+  "accounts": [
+    { "providerId": "p-1", "gateway": "PAYPAL", "purpose": "RETURN_SOURCE",
+      "data": { "clientId": "…", "clientSecret": "…" } },
+    { "providerId": "p-1", "gateway": "PAYPAL", "purpose": "RELEASE_PAYEE", "status": "ACTIVE",
+      "data": { "receiver": "front-desk@hotel.example", "receiverType": "EMAIL" } } ] }
+```
+
+Load it on the host that runs Payment, then delete the file:
+
+```sh
+docker compose --profile apps run --rm \
+  -v "$PWD/accounts.json:/run/import/accounts.json:ro" \
+  -e PROVIDER_ACCOUNT_IMPORT_FILE=/run/import/accounts.json -e PROVIDER_ACCOUNT_IMPORT_ONLY=true payment-service
+```
+
+- The whole file is checked first: `platformCode`, `providerId`, `gateway` `PAYPAL`, `purpose`, `status`
+  (`ACTIVE` default, or `DISABLED`), and the data of each purpose. One wrong entry refuses the file.
+- `RETURN_SOURCE` credentials go to `PROVIDER_ACCOUNT_SECRETS_DIR` (compose: volume `payment-provider-secrets`), one
+  file per account with mode 600, written atomically. `payment_db` keeps only the file name (`secret_ref`) and the
+  last four characters of the client ID (`masked_reference`).
+- `RELEASE_PAYEE` stores the receiver and its type (used by escrow `RELEASE`, M2-49); masked to its last four
+  characters in every output.
+- Each entry is an upsert keyed by `(platform_code, pp_provider_id, gateway, purpose)`: the same file changes
+  nothing. `DISABLED` without data keeps the row and its references, so past operations stay explainable.
+- The run logs one line per key with the masked reference only, for example
+  `platform-14/p-1/PAYPAL/RETURN_SOURCE ACTIVE ****7Q2X`; send those lines to Team 13. Secrets are never logged.
+
+## Physical data model (`payment_db`, Flyway V2–V5)
 
 | Table | Purpose |
 | --- | --- |
 | `payment_transaction` | One row per attempt: caller key and hash, amount, `pay_by`, PayPal order and capture, status, exact failure, winner |
 | `payment_gateway_event` | Verified PayPal webhook deliveries by event ID, with the attempt they settled |
 | `payment_refund` | V3: the one refund of a booking's winning capture, keyed by Booking's `operationId`. V4: also the one refund of a late extra success (`late-<paymentId>-v1`); `reason_code` CHECK `BOOKING_REJECTED` or `LATE_SUCCESS_REQUIRES_COMPENSATION` |
+| `payment_operation` | V5: one PP-09 command by `operation_id` (unique `idempotency_key`, `request_hash`), the bound `platform_id`, the winning `payment_id`, `psp_requested_at`, `psp_batch_reference`, one `provider_operation_reference`, status, failure code, lease, retry backoff, and the CP-05 `result_message_id` |
+| `provider_account` | V5: provider PSP accounts by `(platform_code, pp_provider_id, gateway, purpose)`; `RETURN_SOURCE` has `secret_ref`, `RELEASE_PAYEE` has `receiver` and `receiver_type`; `masked_reference`; `ACTIVE` or `DISABLED` |
 
 Constraints: `UNIQUE (customer_id, idempotency_key)`, PayPal order and capture IDs unique per gateway, one winner per
 order (partial unique index) and one open attempt per order (partial unique index on the open statuses).
@@ -205,6 +319,12 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 - New table `payment_gateway_event` replaces `payment_operation.gateway_event_id` for webhook deduplication.
 - V4 (M2-31): `payment_transaction.reconcile_attempts` and `next_reconcile_at` for the sweep (partial index on the
   open capture statuses); `payment_refund.reason_code` CHECK and a partial index on pending refunds.
+- V5 (M2-40), for the M2-26 ERD update: `payment_transaction.payer_reference` (PayPal payer ID). New table
+  `payment_operation` for PP-09 only: the ERD's capture fields stay on `payment_transaction`, and one
+  `provider_operation_reference` plus `operation` replaces separate refund, return, release and payout reference
+  columns. New table `provider_account` (§8.8 registry) with `secret_ref` and `masked_reference` instead of any
+  credential column. `payment_operation.operation` CHECK lists all six §1.4 values; its status CHECK is §1.4
+  `PaymentOperationStatus`.
 
 ## Configuration
 
@@ -222,6 +342,14 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture |
 | `cp.payment.reconciliation.interval` / `backoff` / `max-backoff` / `batch` | | `15s` / `10s` / `10m` / `20` (M2-31 sweep) |
 | `spring.kafka.consumer.group-id` | | `rs.cp.payment` (Machine 4 grants CP groups by prefix) |
+| `cp.payment.operation-listener.enabled` | | `true`: the PP-09 consumer (off in tests) |
+| `cp.payment.provider-accounts.secrets-dir` | `PROVIDER_ACCOUNT_SECRETS_DIR` | Secret store for provider app credentials. Empty: no `RETURN_SOURCE` can be loaded |
+| `cp.payment.provider-accounts.import-file` / `import-only` | `PROVIDER_ACCOUNT_IMPORT_FILE` / `PROVIDER_ACCOUNT_IMPORT_ONLY` | Team 13's file, loaded on start; `true` exits after the load |
+| `cp.payment.provider-accounts.operation-lease` | | `60s`: one worker owns a PP-09 operation's Booking and PayPal calls |
+
+Machine 4 needs, for M2-40: topic `rs.cp.payment.command.request` readable by CP group `rs.cp.payment` (PP writes),
+and `rs.pp.payment.command.response` and `rs.pp.payment.command.result` writable by CP. They are in the shared index
+(§3); check the ACLs before the joint test.
 
 Register the webhook in the PayPal app for at least `CHECKOUT.ORDER.APPROVED`, `PAYMENT.CAPTURE.COMPLETED`,
 `PAYMENT.CAPTURE.PENDING`, `PAYMENT.CAPTURE.DENIED` and `PAYMENT.CAPTURE.DECLINED`. PayPal needs a public HTTPS URL,
@@ -232,4 +360,6 @@ there. Without a webhook the return link still captures; webhooks settle pending
 
 Run `mvn -B -pl payment-service -am verify` from `backend` with JDK 21 and Docker. `PaymentFlowTests` starts
 PostgreSQL with `infra/postgres/init-shared.sh` and a local server that plays PayPal (OAuth, Orders v2, Payments v2
-and webhook verification, honouring `PayPal-Request-Id`).
+and webhook verification, honouring `PayPal-Request-Id`). `PaymentOperationTests` (M2-40) adds Payouts v1 with a
+second OAuth client for the provider app, and a Booking stub for the binding; it calls the PP-09 listener with the
+wire JSON and reads replies and CP-05 from the outbox.
