@@ -31,7 +31,8 @@ public class PaidOrderRepository {
                             String merchantReference, Long gatewayAmountMinor, String gatewayCurrency, Instant paidAt,
                             String reservationId, String reservationStatus, long reservationVersion,
                             String rejectionCode, String compensationOperationId, int reconcileAttempts,
-                            int compensationAttempts, String ppPaymentStatus, String returnPayoutStatus) {
+                            int compensationAttempts, String ppPaymentStatus, String returnPayoutStatus,
+                            String paymentStatus) {
     }
 
     /**
@@ -42,9 +43,13 @@ public class PaidOrderRepository {
                                 String refundReference) {
     }
 
-    /** The winner Payment reported (payment.attempt.succeeded). */
+    /**
+     * The winner Payment reported (payment.attempt.succeeded). {@code paymentStatus} is {@code SUCCEEDED} (pay-now)
+     * or {@code CAPTURED_HELD} (escrow, M2-41).
+     */
     public record VerifiedPayment(UUID paymentId, String captureReference, String merchantReference,
-                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt) {
+                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt,
+                                  String paymentStatus) {
     }
 
     /** A reservation snapshot that passed the version check. */
@@ -59,7 +64,7 @@ public class PaidOrderRepository {
             payment_id, payment_capture_reference, payment_merchant_reference, gateway_amount_minor,
             gateway_currency, paid_at, pp_reservation_id, pp_reservation_status, last_pp_outcome_version,
             rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts, pp_payment_status,
-            return_payout_status""";
+            return_payout_status, payment_status""";
 
     private final JdbcClient db;
 
@@ -116,11 +121,12 @@ public class PaidOrderRepository {
     public boolean verifyPayment(UUID orderId, VerifiedPayment payment, String sourceMessageId) {
         int updated = db.sql("""
                 UPDATE booking_order SET payment_id = ?, payment_capture_reference = ?, payment_merchant_reference = ?,
-                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?, status = 'PAYMENT_VERIFIED',
-                    version = version + 1, updated_at = now()
+                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?, payment_status = ?,
+                    status = 'PAYMENT_VERIFIED', version = version + 1, updated_at = now()
                 WHERE booking_id = ? AND status = 'PAYMENT_PENDING' AND closed_at IS NULL
                 """).params(payment.paymentId(), payment.captureReference(), payment.merchantReference(),
-                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()), orderId)
+                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()),
+                        payment.paymentStatus(), orderId)
                 .update();
         if (updated == 1) {
             history(orderId, "PAYMENT_PENDING", "PAYMENT_VERIFIED", "SYSTEM", "Winning payment verified by Payment",
@@ -249,7 +255,7 @@ public class PaidOrderRepository {
                 rs.getLong("last_pp_outcome_version"), rs.getString("rejection_code"),
                 rs.getString("compensation_operation_id"), rs.getInt("reconcile_attempts"),
                 rs.getInt("compensation_attempts"), rs.getString("pp_payment_status"),
-                rs.getString("return_payout_status"));
+                rs.getString("return_payout_status"), rs.getString("payment_status"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

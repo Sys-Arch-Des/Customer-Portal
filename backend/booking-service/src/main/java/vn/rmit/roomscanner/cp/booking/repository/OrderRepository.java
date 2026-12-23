@@ -18,7 +18,8 @@ public class OrderRepository {
 
     public record OrderRecord(UUID orderId, UUID customerId, String quoteId, OrderStatus status, String currency,
                               long totalMinor, Instant quoteExpiresAt, String paymentProvider, UUID paymentId,
-                              Instant closedAt, String closeReason) {
+                              Instant closedAt, String closeReason, String platformCode, String providerId,
+                              java.time.LocalDate checkIn) {
 
         public boolean closed() {
             return closedAt != null;
@@ -85,7 +86,8 @@ public class OrderRepository {
 
     private static final String SELECT = """
             SELECT booking_id, customer_id, pp_quote_id, status, currency, total_minor, quote_expires_at,
-                payment_provider, payment_id, closed_at, close_reason FROM booking_order""";
+                payment_provider, payment_id, closed_at, close_reason, platform_code, pp_provider_id, check_in_date
+            FROM booking_order""";
 
     private OrderRecord map(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         OffsetDateTime closedAt = rs.getObject("closed_at", OffsetDateTime.class);
@@ -93,6 +95,8 @@ public class OrderRepository {
                 rs.getString("pp_quote_id"), OrderStatus.valueOf(rs.getString("status")), rs.getString("currency"),
                 rs.getLong("total_minor"), rs.getObject("quote_expires_at", OffsetDateTime.class).toInstant(),
                 rs.getString("payment_provider"), rs.getObject("payment_id", UUID.class),
-                closedAt == null ? null : closedAt.toInstant(), rs.getString("close_reason"));
+                closedAt == null ? null : closedAt.toInstant(), rs.getString("close_reason"),
+                rs.getString("platform_code"), rs.getString("pp_provider_id"),
+                rs.getObject("check_in_date", java.time.LocalDate.class));
     }
 }
