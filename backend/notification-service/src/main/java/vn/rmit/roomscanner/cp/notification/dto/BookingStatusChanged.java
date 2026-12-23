@@ -10,10 +10,13 @@ public record BookingStatusChanged(String bookingId, UUID customerId, String pro
     public record Money(Long amount, String currency) {
     }
 
+    private static final int MAX_BOOKING_ID = 64; // the column length
+
     // Only {@code providerName} may be missing.
-    public boolean isComplete() {
-        return bookingId != null && customerId != null && checkIn != null && checkOut != null && total != null
-                && total.amount() != null && total.currency() != null && status != null && reservationVersion != null;
+    public boolean isValid() {
+        return bookingId != null && bookingId.length() <= MAX_BOOKING_ID && customerId != null
+                && checkIn != null && checkOut != null && total != null && total.amount() != null
+                && total.currency() != null && status != null && reservationVersion != null;
     }
 
     public BookingDetails details() {

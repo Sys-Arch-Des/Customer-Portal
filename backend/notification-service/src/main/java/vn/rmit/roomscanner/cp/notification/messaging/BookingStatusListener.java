@@ -49,8 +49,8 @@ public class BookingStatusListener {
             log.warn("Skipped an invalid message on {}: {}", TOPIC, invalid.getMessage());
             return;
         }
-        if (!event.isComplete()) {
-            log.warn("Skipped message {} on {}: a required field is missing", envelope.messageId(), TOPIC);
+        if (!event.isValid()) {
+            log.warn("Skipped message {} on {}: a required field is missing or too long", envelope.messageId(), TOPIC);
             return;
         }
         inbox.processOnce(CONSUMER, envelope, () -> bookings.apply(event));

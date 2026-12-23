@@ -102,6 +102,19 @@ class NotificationKafkaTests extends NotificationTestDatabase {
         assertThat(templatesOf(booking)).containsExactly("BOOKING_CONFIRMED", "BOOKING_CONFIRMED_EMAIL");
     }
 
+    // The length check stops the first one. Only the database refuses the second one: text cannot hold a NUL.
+    @Test
+    void valuesTheDatabaseRefusesDoNotBlockLaterMessages() throws Exception {
+        String tooLong = "x".repeat(70);
+        String withNul = "bad\0id";
+
+        publish(tooLong, status(tooLong, "CONFIRMED", 2, "Example Hotel"));
+        publish(withNul, status(withNul, "CONFIRMED", 2, "Example Hotel"));
+        handleEverythingSent();
+
+        assertThat(templatesOf(tooLong)).isEmpty();
+    }
+
     // The topic has one partition, so once this last booking is stored, everything before it was handled.
     private void handleEverythingSent() throws Exception {
         String last = UUID.randomUUID().toString();

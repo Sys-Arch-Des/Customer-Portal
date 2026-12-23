@@ -34,12 +34,12 @@ and listed by HTTP-14. The confirmation email is sent in the background.
 
 - Topic `rs.cp.booking.events`, type `booking.status.changed`, consumer group `rs.cp.notification` (contract §8.16).
 - `CONFIRMED` stores one in-app notification and one email. `CANCELLED` stores one in-app notification and stops a
-  confirmation email that has not been sent.
+  confirmation email that has not been sent. An email the provider accepts during the cancellation stays `SENT`.
 - Repeats are dropped at three levels: message ID (`inbox_message`), `(bookingId, reservationVersion)`
   (`booking_status_seen`, older versions are skipped too) and `dedup_key` (`<template code>:<booking ID>`).
 - A null `providerName` gives generic wording without a property name.
-- A database error is retried until it stops, so no confirmation is lost. An unreadable or incomplete message is
-  logged and skipped.
+- A database error is retried until it stops, so no confirmation is lost. An unreadable or incomplete message, or one
+  with a value the database refuses, is logged and skipped.
 
 ## Confirmation email
 
