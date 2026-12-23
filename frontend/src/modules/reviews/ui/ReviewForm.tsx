@@ -1,5 +1,5 @@
 import { RatingInputUI } from '../../../headless/rating-input';
-import { usePresets, useReviewForm, type ReviewTarget } from '../hooks/useReviewForm';
+import { MAX_COMMENT_CODE_POINTS, usePresets, useReviewForm, type ReviewTarget } from '../hooks/useReviewForm';
 import type { ReviewCategory, ReviewCategoryRating } from '../services/reviewService';
 import './my-reviews.css';
 
@@ -60,7 +60,7 @@ export function ReviewForm({ target, onCancel }: { target: ReviewTarget; onCance
               aria-invalid={form.commentInvalid} placeholder="Tell other travellers about your stay…"
               onChange={event => form.setComment(event.target.value)} />
             <p id="word-count">
-              {form.words} / 1,000 words · {form.characters} / 8,000 characters · Your review will be public.
+              {form.words} / 1,000 words · {form.characters} / {MAX_COMMENT_CODE_POINTS.toLocaleString('en-US')} characters · Your review will be public.
             </p>
             {form.error && <p role="alert">{form.error}</p>}
             <div className="review-row">

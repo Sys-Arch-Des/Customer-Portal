@@ -77,9 +77,12 @@ it('loads eligible stays across pages and submits one scoped HTTP-25 request wit
   await rate('Overall rating', 4);
   comment('word '.repeat(1001));
   expect(button('Publish review').disabled).toBe(true);
-  comment('😀'.repeat(8000));
+  comment('restaurant '.repeat(1000).trim());
   expect(button('Publish review').disabled).toBe(false);
-  comment('😀'.repeat(8000) + 'x');
+  comment('😀'.repeat(20_000));
+  expect(document.querySelector('#word-count')?.textContent).toContain('20000 / 20,000 characters');
+  expect(button('Publish review').disabled).toBe(false);
+  comment('😀'.repeat(20_000) + 'x');
   expect(button('Publish review').disabled).toBe(true);
   expect(document.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true');
   comment('A relaxing stay.');

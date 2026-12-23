@@ -23,7 +23,7 @@ and optional `categoryRatings`. Each of
 `SERVICE`, `FRIENDLINESS` and `ROOM` may occur once with a score of 1–5 and
 zero to two distinct `selectedOptionIds` from HTTP-24 for that score.
 HTTP-25 POST and HTTP-27 PATCH accept a JSON string or null for `comment`.
-A comment may contain at most 1,000 whitespace-separated words and 8,000
+A comment may contain at most 1,000 whitespace-separated words and 20,000
 Unicode code points. Exceeding the character limit returns HTTP 422
 `VALIDATION_ERROR` before any write, even for a single unbroken word.
 PATCH preserves omitted fields.

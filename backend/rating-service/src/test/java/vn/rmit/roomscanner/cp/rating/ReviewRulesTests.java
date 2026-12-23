@@ -32,6 +32,11 @@ class ReviewRulesTests {
     }
 
     @Test
+    void acceptsOneThousandTenLetterWords() {
+        rules.validate("restaurant ".repeat(1_000).stripTrailing(), null);
+    }
+
+    @Test
     void rejectsASingleWordLargerThanAKafkaRecord() {
         String comment = "x".repeat(1_100_000);
         var error = assertThrows(ReviewException.class, () -> rules.validate(comment, null));

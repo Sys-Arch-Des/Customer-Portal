@@ -432,7 +432,7 @@ class RatingApplicationTests {
     void rejectsOversizedCommentsOnCreateAndEditWithoutChangingTheReview() throws Exception {
         stay("long-comment", "author", "length", "2020-01-01");
         String input = CREATE.replace("b1", "long-comment");
-        String boundary = "😀".repeat(8_000);
+        String boundary = "😀".repeat(20_000);
         String oversized = boundary + "x";
         mvc.perform(as("author", post(PROVIDER).param("platformId", "length"))
                 .content(input.replace("Clean", oversized)))
@@ -444,6 +444,10 @@ class RatingApplicationTests {
         mvc.perform(as("author", patch(path)).content("{\"comment\":\"" + oversized + "\"}"))
                 .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
         mvc.perform(as("author", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value(boundary));
+        String edited = "a".repeat(20_000);
+        mvc.perform(as("author", patch(path)).content("{\"comment\":\"" + edited + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(as("author", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value(edited));
     }
 
     @Test
