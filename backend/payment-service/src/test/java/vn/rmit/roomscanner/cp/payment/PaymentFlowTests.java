@@ -789,6 +789,24 @@ class PaymentFlowTests {
     }
 
     @Test
+    void aRefundPayPalIsStillProcessingStaysPendingAndCompletesOnTheNextCall() throws Exception {
+        String paymentId = winner();
+        String operation = "refund-" + order + "-v1";
+        for (String issue : new String[] {"IN_PROGRESS", "PREVIOUS_REQUEST_IN_PROGRESS"}) {
+            PAYPAL.refund = issue; // 409 RESOURCE_CONFLICT, then the same issue code answered with 422
+            refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.status").value("PENDING"));
+            assertThat(statusOf(order)).as(issue + " is not a final answer").isEqualTo("REFUND_PENDING");
+        }
+        PAYPAL.refund = "COMPLETED";
+        refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/refund")).map(PayPalStub.Call::requestId)
+                .distinct()).containsExactly("cp-" + operation);
+        assertThat(statusOf(order)).isEqualTo("REFUNDED");
+    }
+
+    @Test
     void aRefusedRefundIsFinalAndShowsPayPalsReason() throws Exception {
         String paymentId = winner();
         PAYPAL.refund = "REFUND_FAILED_INSUFFICIENT_FUNDS";

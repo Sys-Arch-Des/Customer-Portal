@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.Currency;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,8 @@ public class PayPalAdapter implements PspAdapter {
 
     public static final String PROVIDER = "PAYPAL";
     private static final Logger log = LoggerFactory.getLogger(PayPalAdapter.class);
+    /** Refund issues that mean an earlier call with the same request ID is still running. */
+    private static final Set<String> IN_PROGRESS = Set.of("PREVIOUS_REQUEST_IN_PROGRESS", "RESOURCE_CONFLICT");
     private static final List<String> WEBHOOK_HEADERS = List.of("paypal-auth-algo", "paypal-cert-url",
             "paypal-transmission-id", "paypal-transmission-sig", "paypal-transmission-time");
 
@@ -161,7 +164,8 @@ public class PayPalAdapter implements PspAdapter {
         body.putObject("amount").put("currency_code", currency).put("value", decimal(amountMinor, currency));
         JsonNode refund;
         try {
-            refund = send("refund capture", () -> paypal.post()
+            // 409: PayPal is still running an earlier call with this request ID, so the refund is not decided yet.
+            refund = send("refund capture", true, () -> paypal.post()
                     .uri("/v2/payments/captures/{id}/refund", captureReference)
                     .headers(h -> {
                         write(h, requestId);
@@ -173,6 +177,10 @@ public class PayPalAdapter implements PspAdapter {
             // Refunded already (for example by hand in the PayPal dashboard): the money is back with the customer.
             if ("CAPTURE_FULLY_REFUNDED".equals(issue)) {
                 return new RefundResult(RefundResult.Kind.COMPLETED, null, null);
+            }
+            // PayPal asks to retry with the same PayPal-Request-Id: the first call may still return the money.
+            if (IN_PROGRESS.contains(issue)) {
+                return new RefundResult(RefundResult.Kind.PENDING, null, null);
             }
             return new RefundResult(RefundResult.Kind.FAILED, null, issue);
         }
@@ -357,6 +365,11 @@ public class PayPalAdapter implements PspAdapter {
      * {@link PspUnavailable}; any other 4xx is a definitive {@link PspRejected} carrying PayPal's issue code.
      */
     private JsonNode send(String what, Call call) {
+        return send(what, false, call);
+    }
+
+    /** As {@link #send(String, Call)}; with {@code conflictIsPending}, a 409 is also {@link PspUnavailable}. */
+    private JsonNode send(String what, boolean conflictIsPending, Call call) {
         String body;
         try {
             body = call.run();
@@ -366,7 +379,7 @@ public class PayPalAdapter implements PspAdapter {
                 forgetToken();
             }
             if (status.is5xxServerError() || status.value() == 401 || status.value() == 403
-                    || status.value() == 429) {
+                    || status.value() == 429 || (conflictIsPending && status.value() == 409)) {
                 throw new PspUnavailable("PayPal " + what + " answered " + status.value(), response);
             }
             throw new PspRejected(FailureCause.paypal(issue(response.getResponseBodyAsString())));

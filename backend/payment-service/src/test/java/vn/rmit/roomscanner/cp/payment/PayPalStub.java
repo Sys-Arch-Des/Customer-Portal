@@ -47,7 +47,7 @@ final class PayPalStub {
     volatile Capture capture = Capture.COMPLETED;
     volatile long slowMillis = 1_500;
     volatile long tokenDelayMillis = 0;
-    /** Refund behaviour: COMPLETED, PENDING, ERROR (500) or a PayPal issue code answered with 422. */
+    /** Refund behaviour: COMPLETED, PENDING, ERROR (500), IN_PROGRESS (409) or a PayPal issue code answered with 422. */
     volatile String refund = "COMPLETED";
     private final Map<String, String> refundedByRequestId = new ConcurrentHashMap<>();
 
@@ -202,6 +202,10 @@ final class PayPalStub {
         String behaviour = refund;
         if (behaviour.equals("ERROR")) {
             send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            return;
+        }
+        if (behaviour.equals("IN_PROGRESS")) {
+            send(exchange, 409, "{\"name\":\"RESOURCE_CONFLICT\",\"details\":[{\"issue\":\"PREVIOUS_REQUEST_IN_PROGRESS\"}]}");
             return;
         }
         if (!behaviour.equals("COMPLETED") && !behaviour.equals("PENDING")) {
