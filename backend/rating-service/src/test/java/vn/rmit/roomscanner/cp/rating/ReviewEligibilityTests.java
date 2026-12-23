@@ -65,9 +65,29 @@ class ReviewEligibilityTests {
     BookingEligibility eligibility;
     @Autowired
     JdbcTemplate jdbc;
+    @Autowired
+    org.springframework.core.env.Environment environment;
+    @Autowired
+    org.springframework.kafka.listener.DefaultErrorHandler kafkaErrors;
 
     final EnvelopeCodec codec = new EnvelopeCodec();
     final ObjectMapper json = new ObjectMapper();
+
+    @Test
+    void theListenerUsesAMachine4GroupAndRetriesDatabaseErrors() {
+        // Machine 4 grants CP consumer groups by the rs.cp. prefix only (provision.sh).
+        assertThat(environment.getProperty("spring.kafka.consumer.group-id")).isEqualTo("rs.cp.rating");
+        // removeClassification returns the stored rule; both are put back so the shared bean stays unchanged.
+        try {
+            assertThat(kafkaErrors.removeClassification(org.springframework.dao.DataAccessException.class))
+                    .as("database errors are retried, not skipped").isTrue();
+            assertThat(kafkaErrors.removeClassification(org.springframework.dao.DataIntegrityViolationException.class))
+                    .as("a value the database refuses is skipped").isFalse();
+        } finally {
+            kafkaErrors.addRetryableExceptions(org.springframework.dao.DataAccessException.class);
+            kafkaErrors.addNotRetryableExceptions(org.springframework.dao.DataIntegrityViolationException.class);
+        }
+    }
 
     @Test
     void aNewerSnapshotWinsAndARedeliveryOrOlderVersionChangesNothing() {
