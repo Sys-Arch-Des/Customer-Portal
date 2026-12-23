@@ -8,6 +8,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
+import vn.rmit.roomscanner.cp.booking.service.CancellationService;
 import vn.rmit.roomscanner.cp.booking.service.HoldReleaseService;
 import vn.rmit.roomscanner.cp.booking.service.PaidBookingService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
@@ -16,7 +17,7 @@ import vn.rmit.roomscanner.cp.messaging.KafkaOperations;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 
 /**
- * Applies replies to requests Booking queued in its outbox (PP-10, PP-04, PP-06b). PP-08 replies on the same topic are handled
+ * Applies replies to requests Booking queued in its outbox (PP-10, PP-04, PP-06b, PP-05). PP-08 replies on the same topic are handled
  * by the shared request/reply client and skipped here. The consumer group is shared by every Booking instance,
  * so each reply is applied once; the inbox drops broker redeliveries.
  */
@@ -25,20 +26,24 @@ public class PartnerReplyListener {
 
     static final String CONSUMER = "booking-service.pp-10";
     static final String DECISIONS = "booking-service.pp-04-06b";
+    static final String CANCELLATIONS = "booking-service.pp-05";
     private static final Logger log = LoggerFactory.getLogger(PartnerReplyListener.class);
 
     private final EnvelopeCodec codec;
     private final InboxDeduplicator inbox;
     private final HoldReleaseService releases;
     private final PaidBookingService decisions;
+    private final CancellationService cancellations;
     private final TransactionTemplate transaction;
 
     public PartnerReplyListener(EnvelopeCodec codec, InboxDeduplicator inbox, HoldReleaseService releases,
-                                PaidBookingService decisions, TransactionTemplate transaction) {
+                                PaidBookingService decisions, CancellationService cancellations,
+                                TransactionTemplate transaction) {
         this.codec = codec;
         this.inbox = inbox;
         this.releases = releases;
         this.decisions = decisions;
+        this.cancellations = cancellations;
         this.transaction = transaction;
     }
 
@@ -61,6 +66,9 @@ public class PartnerReplyListener {
                 || KafkaOperations.PP_06B_LOOKUP_ORDER.replyType().equals(type)) {
             transaction.executeWithoutResult(status -> inbox.processOnce(DECISIONS, envelope,
                     () -> decisions.onReply(envelope)));
+        } else if (KafkaOperations.PP_05_CANCEL_BOOKING.replyType().equals(type)) {
+            transaction.executeWithoutResult(status -> inbox.processOnce(CANCELLATIONS, envelope,
+                    () -> cancellations.onReply(envelope)));
         }
     }
 }

@@ -336,7 +336,7 @@ public class PaidBookingService {
         return new Snapshot(decision.bookingId(), decision.orderId(), null, decision.platformId(),
                 decision.providerId(), null, decision.branchId(), null, decision.reservationVersion(), null,
                 decision.bookingStatus(), decision.reviewEligibleFrom(), decision.reviewEligibilityStatus(),
-                decision.propertyTimeZone(), null);
+                decision.propertyTimeZone(), null, decision.payment());
     }
 
     private void reject(PaidOrder order, String code) {

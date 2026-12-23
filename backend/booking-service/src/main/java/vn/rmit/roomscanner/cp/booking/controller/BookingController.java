@@ -15,16 +15,18 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import vn.rmit.roomscanner.cp.booking.domain.BookingException;
+import vn.rmit.roomscanner.cp.booking.dto.Bookings.CancellationRequest;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.CreateOrder;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.Envelope;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.HoldRelease;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.Quote;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.QuoteRequest;
+import vn.rmit.roomscanner.cp.booking.service.CancellationService;
 import vn.rmit.roomscanner.cp.booking.service.HoldReleaseService;
 import vn.rmit.roomscanner.cp.booking.service.OrderService;
 import vn.rmit.roomscanner.cp.booking.service.QuoteService;
 
-/** HTTP-18, HTTP-19 and the explicit hold release. Requests arrive through the Gateway only. */
+/** HTTP-18, HTTP-19, HTTP-22 and the explicit hold release. Requests arrive through the Gateway only. */
 @RestController
 @RequestMapping("/api/v1")
 public class BookingController {
@@ -32,11 +34,14 @@ public class BookingController {
     private final QuoteService quotes;
     private final OrderService orders;
     private final HoldReleaseService releases;
+    private final CancellationService cancellations;
 
-    public BookingController(QuoteService quotes, OrderService orders, HoldReleaseService releases) {
+    public BookingController(QuoteService quotes, OrderService orders, HoldReleaseService releases,
+                             CancellationService cancellations) {
         this.quotes = quotes;
         this.orders = orders;
         this.releases = releases;
+        this.cancellations = cancellations;
     }
 
     /** HTTP-18: quote and hold the rooms (PP-08). Waits for PP's reply, at most four attempts of 5 s. */
@@ -58,6 +63,18 @@ public class BookingController {
     public ResponseEntity<String> create(@RequestHeader HttpHeaders headers,
                                          @RequestBody(required = false) CreateOrder body) {
         OrderService.Reply reply = orders.create(customer(headers), headers.getFirst("Idempotency-Key"), body);
+        return ResponseEntity.status(reply.status()).contentType(MediaType.APPLICATION_JSON).body(reply.body());
+    }
+
+    /**
+     * HTTP-22: ask PP to cancel an accepted booking ({@code bookingId} is PP's reservation ID). {@code 202} with
+     * {@code cancellationStatus: REQUESTED}; PP's decision arrives later (PP-05, CP-01).
+     */
+    @PostMapping("/bookings/{bookingId}/cancellation")
+    public ResponseEntity<String> cancel(@RequestHeader HttpHeaders headers, @PathVariable String bookingId,
+                                         @RequestBody(required = false) CancellationRequest body) {
+        OrderService.Reply reply = cancellations.request(customer(headers), bookingId,
+                headers.getFirst("Idempotency-Key"), body);
         return ResponseEntity.status(reply.status()).contentType(MediaType.APPLICATION_JSON).body(reply.body());
     }
 

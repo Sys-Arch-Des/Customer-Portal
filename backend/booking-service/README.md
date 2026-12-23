@@ -1,4 +1,4 @@
-# Booking core (M2-20)
+# Booking core (M2-20, M2-30, M2-40)
 
 The Gateway forwards these routes to Booking on port 8005. All of them need a signed-in customer: Booking trusts
 the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-18). Keep port 8005 private.
@@ -9,6 +9,8 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
 | POST `/bookings` | HTTP-19 | Create the order and start the PayPal pay-now checkout. Needs `Idempotency-Key`. `202`. |
 | GET `/internal/v1/booking-quotes/{quoteId}?customerId=` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
+| POST `/bookings/{bookingId}/cancellation` | HTTP-22, PP-05 | Ask PP to cancel an accepted booking (PP's `bookingId`). Needs `Idempotency-Key`. `202` with `cancellationStatus: REQUESTED` (M2-40). |
+| GET `/internal/v1/booking-orders/{orderId}/binding?bookingId=` | PP-09 binding (Payment only, M2-40) | The accepted booking a PP-09 must match. `404 BINDING_NOT_FOUND` otherwise. Not routed by the Gateway. |
 | GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt. `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
 
 ## HTTP-18 · quote and hold
@@ -132,7 +134,70 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
 D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
 status event carries `providerName: null` until then.
 
-## Physical data model (`booking_db`, Flyway V2, V3)
+## HTTP-22 / PP-05 · customer cancellation (M2-40)
+
+Contract §8.13, §8.10, §8.16, D1, D18; PP v0.6 §4.7, §4.10, §4.11; CP-MONEY-M02, CP-MONEY-U03. The pages are M2-42/43
+(Figma "Cancellation · Confirm request / Request sent / Return pending / Return received", 128:1044–128:1181).
+
+1. **Request.** `POST /api/v1/bookings/{bookingId}/cancellation`, `bookingId` is PP's reservation ID, optional body
+   `{ "reason": "…" }` (at most 500 characters, blank = none). `Idempotency-Key` follows HTTP-19 (8–80 characters,
+   SHA-256 of `bookingId` and `reason`, 24 h replay; another body is `409 IDEMPOTENCY_CONFLICT`).
+2. **Checks.** The signed-in customer's order must be `BOOKING_ACCEPTED` with that `bookingId`, otherwise
+   `404 BOOKING_NOT_FOUND` (also for another customer's booking). A reservation that is not `PENDING` or `APPROVED`
+   is `409 BOOKING_NOT_CANCELLABLE`. Both refusals are stored and replayed for the key. Cutoff and refund rules are
+   PP's decision (D18).
+3. **One open request.** Booking stores a `booking_cancellation` (`REQUESTED`). A second key while one is open
+   returns the same `cancellationId`; nothing new is sent.
+4. **PP-05.** In the same transaction the `partner_request` (`CANCEL_BOOKING`) and `booking.cancel.request` go to
+   the outbox, keyed by `bookingId`: `{ cancellationId, platformId, bookingId, customerId, reason }`. PP deduplicates
+   on `(platformId, cancellationId)` (PP v0.6 §4.7), so there is no separate `idempotencyKey`.
+5. **Answer:** `202 {"data":{"bookingId","cancellationId","cancellationStatus":"REQUESTED","reservationStatus"}}`,
+   `reservationStatus` still `PENDING` or `APPROVED` ("Cancellation request sent", reservation still Confirmed).
+
+| PP-05 outcome | Booking |
+| --- | --- |
+| `data` with `bookingStatus: CANCELLED_BY_CUSTOMER` | Snapshot and payment mirror applied by the version rule (below); cancellation `ACCEPTED`; `booking.status.changed CANCELLED` with `returnStatus` (usually `PENDING`) |
+| `BOOKING_NOT_CANCELLABLE`, `NOT_BOOKING_OWNER`, `BOOKING_NOT_FOUND` | Cancellation `REFUSED` with that `refusal_code`; reservation unchanged. A new key may ask again. |
+| `TEMPORARILY_UNAVAILABLE` or `retryable` | Stays `REQUESTED`; the resend job asks again |
+| `IDEMPOTENCY_CONFLICT`, `VALIDATION_ERROR`, another code, an unusable reply | Not a decision: stays `REQUESTED` and is asked again later with backoff |
+| No reply | Resent with the same correlationId and payload, `resend-after` apart, D1's `max-attempts` sends, then later rounds with a doubling wait (`backoff` → `max-backoff`). Never given up, never a new `cancellationId` (D1: silence never cancels twice). |
+| CP-01 `CANCELLED_BY_CUSTOMER` first | Settles the open cancellation as `ACCEPTED` and stops the resends; the late PP-05 reply changes nothing |
+
+A provider cancellation (`CANCELLED_BY_PROVIDER` on CP-01) needs no request here. It produces the same `CANCELLED`
+event; an open customer request stays `REQUESTED` until PP answers it.
+
+## Payment mirror and `returnStatus` (M2-40)
+
+Every snapshot (PP-04 accepted reply, PP-06b, PP-05 reply, CP-01) may carry PP's `payment` mirror (PP v0.6 §4.5).
+Booking stores `pp_payment_status`, `return_payout_status`, `return_payout_reference` and `refund_reference` with the
+snapshot, so only a newer `reservationVersion` changes them. A mirror whose `cpPaymentId` is not the order's winner
+is ignored and logged; an unknown `returnPayoutStatus` is stored as null.
+
+`booking.status.changed` (§8.16) has a new optional field `returnStatus`: the `RETURN_PAYOUT` status when PP asked
+for one (`PENDING`, `SUCCEEDED`, `FAILED`, `UNSUPPORTED`, `UNKNOWN_REQUIRES_RECONCILIATION`), else the refund of the
+capture from the transaction status (`REFUND_PENDING` → `PENDING`, `REFUNDED` → `SUCCEEDED`, `REFUND_FAILED` →
+`FAILED`, escrow), else `NOT_REQUIRED`, or null while PP has sent no mirror. Booking publishes the event when the
+customer-facing status becomes `CONFIRMED` or `CANCELLED` (as before) and again for a `CANCELLED` booking whenever
+`returnStatus` changes (status stays `CANCELLED`, higher `reservationVersion`, PP v0.6 §4.11 "CP-05 return result").
+This covers customer and provider cancellations. Still no contact data.
+
+## Internal binding for Payment (M2-40)
+
+`GET /internal/v1/booking-orders/{orderId}/binding?bookingId={bookingId}` (Eureka only). Payment checks every PP-09
+against it before any PSP call (contract §8.8, R4).
+
+```json
+{ "orderId": "…", "bookingId": "res-1", "customerId": "<uuid>", "platformId": "platform-14", "providerId": "p-1",
+  "cpPaymentId": "<uuid>", "paymentProvider": "PAYPAL", "totalAmount": { "amount": 4500, "currency": "USD" },
+  "reservationStatus": "CANCELLED_BY_CUSTOMER", "orderStatus": "BOOKING_ACCEPTED" }
+```
+
+`200` only when the order is `BOOKING_ACCEPTED` with that PP `bookingId` and a winning payment. `platformId` is
+`booking_order.platform_code` (the platform code the booking was made with), `cpPaymentId` the winner from
+`payment.attempt.succeeded`. Anything else (unknown or malformed order ID, missing or other `bookingId`, order not
+accepted) is `404 {"error":{"code":"BINDING_NOT_FOUND",…}}`.
+
+## Physical data model (`booking_db`, Flyway V2, V3, V4)
 
 | Table | Purpose |
 | --- | --- |
@@ -140,7 +205,8 @@ status event carries `providerName: null` until then.
 | `booking_order` | ERD order with quote snapshot, `fulfilment_route`, `payment_id` and order status CHECK of §8.10 |
 | `booking_status_history` | Every order status change; unique `(source_channel, source_message_id)` for PP events |
 | `idempotency_record` | HTTP-19 key, request hash, order and replayable response |
-| `partner_request` | Every PP-08, PP-10, PP-04 and PP-06b request, its attempts, last error and reply time |
+| `partner_request` | Every PP-08, PP-10, PP-04, PP-06b and PP-05 request, its attempts, last error and reply time |
+| `booking_cancellation` | HTTP-22 requests (V4): `cancellation_id`, order, PP `bookingId`, customer, `reason`, `REQUESTED`/`ACCEPTED`/`REFUSED`, `refusal_code` |
 
 V3 (M2-30) adds to `booking_order` the winning payment (`payment_capture_reference`, `payment_merchant_reference`,
 `gateway_amount_minor`, `gateway_currency`, `paid_at`), the reservation snapshot (`pp_review_eligibility`,
@@ -148,7 +214,13 @@ V3 (M2-30) adds to `booking_order` the winning payment (`payment_capture_referen
 refund (`rejection_code`, `compensation_operation_id`, `compensation_reference`, `compensation_failure`,
 `compensation_next_at`, `compensation_attempts`) and D26 names on quote and order.
 
-Differences from the ERD page "CP · Booking", to be applied with M2-26: the new `booking_quote` table (the ERD keeps
+V4 (M2-40) adds `booking_cancellation` (partial unique index: one `REQUESTED` per order),
+`partner_request.cancellation_id`, and on `booking_order` the payment mirror `pp_payment_status`,
+`return_payout_status` (CHECK of PP's operation statuses plus `NOT_REQUIRED`), `return_payout_reference`,
+`refund_reference` and `payment_mirror_at`.
+
+Differences from the ERD page "CP · Booking", to be applied with M2-26 (M2-40 adds the new `booking_cancellation` table,
+`partner_request.cancellation_id` and the payment mirror columns above): the new `booking_quote` table (the ERD keeps
 quote fields only on the order), `partner_request.quote_request_id` (quote requests precede the order),
 `booking_order.subtotal_minor` instead of `unit_price_minor` (PP-08 returns totals only) and platform codes as
 `varchar(32)` (`platform-14` does not fit `VARCHAR(10)`), and `booking_order.closed_at` / `close_reason` for a checkout
@@ -171,6 +243,8 @@ compensation, because an unknown PP-04 outcome is never refunded.
 | `cp.booking.submission.identity-retry` | `10s` | Wait after Identity gave no email |
 | `cp.booking.compensation.backoff` / `max-backoff` / `lease` | `10s` / `5m` / `1m` | Refund retries |
 | `cp.booking.identity.base-url` | `http://identity-service` | Resolved through Eureka |
+| `cp.booking.cancellation.resend-after` / `max-attempts` | `5s` / `4` | PP-05 D1 resends |
+| `cp.booking.cancellation.backoff` / `max-backoff` | `30s` / `10m` | Later PP-05 rounds, doubling |
 
 ## Verification
 
@@ -178,3 +252,5 @@ Run `mvn -B -pl booking-service -am verify` from `backend` with JDK 21 and Docke
 PostgreSQL (with `infra/postgres/init-shared.sh`) and Kafka 4.1.1 containers. A listener plays PP Booking on
 `rs.pp.booking.request`, and a local HTTP server plays the Payment endpoint. `PaidBookingFlowTests` (M2-30) adds
 Payment's winner event, PP-04/PP-06b answers, CP-01 events and local Payment (checkout, refunds) and Identity stubs.
+`CancellationFlowTests` (M2-40) adds PP-05 answers (accepted, refused, `IDEMPOTENCY_CONFLICT`, silent), CP-01
+cancellations with the payment mirror, the `returnStatus` events and the binding endpoint.

@@ -21,10 +21,16 @@ public class BookingEvents {
     public static final String STATUS_CHANGED = "booking.status.changed";
     public static final String REVIEW_ELIGIBILITY_CHANGED = "booking.review.eligibility.changed";
 
-    /** §8.16, for Notification: only when the customer-facing status becomes CONFIRMED or CANCELLED. */
+    /**
+     * §8.16, for Notification: when the customer-facing status becomes CONFIRMED or CANCELLED, and again for a
+     * CANCELLED booking whenever its {@code returnStatus} changes (M2-40; status stays CANCELLED, higher version).
+     * {@code returnStatus} is the customer's return payment ({@code NOT_REQUIRED}, {@code PENDING},
+     * {@code SUCCEEDED}, {@code FAILED}, {@code UNSUPPORTED}, {@code UNKNOWN_REQUIRES_RECONCILIATION}), or null
+     * while PP has sent no payment mirror.
+     */
     public record StatusChanged(String bookingId, String orderId, String customerId, String providerId,
                                 String providerName, LocalDate checkIn, LocalDate checkOut, Money total, String status,
-                                long reservationVersion, Instant occurredAt) {
+                                long reservationVersion, String returnStatus, Instant occurredAt) {
     }
 
     /** For Rating's {@code review_eligibility} (CP-RATING-S01): every applied snapshot, newer version wins. */

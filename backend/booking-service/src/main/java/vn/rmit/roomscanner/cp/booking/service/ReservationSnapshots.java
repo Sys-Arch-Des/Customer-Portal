@@ -13,8 +13,10 @@ import vn.rmit.roomscanner.cp.booking.config.BookingProperties;
 import vn.rmit.roomscanner.cp.booking.domain.OrderStatus;
 import vn.rmit.roomscanner.cp.booking.domain.QuoteStatus;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.Money;
+import vn.rmit.roomscanner.cp.booking.dto.PartnerPayloads.PaymentMirror;
 import vn.rmit.roomscanner.cp.booking.dto.PartnerPayloads.Snapshot;
 import vn.rmit.roomscanner.cp.booking.messaging.BookingEvents;
+import vn.rmit.roomscanner.cp.booking.repository.CancellationRepository;
 import vn.rmit.roomscanner.cp.booking.repository.PaidOrderRepository;
 import vn.rmit.roomscanner.cp.booking.repository.PaidOrderRepository.PaidOrder;
 import vn.rmit.roomscanner.cp.booking.repository.PaidOrderRepository.Reservation;
@@ -22,9 +24,11 @@ import vn.rmit.roomscanner.cp.booking.repository.PartnerRequestRepository;
 import vn.rmit.roomscanner.cp.booking.repository.QuoteRepository;
 
 /**
- * Applies a PP reservation snapshot from the PP-04 reply, a PP-06b lookup or CP-01, always by the same rule: only a
- * {@code reservationVersion} newer than the stored one counts (PP v0.6 §4.10). The first accepted snapshot also
- * settles an order still waiting for its PP-04 decision. Callers hold a transaction and have locked the order.
+ * Applies a PP reservation snapshot from the PP-04 reply, a PP-06b lookup, the PP-05 reply or CP-01, always by the
+ * same rule: only a {@code reservationVersion} newer than the stored one counts (PP v0.6 §4.10). The first accepted
+ * snapshot also settles an order still waiting for its PP-04 decision, and a {@code CANCELLED_BY_CUSTOMER} snapshot
+ * settles the open cancellation request (M2-40). The payment mirror travels with the snapshot and follows the same
+ * version rule. Callers hold a transaction and have locked the order.
  */
 @Service
 public class ReservationSnapshots {
@@ -32,20 +36,26 @@ public class ReservationSnapshots {
     private static final Logger log = LoggerFactory.getLogger(ReservationSnapshots.class);
     private static final Set<String> STATUSES = Set.of("PENDING", "APPROVED", "CANCELLED_BY_CUSTOMER",
             "CANCELLED_BY_PROVIDER", "COMPLETED");
+    /** PP's {@code PaymentOperationStatus} values for the return (PP v0.6 §1.4) plus {@code NOT_REQUIRED}. */
+    static final Set<String> RETURN_STATUSES = Set.of("NOT_REQUIRED", "PENDING", "SUCCEEDED", "FAILED",
+            "UNSUPPORTED", "UNKNOWN_REQUIRES_RECONCILIATION");
     private static final Set<OrderStatus> AWAITING_DECISION =
             EnumSet.of(OrderStatus.BOOKING_SUBMISSION_PENDING, OrderStatus.RECONCILIATION_REQUIRED);
 
     private final PaidOrderRepository orders;
     private final PartnerRequestRepository partnerRequests;
     private final QuoteRepository quotes;
+    private final CancellationRepository cancellations;
     private final BookingEvents events;
     private final BookingProperties properties;
 
     public ReservationSnapshots(PaidOrderRepository orders, PartnerRequestRepository partnerRequests,
-                                QuoteRepository quotes, BookingEvents events, BookingProperties properties) {
+                                QuoteRepository quotes, CancellationRepository cancellations, BookingEvents events,
+                                BookingProperties properties) {
         this.orders = orders;
         this.partnerRequests = partnerRequests;
         this.quotes = quotes;
+        this.cancellations = cancellations;
         this.events = events;
         this.properties = properties;
     }
@@ -110,20 +120,89 @@ public class ReservationSnapshots {
             partnerRequests.finishOpenForOrder(order.orderId(), "ACCEPTED");
             quotes.markStatus(order.quoteRequestId(), QuoteStatus.CONVERTED, null);
         }
+        String returnBefore = returnStatus(order.ppPaymentStatus(), order.returnPayoutStatus());
+        String returnAfter = returnBefore;
+        PaidOrderRepository.PaymentMirror mirror = mirrorOf(order, snapshot.payment());
+        if (mirror != null) {
+            orders.applyPaymentMirror(order.orderId(), mirror);
+            returnAfter = returnStatus(mirror.paymentStatus(), mirror.returnPayoutStatus());
+        }
+        if ("CANCELLED_BY_CUSTOMER".equals(snapshot.reservationStatus())) {
+            // PP cancelled for the customer: an open HTTP-22 request is settled, whichever message came first.
+            cancellations.settleOpen(order.orderId(), CancellationRepository.Status.ACCEPTED, null);
+        }
         String providerName = order.providerName() != null ? order.providerName() : snapshot.providerName();
         String before = customerStatus(order.reservationStatus());
         String after = customerStatus(snapshot.reservationStatus());
-        if (("CONFIRMED".equals(after) || "CANCELLED".equals(after)) && !after.equals(before)) {
+        boolean statusChanged = ("CONFIRMED".equals(after) || "CANCELLED".equals(after)) && !after.equals(before);
+        boolean returnChanged = "CANCELLED".equals(after) && "CANCELLED".equals(before) && returnAfter != null
+                && !returnAfter.equals(returnBefore);
+        if (statusChanged || returnChanged) {
             events.statusChanged(new BookingEvents.StatusChanged(snapshot.bookingId(), order.orderId().toString(),
                     order.customerId().toString(), order.providerId(), providerName, order.checkIn(),
                     order.checkOut(), new Money(order.totalMinor(), order.currency()), after,
-                    snapshot.reservationVersion(), snapshot.updatedAt() != null ? snapshot.updatedAt() : Instant.now()));
+                    snapshot.reservationVersion(), returnAfter,
+                    snapshot.updatedAt() != null ? snapshot.updatedAt() : Instant.now()));
         }
         events.reviewEligibilityChanged(new BookingEvents.ReviewEligibilityChanged(snapshot.bookingId(),
                 order.orderId().toString(), order.customerId().toString(), order.platformCode(), order.providerId(),
                 providerName, snapshot.reservationStatus(), eligibility, snapshot.reviewEligibleFrom(),
                 snapshot.reservationVersion()));
         return true;
+    }
+
+    /**
+     * The mirror to store, or null to keep the stored one: PP sent none, or it names another payment than the
+     * order's winner (then it is a PP defect and is logged). Values outside CP's columns are dropped.
+     */
+    private static PaidOrderRepository.PaymentMirror mirrorOf(PaidOrder order, PaymentMirror payment) {
+        if (payment == null) {
+            return null;
+        }
+        if (payment.cpPaymentId() != null && order.paymentId() != null
+                && !order.paymentId().toString().equals(payment.cpPaymentId())) {
+            log.warn("Ignored payment mirror for order {}: cpPaymentId {} is not the winning payment",
+                    order.orderId(), payment.cpPaymentId());
+            return null;
+        }
+        String returnPayout = payment.returnPayoutStatus();
+        if (returnPayout != null && !RETURN_STATUSES.contains(returnPayout)) {
+            log.warn("Order {}: unknown returnPayoutStatus {} stored as null", order.orderId(), returnPayout);
+            returnPayout = null;
+        }
+        return new PaidOrderRepository.PaymentMirror(limit(payment.status(), 40), returnPayout,
+                limit(payment.returnPayoutReference(), 100), limit(payment.refundReference(), 100));
+    }
+
+    private static String limit(String value, int length) {
+        return value == null || value.length() > length ? null : value;
+    }
+
+    /**
+     * The customer's return payment as one value (§8.16 {@code returnStatus}): the pay-now {@code RETURN_PAYOUT}
+     * status when one was requested, else the refund of the capture (escrow, PP v0.6 §4.7) from the transaction
+     * status, else {@code NOT_REQUIRED} or null when PP sent no mirror yet.
+     */
+    static String returnStatus(String paymentStatus, String returnPayoutStatus) {
+        if (returnPayoutStatus != null && !"NOT_REQUIRED".equals(returnPayoutStatus)) {
+            return returnPayoutStatus;
+        }
+        if (paymentStatus != null) {
+            switch (paymentStatus) {
+                case "REFUND_PENDING" -> {
+                    return "PENDING";
+                }
+                case "REFUNDED" -> {
+                    return "SUCCEEDED";
+                }
+                case "REFUND_FAILED" -> {
+                    return "FAILED";
+                }
+                default -> {
+                }
+            }
+        }
+        return returnPayoutStatus;
     }
 
     /** The customer-facing booking status of contract §8.10 for a PP reservation status (null before PP-04). */
