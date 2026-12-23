@@ -29,7 +29,7 @@ The ledger covers 17 SQL migrations and two Java migrations. SQL paths are relat
 | Payment | migration/V1__baseline.sql | CP 4 · payment_transaction and payment_operation are planned. Recheck M2-19. |
 | Membership/Event | migration/V1__baseline.sql | CP 3 and 8 · membership_plan, membership_subscription, regional_event, event_favorite, suggestion_request and member_status_view are planned. Recheck M2-35/36. |
 | Notification | migration/V1__baseline.sql | CP 9 · Baseline only. |
-| Notification | migration/V2__notification.sql | A6 · `notification_template` and `notification` follow the design. `attempt_count` and `next_attempt_at` are added for email retries. `booking_status_seen` is new and keeps the latest handled reservation version per booking (contract §8.16). The FK uses (template_code, channel), so a notification always has its template's channel. Customer and source IDs are logical references. |
+| Notification | migration/V2__notification.sql | CP 9 and A6 · `notification_template` and `notification` follow the design. `attempt_count` and `next_attempt_at` are the email retry columns agreed in #50. The second was called `next_retry_at` there and also holds the time of the first send. `booking_status_seen` is new and keeps the latest handled reservation version per booking (contract §8.16). The FK uses (template_code, channel), so a notification always has its template's channel. Customer and source IDs are logical references. |
 | cp-messaging | messaging/V1__outbox_inbox.sql | A5 · Independent `flyway_schema_history_cp_messaging` in each primary service DB. outbox_event has a unique message ID and partial unpublished index. inbox_message deduplicates by (consumer, message_id). Neither is a shard table. |
 
 ## Rating foreign key and upgrade
@@ -56,6 +56,6 @@ Use [#50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50) for individ
 
 | Owner | Pages and tables to confirm | Status at handoff |
 | --- | --- | --- |
-| @Dua4Fun | A1/A2, planned CP 3 and 8. Named reviewer for the complete record. | Pending |
+| @Dua4Fun | A1/A2, A6 (built from CP 9), planned CP 3 and 8. Named reviewer for the complete record. | Pending |
 | @jasonD1101 | A5, CP 4 and 5. Recheck #44 against the merged Booking DDL. | Pending |
 | @nobi098 | A3/A4, provider routing, archive and the composite FK. Search has no Flyway schema. | Confirmed 17 Dec 2026 on #50 |
