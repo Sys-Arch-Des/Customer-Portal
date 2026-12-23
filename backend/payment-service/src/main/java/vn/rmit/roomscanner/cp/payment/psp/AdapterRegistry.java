@@ -112,6 +112,17 @@ public class AdapterRegistry {
         return adapter;
     }
 
+    /**
+     * Whether {@code provider} is enabled with {@code capability} and its adapter has credentials (PP-09 operations,
+     * M2-40). A capability is listed only once the code that runs it exists.
+     */
+    public boolean supports(String provider, Capability capability) {
+        PaymentProperties.Provider entry = provider == null ? null : entries.get(provider);
+        PspAdapter adapter = provider == null ? null : adapters.get(provider);
+        return entry != null && entry.enabled() && adapter != null && adapter.configured()
+                && entry.capabilities().contains(capability);
+    }
+
     /** The adapter that owns stored attempts of {@code provider}. */
     public PspAdapter adapter(String provider) {
         PspAdapter adapter = adapters.get(provider);

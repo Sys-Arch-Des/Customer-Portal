@@ -104,6 +104,22 @@ class PaymentQueriesTests {
         }
 
         @Override
+        public String payerOf(String orderReference) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId,
+                                   long amountMinor, String currency, String note) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public PayoutResult queryPayout(SourceCredentials source, String batchReference) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public boolean verifyWebhook(Map<String, String> headers, String rawBody) {
             throw new UnsupportedOperationException();
         }

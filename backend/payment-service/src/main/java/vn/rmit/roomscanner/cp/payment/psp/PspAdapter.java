@@ -10,8 +10,8 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 
 /**
  * The internal PSP port of contract §5 "External PSP adapter contract". M2-19 implements the pay-now operations
- * ({@code createCheckout}, {@code captureOrPayNow}, {@code query}, {@code verifyCallback}). Refund, authorize,
- * release and payout join with M2-30, M2-40 and M2-49.
+ * ({@code createCheckout}, {@code captureOrPayNow}, {@code query}, {@code verifyCallback}). Refund joined with
+ * M2-30, the provider-funded return payout with M2-40; authorize and release join with M2-49.
  *
  * <p>Every call either returns a definitive answer from the PSP or throws {@link PspUnavailable}. A timeout is
  * never turned into a success or a failure.
@@ -51,12 +51,60 @@ public interface PspAdapter {
     CaptureResult queryCapture(String captureReference);
 
     /**
-     * Refunds a completed capture in full (M2-30, contract §8.6). Retrying with the same {@code requestId} returns the
+     * Refunds a completed capture, in full for M2-30 (contract §8.6) and in full or in part for a PP-09
+     * {@code REFUND} (M2-40, §8.8). Retrying with the same {@code requestId} returns the
      * first refund and never refunds twice.
      *
      * @throws PspUnavailable no definitive answer; retry with the same {@code requestId}
      */
     RefundResult refund(String captureReference, String requestId, long amountMinor, String currency);
+
+    /**
+     * The PSP's payer ID of an order (PayPal {@code payer.payer_id} of {@code GET /v2/checkout/orders/{id}}), or
+     * {@code null} when the order has none. Used for a payment captured before M2-40 stored the payer.
+     *
+     * @throws PspUnavailable no definitive answer
+     */
+    String payerOf(String orderReference);
+
+    /**
+     * Sends one payout from a provider's own PSP account (M2-40 {@code RETURN_PAYOUT}, contract §8.8) to a payer ID.
+     * {@code requestId} is both PayPal's {@code sender_batch_id} and its {@code PayPal-Request-Id}, so a retry
+     * never pays twice: PayPal replays the first batch or refuses the duplicate with a link to it.
+     *
+     * @param source the provider app's client credentials; a token is fetched for that app only
+     * @throws SourceUnavailable no token for the source account, so nothing was sent; retry later
+     * @throws PspUnavailable    the request was sent but no definitive answer came back; reconcile with the same ID
+     */
+    PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId, long amountMinor,
+                        String currency, String note);
+
+    /** Reads a payout batch created by {@link #payout} ({@code GET /v1/payments/payouts/{batchId}}). */
+    PayoutResult queryPayout(SourceCredentials source, String batchReference);
+
+    /** A provider's PSP app credentials, read from CP's secret store. Never logged. */
+    record SourceCredentials(String clientId, String clientSecret) {
+        @Override
+        public String toString() {
+            return "SourceCredentials[<redacted>]";
+        }
+    }
+
+    /**
+     * What the PSP says about a payout. {@code batchReference} is the PSP batch ID, {@code itemReference} the item
+     * ID once the PSP has one. {@code PENDING} settles later with {@link #queryPayout}.
+     */
+    record PayoutResult(Kind kind, String batchReference, String itemReference, String failureCode) {
+
+        public enum Kind { SUCCEEDED, PENDING, FAILED }
+    }
+
+    /** The source account's credentials were refused or no token came back: nothing was sent. */
+    final class SourceUnavailable extends RuntimeException {
+        public SourceUnavailable(String message, Throwable cause) {
+            super(message, cause);
+        }
+    }
 
     /**
      * Checks a webhook delivery with the PSP.
@@ -76,28 +124,33 @@ public interface PspAdapter {
 
     /** What the PSP says about a capture. {@code UNRESOLVED} means the outcome is not known yet. */
     record CaptureResult(Kind kind, String captureReference, Long amountMinor, String currency, Instant capturedAt,
-                         FailureCause cause) {
+                         FailureCause cause, String payerReference) {
 
         public enum Kind { COMPLETED, PENDING, FAILED, NOT_APPROVED, UNRESOLVED }
 
+        /** The same answer with the PSP's payer ID (PayPal {@code payer.payer_id}), kept for RETURN_PAYOUT (M2-40). */
+        public CaptureResult withPayer(String payer) {
+            return new CaptureResult(kind, captureReference, amountMinor, currency, capturedAt, cause, payer);
+        }
+
         public static CaptureResult completed(String reference, long amountMinor, String currency, Instant at) {
-            return new CaptureResult(Kind.COMPLETED, reference, amountMinor, currency, at, null);
+            return new CaptureResult(Kind.COMPLETED, reference, amountMinor, currency, at, null, null);
         }
 
         public static CaptureResult pending(String reference) {
-            return new CaptureResult(Kind.PENDING, reference, null, null, null, null);
+            return new CaptureResult(Kind.PENDING, reference, null, null, null, null, null);
         }
 
         public static CaptureResult failed(String reference, FailureCause cause) {
-            return new CaptureResult(Kind.FAILED, reference, null, null, null, cause);
+            return new CaptureResult(Kind.FAILED, reference, null, null, null, cause, null);
         }
 
         public static CaptureResult notApproved() {
-            return new CaptureResult(Kind.NOT_APPROVED, null, null, null, null, null);
+            return new CaptureResult(Kind.NOT_APPROVED, null, null, null, null, null, null);
         }
 
         public static CaptureResult unresolved(String reference) {
-            return new CaptureResult(Kind.UNRESOLVED, reference, null, null, null, null);
+            return new CaptureResult(Kind.UNRESOLVED, reference, null, null, null, null, null);
         }
     }
 
