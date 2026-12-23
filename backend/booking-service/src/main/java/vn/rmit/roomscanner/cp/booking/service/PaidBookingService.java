@@ -135,7 +135,10 @@ public class PaidBookingService {
 
     // ------------------------------------------------------------------ PP-04 submission
 
-    /** Fills and sends queued PP-04s. Identity is asked outside any lock; a missing email waits and retries. */
+    /**
+     * Fills and sends queued PP-04s. Identity is asked outside any lock; a missing email waits and retries. The batch
+     * stops at the first unavailable answer, so a hanging Identity costs one read timeout per run, not one per order.
+     */
     @Scheduled(fixedDelayString = "${cp.booking.submission.check-interval:1s}")
     public void submitDue() {
         for (UUID correlationId : partnerRequests.duePending(Type.CREATE_BOOKING, Instant.now(), 20)) {
@@ -151,7 +154,7 @@ public class PaidBookingService {
                 log.warn("PP-04 for order {} waits for Identity: {}", order.orderId(), unavailable.getMessage());
                 transaction.executeWithoutResult(status -> partnerRequests.retryPendingAt(correlationId,
                         Instant.now().plus(properties.submission().identityRetry()), "IDENTITY_UNAVAILABLE"));
-                continue;
+                return;
             }
             transaction.executeWithoutResult(status -> {
                 PartnerRequest request = partnerRequests.lock(correlationId).orElseThrow();
@@ -319,6 +322,9 @@ public class PaidBookingService {
                 // up again later. Never refund (§8.7).
                 if (request.type() == Type.LOOKUP_BOOKING) {
                     resendCreate(order);
+                } else {
+                    // PP v0.6 §4.5 defines no UNKNOWN for PP-04; reconcile by PP-06b rather than wait forever.
+                    noDecision(order.orderId(), "PP-04 answered UNKNOWN");
                 }
             }
             default -> noDecision(order.orderId(), "Unknown orderDecision " + decision.orderDecision());

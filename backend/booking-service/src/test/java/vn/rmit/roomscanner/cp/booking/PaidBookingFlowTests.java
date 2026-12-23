@@ -141,6 +141,8 @@ class PaidBookingFlowTests {
     KafkaTemplate<String, String> kafka;
     @Autowired
     EnvelopeCodec codec;
+    @Autowired
+    org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
 
     final ObjectMapper json = new ObjectMapper();
     final List<KafkaEnvelope<JsonNode>> pp = new CopyOnWriteArrayList<>();
@@ -268,6 +270,25 @@ class PaidBookingFlowTests {
     }
 
     @Test
+    void aBookingDatabaseOutageDelaysTheWinnerEventInsteadOfDroppingIt() throws Exception {
+        Order order = paidOrder();
+        var listener = listeners.getListenerContainer("booking-payment-events");
+        waitUntil(() -> listener.getAssignedPartitions() != null && !listener.getAssignedPartitions().isEmpty(),
+                "Booking's payment listener assignment");
+        // Spring's default tries ten times (about 5 s here) and skips the record; the order would stay unpaid-for.
+        jdbc.execute("ALTER TABLE inbox_message RENAME TO inbox_message_away");
+        try {
+            pay(order);
+            Thread.sleep(7_000);
+            assertThat(status(order)).as("nothing can be stored while the table is away").isEqualTo("PAYMENT_PENDING");
+        } finally {
+            jdbc.execute("ALTER TABLE inbox_message_away RENAME TO inbox_message");
+        }
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "the same winner event handled after recovery");
+        assertThat(requests(order, "booking.create.request")).hasSize(1);
+    }
+
+    @Test
     void cp01BeforeThePp04ReplySettlesTheOrderAndTheLateReplyChangesNothing() throws Exception {
         Order order = paidOrder();
         decide = request -> null; // PP decides but its reply is slow
@@ -315,6 +336,20 @@ class PaidBookingFlowTests {
                 .isEqualTo(json.readTree("{\"platformId\":\"platform-14\",\"customerId\":\"%s\",\"orderId\":\"%s\"}"
                         .formatted(order.customer(), order.id()))));
         assertThat(STUBS.refunds).as("a lost reply or UNKNOWN never refunds").isEmpty();
+    }
+
+    @Test
+    void anUnknownPp04ReplyIsReconciledByLookup() throws Exception {
+        Order order = paidOrder();
+        decide = request -> request.type().equals("booking.create.request")
+                ? ReplyPayload.ok(json.createObjectNode().put("orderId", order.id()).put("orderDecision", "UNKNOWN")
+                        .putNull("bookingId").putNull("booking").putNull("error"))
+                : accept(request);
+        pay(order);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "accepted after PP-06b");
+        assertThat(history(order)).containsSubsequence("BOOKING_SUBMISSION_PENDING", "RECONCILIATION_REQUIRED",
+                "BOOKING_ACCEPTED");
+        assertThat(STUBS.refunds).isEmpty();
     }
 
     @Test
