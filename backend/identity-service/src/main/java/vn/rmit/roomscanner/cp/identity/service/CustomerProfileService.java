@@ -52,6 +52,15 @@ public class CustomerProfileService {
                 .orElseThrow(AccessTokenGuard::unauthenticated);
     }
 
+    //Current email for service-to-service use. 503 while a move between shards hides the row, never 404.
+    public String email(UUID userId) {
+        DirectoryRoute route = directory.findRoute(userId).orElseThrow(() -> ApiException.of(
+                HttpStatus.NOT_FOUND, "CUSTOMER_NOT_FOUND", "This customer does not exist."));
+        return accounts.findProfile(shards.get(route.shardId()), userId)
+                .map(CustomerProfile::email)
+                .orElseThrow(() -> ApiException.unavailable("This account is being updated. Try again in a moment."));
+    }
+
     //HTTP-07 PATCH (CP-PROFILE-S01, U01): saves the permitted fields on the account's shard and returns the saved account
     public CustomerProfileResponse update(AccessTokens.Claims claims, UpdateProfileRequest request) {
         UUID userId = claims.userId();
