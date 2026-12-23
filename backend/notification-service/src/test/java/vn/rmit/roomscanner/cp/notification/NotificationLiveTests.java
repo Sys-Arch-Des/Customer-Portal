@@ -41,6 +41,7 @@ import com.nimbusds.jose.crypto.DirectEncrypter;
 import com.nimbusds.jwt.EncryptedJWT;
 import com.nimbusds.jwt.JWTClaimsSet;
 
+import vn.rmit.roomscanner.cp.notification.domain.TemplateCode;
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 
@@ -95,6 +96,31 @@ class NotificationLiveTests extends NotificationTestDatabase{
         assertThat(pushed.get("sourceId").asText()).isEqualTo(booking.bookingId());
         assertThat(ownerClient.messages.poll(1, TimeUnit.SECONDS)).as("a repeated outcome is not pushed").isNull();
         assertThat(otherClient.messages).isEmpty();
+    }
+
+    // M2-40 AC 3: a PP-side cancellation and the actual return outcome arrive live, each once.
+    @Test
+    void pushesTheCancellationAndTheReturnOutcomeOnceEach() throws Exception {
+        UUID owner = UUID.randomUUID();
+        Client client = subscribed(owner, UUID.randomUUID().toString());
+        BookingDetails booking = new BookingDetails(UUID.randomUUID().toString(), owner,
+                "Example Hotel", LocalDate.of(2027, 1, 10), LocalDate.of(2027, 1, 12), 12000, "USD");
+
+        notifications.cancelled(booking);
+        notifications.cancelled(booking);
+        notifications.returnOutcome(booking, TemplateCode.BOOKING_RETURN_SUCCEEDED);
+        notifications.returnOutcome(booking, TemplateCode.BOOKING_RETURN_SUCCEEDED);
+
+        JsonNode cancelled = client.messages.poll(5, TimeUnit.SECONDS);
+        JsonNode returned = client.messages.poll(5, TimeUnit.SECONDS);
+        assertThat(cancelled).isNotNull();
+        assertThat(cancelled.get("type").asText()).isEqualTo("BOOKING_CANCELLED");
+        assertThat(returned).isNotNull();
+        assertThat(returned.get("type").asText()).isEqualTo("BOOKING_RETURN_SUCCEEDED");
+        assertThat(returned.get("title").asText()).isEqualTo("Your return payment is complete");
+        assertThat(returned.get("message").asText()).isEqualTo("The payment provider confirmed the return for your "
+                + "cancelled booking at Example Hotel from 2027-01-10 to 2027-01-12.");
+        assertThat(client.messages.poll(1, TimeUnit.SECONDS)).as("repeats are not pushed").isNull();
     }
 
     @Test
