@@ -50,10 +50,11 @@ public class EmailRepository {
                 .optional();
     }
 
+    // Also after a cancellation withdrew the row during the send: the provider has accepted the email by now.
     public void sent(UUID id) {
         db.sql("""
                 UPDATE notification SET status = 'SENT', sent_at = now(), next_attempt_at = NULL, failure_reason = NULL
-                WHERE notification_id = :id AND status = 'PENDING'
+                WHERE notification_id = :id AND status <> 'SENT'
                 """).param("id", id).update();
     }
 

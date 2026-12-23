@@ -43,6 +43,7 @@ class NotificationEmailTests extends NotificationTestDatabase {
     private static final Map<String, Queue<Integer>> RESEND_ANSWERS = new ConcurrentHashMap<>();
     private static final Map<String, Queue<Integer>> IDENTITY_ANSWERS = new ConcurrentHashMap<>();
     private static final Map<String, String> CHANGED_EMAILS = new ConcurrentHashMap<>();
+    private static final Map<String, Runnable> DURING_SEND = new ConcurrentHashMap<>();
     private static final HttpServer SERVER = startServer();
 
     @DynamicPropertySource
@@ -127,6 +128,37 @@ class NotificationEmailTests extends NotificationTestDatabase {
         assertThat(requestsTo(email(unknown))).isEmpty();
     }
 
+    @Test
+    void aCancellationDuringTheSendKeepsTheRealOutcome() {
+        BookingDetails accepted = booking();
+        BookingDetails unavailable = booking();
+        RESEND_ANSWERS.put(email(unavailable), answers(503, 200));
+        DURING_SEND.put(email(accepted), () -> notifications.cancelled(accepted));
+        DURING_SEND.put(email(unavailable), () -> notifications.cancelled(unavailable));
+
+        notifications.confirmed(accepted);
+        notifications.confirmed(unavailable);
+        delivery.sendDue();
+
+        assertThat(emailOf(accepted)).containsEntry("status", "SENT").containsEntry("failure_reason", null);
+        assertThat(requestsTo(email(unavailable))).as("not retried after the cancellation").hasSize(1);
+        assertThat(emailOf(unavailable)).containsEntry("status", "FAILED")
+                .containsEntry("failure_reason", "Booking cancelled");
+    }
+
+    @Test
+    void aCancellationStopsAnEmailThatWaitsForARetry() {
+        BookingDetails booking = booking();
+        notifications.confirmed(booking);
+        jdbc.update("UPDATE notification SET attempt_count = 1, next_attempt_at = now() + interval '5 minutes' "
+                + "WHERE source_id = ? AND channel = 'EMAIL'", booking.bookingId());
+
+        notifications.cancelled(booking);
+
+        assertThat(emailOf(booking)).containsEntry("status", "FAILED")
+                .containsEntry("failure_reason", "Booking cancelled");
+    }
+
     private Map<String, Object> emailOf(BookingDetails booking) {
         return jdbc.queryForMap("SELECT status, attempt_count::int AS attempt_count, failure_reason FROM notification "
                 + "WHERE source_id = ? AND channel = 'EMAIL'", booking.bookingId());
@@ -166,6 +198,7 @@ class NotificationEmailTests extends NotificationTestDatabase {
         String recipient = body.at("/to/0").asText();
         REQUESTS.add(new Request(recipient, exchange.getRequestHeaders().getFirst("Idempotency-Key"),
                 body.get("text").asText()));
+        DURING_SEND.getOrDefault(recipient, () -> { }).run();
         exchange.sendResponseHeaders(next(RESEND_ANSWERS, recipient), -1);
         exchange.close();
     }
