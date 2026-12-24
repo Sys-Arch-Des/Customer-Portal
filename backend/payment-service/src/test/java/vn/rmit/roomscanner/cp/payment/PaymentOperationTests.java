@@ -175,6 +175,8 @@ class PaymentOperationTests {
     @Autowired
     private PaymentOperationListener listener;
     @Autowired
+    private vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter payPalAdapter;
+    @Autowired
     private ReconciliationSweep sweep;
     @Autowired
     private ProviderAccountImporter importer;
@@ -618,6 +620,11 @@ class PaymentOperationTests {
         String paymentId = winner(4500);
         BOOKING.bind(order, booking, paymentId, provider, 4500);
         String operation = "op-token-" + UUID.randomUUID();
+        // Earlier tests cached this provider app's token; drop it so the adapter must ask PayPal again.
+        @SuppressWarnings("unchecked")
+        Map<String, ?> cached = (Map<String, ?>) org.springframework.test.util.ReflectionTestUtils.getField(
+                payPalAdapter, "sourceTokens");
+        cached.clear();
         PAYPAL.providerTokenFails = true;
         listener.onMessage(codec.encode(command(operation, "RETURN_PAYOUT", paymentId, 4500)));
         assertThat(jdbc.queryForObject("SELECT psp_requested_at IS NULL FROM payment_operation WHERE operation_id = ?",
