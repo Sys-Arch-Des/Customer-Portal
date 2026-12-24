@@ -67,6 +67,10 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
  * A Kafka container stands in for Machine 4 and a listener plays PP Booking. A local HTTP server plays the
  * Payment Service endpoint that M2-19 provides.
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {

@@ -70,6 +70,10 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
  * the CP-internal booking events and the one refund after a definitive rejection. A Kafka container stands in for
  * Machine 4 and a listener plays PP Booking; local HTTP servers play Payment (M2-19) and Identity.
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
@@ -327,8 +331,10 @@ class PaidBookingFlowTests {
 
         assertThat(history(order)).containsSubsequence("BOOKING_SUBMISSION_PENDING", "RECONCILIATION_REQUIRED",
                 "BOOKING_ACCEPTED");
+        // The resent PP-04 travels through the outbox relay, so it can reach PP after the lookup reply settled the order.
+        waitUntil(() -> requests(order, "booking.create.request").size() >= 3,
+                "2 sends, then the same PP-04 again after UNKNOWN");
         List<KafkaEnvelope<JsonNode>> creates = requests(order, "booking.create.request");
-        assertThat(creates.size()).as("2 sends, then the same PP-04 again after UNKNOWN").isGreaterThanOrEqualTo(3);
         assertThat(creates.stream().map(c -> c.payload().path("idempotencyKey").asText()).distinct())
                 .containsExactly("booking-" + order.id() + "-v1");
         assertThat(creates.stream().map(c -> c.payload().path("customerEmail").asText()).distinct()).hasSize(1);

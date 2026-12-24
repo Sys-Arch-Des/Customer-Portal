@@ -14,12 +14,14 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class PartnerRequestRepository {
 
-    public enum Type { QUOTE_AND_HOLD, RELEASE_HOLD, CREATE_BOOKING, LOOKUP_BOOKING }
+    public enum Type { QUOTE_AND_HOLD, RELEASE_HOLD, CREATE_BOOKING, LOOKUP_BOOKING, CANCEL_BOOKING }
 
     public enum Status { PENDING, SENT, REPLIED, FAILED }
 
+    /** {@code bookingId} is the CP order; {@code cancellationId} is set for PP-05 only. */
     public record PartnerRequest(UUID correlationId, Type type, UUID quoteRequestId, UUID bookingId,
-                                 String requestTopic, String payload, Status status, int attemptCount) {
+                                 String requestTopic, String payload, Status status, int attemptCount,
+                                 UUID cancellationId) {
     }
 
     private final JdbcClient db;
@@ -49,6 +51,31 @@ public class PartnerRequestRepository {
                 """).params(correlationId, type.name(), quoteRequestId, orderId, requestTopic, replyTopic, payload,
                         status.name(), attemptCount, utc(nextRetryAt))
                 .update();
+    }
+
+    /** A PP-05 request, sent at once through the outbox by the caller (attempt 1). */
+    public void insertForCancellation(UUID correlationId, UUID orderId, UUID cancellationId, String requestTopic,
+                                      String replyTopic, String payload, Instant nextRetryAt) {
+        db.sql("""
+                INSERT INTO partner_request (correlation_id, request_type, booking_id, cancellation_id, request_topic,
+                    reply_topic, payload, status, attempt_count, next_retry_at)
+                VALUES (?, 'CANCEL_BOOKING', ?, ?, ?, ?, CAST(? AS jsonb), 'SENT', 1, ?)
+                """).params(correlationId, orderId, cancellationId, requestTopic, replyTopic, payload,
+                        utc(nextRetryAt)).update();
+    }
+
+    /** Reads a request without locking it, to find which order to lock first. */
+    public Optional<PartnerRequest> find(UUID correlationId) {
+        return db.sql("""
+                SELECT correlation_id, request_type, quote_request_id, booking_id, request_topic, payload::text AS payload,
+                    status, attempt_count, cancellation_id FROM partner_request WHERE correlation_id = ?
+                """).param(correlationId).query((rs, row) -> map(rs)).optional();
+    }
+
+    /** Keeps a SENT request open but asks again only at {@code nextRetryAt} (PP answered with a non-decision). */
+    public void deferTo(UUID correlationId, Instant nextRetryAt, String error) {
+        db.sql("UPDATE partner_request SET next_retry_at = ?, last_error = ? WHERE correlation_id = ? AND status = 'SENT'")
+                .params(utc(nextRetryAt), error, correlationId).update();
     }
 
     /** PENDING PP-04 requests that are due, oldest first (not locked: the submitter locks each one). */
@@ -113,7 +140,7 @@ public class PartnerRequestRepository {
     public Optional<PartnerRequest> lock(UUID correlationId) {
         return db.sql("""
                 SELECT correlation_id, request_type, quote_request_id, booking_id, request_topic, payload::text AS payload,
-                    status, attempt_count FROM partner_request WHERE correlation_id = ? FOR UPDATE
+                    status, attempt_count, cancellation_id FROM partner_request WHERE correlation_id = ? FOR UPDATE
                 """).param(correlationId).query((rs, row) -> map(rs)).optional();
     }
 
@@ -121,7 +148,7 @@ public class PartnerRequestRepository {
     public List<PartnerRequest> lockOverdue(Type type, Instant now, int limit) {
         return db.sql("""
                 SELECT correlation_id, request_type, quote_request_id, booking_id, request_topic, payload::text AS payload,
-                    status, attempt_count FROM partner_request
+                    status, attempt_count, cancellation_id FROM partner_request
                 WHERE status = 'SENT' AND request_type = ? AND next_retry_at <= ?
                 ORDER BY next_retry_at LIMIT ? FOR UPDATE SKIP LOCKED
                 """).params(type.name(), utc(now), limit).query((rs, row) -> map(rs)).list();
@@ -143,7 +170,7 @@ public class PartnerRequestRepository {
         return new PartnerRequest(rs.getObject("correlation_id", UUID.class), type,
                 rs.getObject("quote_request_id", UUID.class), rs.getObject("booking_id", UUID.class),
                 rs.getString("request_topic"), rs.getString("payload"), Status.valueOf(rs.getString("status")),
-                rs.getInt("attempt_count"));
+                rs.getInt("attempt_count"), rs.getObject("cancellation_id", UUID.class));
     }
 
     private static OffsetDateTime utc(Instant instant) {

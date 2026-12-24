@@ -31,6 +31,10 @@ final class PayPalStub {
     static final String WEBHOOK_ID = "WH-TEST";
     static final String VALID_SIGNATURE = "valid-signature";
     private static final String TOKEN = "test-token";
+    /** The provider's own PayPal app (RETURN_SOURCE, M2-40): a second OAuth client with its own token. */
+    static final String PROVIDER_CLIENT_ID = "provider-client-7Q2X";
+    static final String PROVIDER_CLIENT_SECRET = "provider-secret-do-not-log-9f3k";
+    private static final String PROVIDER_TOKEN = "provider-token";
 
     record Call(String method, String path, String requestId, String body) {
     }
@@ -52,6 +56,26 @@ final class PayPalStub {
     /** {@code GET /v2/payments/captures/{id}} answers 500, as during a PayPal outage. */
     volatile boolean captureReadsFail = false;
     private final Map<String, String> refundedByRequestId = new ConcurrentHashMap<>();
+    /** Orders whose capture and order replies omit {@code payer}, as for a payment stored before M2-40. */
+    volatile boolean omitPayerInCapture = false;
+    /**
+     * Payout behaviour (M2-40): the item status GET answers for a new batch ({@code SUCCESS}, {@code PENDING},
+     * {@code FAILED}, {@code UNCLAIMED}), or {@code TIMEOUT}: the batch is created with item {@code SUCCESS} but the
+     * reply comes after CP's read timeout, or {@code FORBIDDEN}: 403 {@code NOT_AUTHORIZED}, as for a provider app
+     * without the Payouts permission.
+     */
+    volatile String payout = "SUCCESS";
+    /** When not 0, a POST whose sender_batch_id already has a batch is refused with this status and no link. */
+    volatile int repeatRefusedStatus = 0;
+    /** The provider app's OAuth answers 401 (a wrong or revoked client secret in Team 13's file). */
+    volatile boolean providerTokenFails = false;
+    private static final String NOT_AUTHORIZED = "{\"name\":\"NOT_AUTHORIZED\",\"message\":\"Authorization failed "
+            + "due to insufficient permissions.\",\"details\":[{\"issue\":\"PERMISSION_DENIED\"}]}";
+    private final AtomicInteger batches = new AtomicInteger();
+    /** sender_batch_id → batch ID, and batch ID → batch, as PayPal keeps them. */
+    final Map<String, String> batchBySender = new ConcurrentHashMap<>();
+    final Map<String, ObjectNode> payoutBatches = new ConcurrentHashMap<>();
+    private final Map<String, String> payoutByRequestId = new ConcurrentHashMap<>();
 
     PayPalStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -71,6 +95,19 @@ final class PayPalStub {
         tokenDelayMillis = 0;
         refund = "COMPLETED";
         captureReadsFail = false;
+        omitPayerInCapture = false;
+        payout = "SUCCESS";
+        repeatRefusedStatus = 0;
+        providerTokenFails = false;
+    }
+
+    static String payerOf(String orderId) {
+        return "PAYER" + orderId.replaceAll("[^0-9]", "");
+    }
+
+    /** Changes the item status PayPal shows for a batch, as when a payout settles. */
+    void settlePayout(String batchId, String itemStatus) {
+        ((ObjectNode) payoutBatches.get(batchId).path("items").get(0)).put("transaction_status", itemStatus);
     }
 
     long count(String method, String pathPrefix) {
@@ -110,8 +147,19 @@ final class PayPalStub {
             if (path.equals("/v1/oauth2/token")) {
                 String expected = "Basic " + Base64.getEncoder().encodeToString(
                         (CLIENT_ID + ":" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
-                if (!expected.equals(exchange.getRequestHeaders().getFirst("Authorization"))
-                        || !body.contains("grant_type=client_credentials")) {
+                String provider = "Basic " + Base64.getEncoder().encodeToString(
+                        (PROVIDER_CLIENT_ID + ":" + PROVIDER_CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
+                String given = exchange.getRequestHeaders().getFirst("Authorization");
+                if (providerTokenFails && provider.equals(given)) {
+                    send(exchange, 401, "{\"error\":\"invalid_client\"}");
+                    return;
+                }
+                if (provider.equals(given) && body.contains("grant_type=client_credentials")) {
+                    send(exchange, 200, "{\"access_token\":\"" + PROVIDER_TOKEN
+                            + "\",\"token_type\":\"Bearer\",\"expires_in\":32400}");
+                    return;
+                }
+                if (!expected.equals(given) || !body.contains("grant_type=client_credentials")) {
                     send(exchange, 401, "{\"error\":\"invalid_client\"}");
                     return;
                 }
@@ -119,6 +167,21 @@ final class PayPalStub {
                     Thread.sleep(tokenDelayMillis);   // a slow OAuth refresh
                 }
                 send(exchange, 200, "{\"access_token\":\"" + TOKEN + "\",\"token_type\":\"Bearer\",\"expires_in\":32400}");
+                return;
+            }
+            if (path.startsWith("/v1/payments/payouts")) {
+                // Payouts are sent from the provider's own account: only its token is accepted.
+                if (!("Bearer " + PROVIDER_TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                    send(exchange, 401, "{\"name\":\"AUTHENTICATION_FAILURE\"}");
+                } else if (method.equals("POST") && path.equals("/v1/payments/payouts")) {
+                    createPayout(exchange, requestId, body);
+                } else if (method.equals("GET")) {
+                    ObjectNode batch = payoutBatches.get(path.substring("/v1/payments/payouts/".length()));
+                    send(exchange, batch == null ? 404 : 200, batch == null
+                            ? "{\"name\":\"RESOURCE_NOT_FOUND\"}" : batch.toString());
+                } else {
+                    send(exchange, 404, "{\"name\":\"RESOURCE_NOT_FOUND\"}");
+                }
                 return;
             }
             if (!("Bearer " + TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
@@ -140,8 +203,10 @@ final class PayPalStub {
             } else if (method.equals("GET") && path.startsWith("/v2/checkout/orders/")) {
                 String orderId = path.substring("/v2/checkout/orders/".length());
                 ObjectNode captured = captures.get("CAP-" + orderId);
-                send(exchange, 200, captured == null ? "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\"}"
-                        : "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\",\"purchase_units\":[{"
+                String payer = ",\"payer\":{\"payer_id\":\"" + payerOf(orderId) + "\"}";
+                send(exchange, 200, captured == null ? "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\""
+                        + payer + "}"
+                        : "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\"" + payer + ",\"purchase_units\":[{"
                                 + "\"payments\":{\"captures\":[" + captured + "]}}]}");
             } else if (method.equals("POST") && path.equals("/v1/notifications/verify-webhook-signature")) {
                 JsonNode request = json.readTree(body);
@@ -204,8 +269,10 @@ final class PayPalStub {
                     captureNode.putObject("status_details").put("reason", "PENDING_REVIEW");
                 }
                 captures.put("CAP-" + orderId, captureNode);
-                String reply = "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\",\"purchase_units\":[{"
-                        + "\"payments\":{\"captures\":[" + captureNode + "]}}]}";
+                String payer = omitPayerInCapture ? ""
+                        : ",\"payer\":{\"payer_id\":\"" + payerOf(orderId) + "\"}";
+                String reply = "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\"" + payer
+                        + ",\"purchase_units\":[{\"payments\":{\"captures\":[" + captureNode + "]}}]}";
                 capturedByRequestId.put(requestId, reply);
                 if (behaviour == Capture.SLOW_COMPLETED) {
                     // PayPal captured, but CP's read timeout fires first.
@@ -238,6 +305,65 @@ final class PayPalStub {
         String reply = "{\"id\":\"REF-" + captureId + "\",\"status\":\"" + behaviour + "\"}";
         if (behaviour.equals("COMPLETED")) {
             refundedByRequestId.put(requestId, reply); // PayPal replays a final refund for the same request ID
+        }
+        send(exchange, 201, reply);
+    }
+
+    /**
+     * Payouts v1 create: the same PayPal-Request-Id replays the first reply; a reused sender_batch_id under another
+     * request ID is refused with a link to the first batch, as PayPal documents.
+     */
+    private void createPayout(HttpExchange exchange, String requestId, String body)
+            throws IOException, InterruptedException {
+        JsonNode request = json.readTree(body);
+        String sender = request.path("sender_batch_header").path("sender_batch_id").asText();
+        if (repeatRefusedStatus > 0 && batchBySender.containsKey(sender)) {
+            // A repeated POST refused without a link to the batch the first POST created.
+            send(exchange, repeatRefusedStatus, repeatRefusedStatus == 403 ? NOT_AUTHORIZED
+                    : "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"RECEIVER_UNREGISTERED\"}]}");
+            return;
+        }
+        if (payout.equals("FORBIDDEN")) {
+            send(exchange, 403, NOT_AUTHORIZED);
+            return;
+        }
+        String replay = requestId == null ? null : payoutByRequestId.get(requestId);
+        if (replay != null) {
+            send(exchange, 201, replay);
+            return;
+        }
+        String existing = batchBySender.get(sender);
+        if (existing != null) {
+            send(exchange, 400, "{\"name\":\"USER_BUSINESS_ERROR\",\"message\":\"User business error.\","
+                    + "\"details\":[{\"field\":\"SENDER_BATCH_ID\",\"issue\":\"Batch with given sender_batch_id "
+                    + "already exists\"}],\"links\":[{\"href\":\"" + url() + "/v1/payments/payouts/" + existing
+                    + "\",\"rel\":\"self\",\"method\":\"GET\"}]}");
+            return;
+        }
+        String behaviour = payout;
+        String batchId = "BATCH-" + batches.incrementAndGet();
+        batchBySender.put(sender, batchId);
+        ObjectNode batch = json.createObjectNode();
+        ObjectNode header = batch.putObject("batch_header").put("payout_batch_id", batchId)
+                .put("batch_status", "SUCCESS");
+        header.set("sender_batch_header", request.path("sender_batch_header"));
+        JsonNode sent = request.path("items").path(0);
+        ObjectNode item = batch.putArray("items").addObject().put("payout_item_id", "ITEM-" + batchId)
+                .put("payout_batch_id", batchId)
+                .put("transaction_status", behaviour.equals("TIMEOUT") ? "SUCCESS" : behaviour);
+        item.set("payout_item", sent);
+        if (behaviour.equals("FAILED")) {
+            item.putObject("errors").put("name", "RECEIVER_UNREGISTERED").put("message", "Receiver is unregistered");
+        }
+        payoutBatches.put(batchId, batch);
+        String reply = "{\"batch_header\":{\"payout_batch_id\":\"" + batchId + "\",\"batch_status\":\"PENDING\","
+                + "\"sender_batch_header\":" + request.path("sender_batch_header") + "},\"links\":[{\"href\":\""
+                + url() + "/v1/payments/payouts/" + batchId + "\",\"rel\":\"self\",\"method\":\"GET\"}]}";
+        if (requestId != null) {
+            payoutByRequestId.put(requestId, reply);
+        }
+        if (behaviour.equals("TIMEOUT")) {
+            Thread.sleep(slowMillis); // PayPal created the batch, but CP's read timeout fires first
         }
         send(exchange, 201, reply);
     }
