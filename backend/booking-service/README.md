@@ -14,7 +14,9 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 ## HTTP-18 · quote and hold
 
 Request: `roomId`, `checkIn`, `checkOut`, `quantity`, `adults`, `children` (default 0) and an optional
-`quoteRequestId` (UUID). Booking checks the fields and `quantity ≤ adults + children` before it contacts PP, then
+`quoteRequestId` (UUID). Booking checks the fields and `quantity ≤ adults + children` before it contacts PP. `checkIn` must be today or
+later in property time (UTC+7) and the stay at most 30 nights (D25); otherwise `422 VALIDATION_ERROR` on `checkIn` or
+`checkOut` (M2-67). Then it
 sends PP-08 on `rs.pp.booking.request` keyed by `quoteRequestId` with `platformId: platform-14` and the customer ID.
 It waits for the reply through the shared request/reply client (first send plus three resends of 5 s, D1).
 

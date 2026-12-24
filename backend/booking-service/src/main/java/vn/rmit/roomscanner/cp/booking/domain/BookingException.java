@@ -46,6 +46,12 @@ public class BookingException extends RuntimeException {
                 List.of(new FieldError(field, message)));
     }
 
+    /** A well-formed request whose values break a business rule: 422 VALIDATION_ERROR (CP contract D25). */
+    public static BookingException unprocessable(String field, String message) {
+        return new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "VALIDATION_ERROR", "Check the highlighted fields.",
+                List.of(new FieldError(field, message)));
+    }
+
     public static BookingException unavailable(String code, String message) {
         return new BookingException(HttpStatus.SERVICE_UNAVAILABLE, code, message);
     }

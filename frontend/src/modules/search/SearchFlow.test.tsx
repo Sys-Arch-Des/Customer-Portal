@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
+import { clock } from './criteria';
 
 const request = vi.fn<typeof fetch>();
 let root: Root;
@@ -20,6 +21,7 @@ const room = {
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.spyOn(clock, 'today').mockReturnValue('2027-01-10'); // keeps the 18–20 Jan stays in the future
   vi.stubGlobal('fetch', request.mockReset());
   vi.stubGlobal('IntersectionObserver', undefined);
   root = createRoot(document.body.appendChild(document.createElement('div')));
@@ -124,6 +126,21 @@ it('discards a late response after a new search and displays the current empty r
   expect(document.body.textContent).toContain('No providers found');
   expect(document.body.textContent).not.toContain('No more results');
   expect(document.querySelector('.stay-card')).toBeNull();
+});
+
+it('keeps a fresh search page free of date errors', async () => {
+  await open('/search');
+  expect(document.querySelector('form [role=alert]')).toBeNull();
+});
+
+it.each([
+  ['checkIn=2027-01-09&checkOut=2027-01-11', 'Choose a check-in date from today onwards.'],
+  ['checkIn=2027-01-10&checkOut=2027-02-10', 'A stay can be at most 30 nights.'],
+])('explains a stale search link (%s) on load without searching', async (dates, message) => {
+  await open('/search?country=VN&city=hcmc&' + dates + '&adults=2');
+  expect(document.querySelector('form [role=alert]')?.textContent).toBe(message);
+  expect(document.querySelector('.stay-results')).toBeNull();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('reports zero availability on a dates-only link without an invalid provider lookup', async () => {
