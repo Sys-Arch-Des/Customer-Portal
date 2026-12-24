@@ -129,11 +129,16 @@ public class PaidOrderRepository {
         return updated == 1;
     }
 
-    /** Adopts a newer reservation snapshot. Returns false for an older or equal reservationVersion. */
+    /**
+     * Adopts a newer reservation snapshot. Returns false for an older or equal reservationVersion. A snapshot without
+     * {@code propertyTimeZone} or {@code reviewEligibleFrom} (a PP-05 reply carries neither) keeps the stored value.
+     */
     public boolean applyReservation(UUID orderId, Reservation reservation, String previousStatus, String channelMessageId) {
         int updated = db.sql("""
                 UPDATE booking_order SET pp_reservation_id = ?, pp_reservation_status = ?, last_pp_outcome_version = ?,
-                    pp_review_eligibility = ?, pp_review_eligible_from = ?, pp_property_time_zone = ?,
+                    pp_review_eligibility = ?,
+                    pp_review_eligible_from = COALESCE(?, pp_review_eligible_from),
+                    pp_property_time_zone = COALESCE(?, pp_property_time_zone),
                     version = version + 1, updated_at = now()
                 WHERE booking_id = ? AND last_pp_outcome_version < ?
                     AND (pp_reservation_id IS NULL OR pp_reservation_id = ?)

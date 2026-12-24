@@ -474,6 +474,113 @@ class PaymentOperationTests {
         assertThat(resultData(failed).path("failureCode").asText()).isEqualTo("RECEIVER_UNREGISTERED");
     }
 
+    @Test
+    void aFullRefundPayPalRefusedLetsANewRefundOrReturnPayoutReturnTheMoney() throws Exception {
+        String paymentId = winner(4500);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+        PAYPAL.refund = "REFUND_FAILED_INSUFFICIENT_FUNDS"; // PayPal answers 422: definitive, no money moved
+        String refused = "op-refused-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refused, "REFUND", paymentId, 4500)));
+        assertThat(resultData(refused).path("status").asText()).isEqualTo("FAILED");
+        assertThat(resultData(refused).path("failureCode").asText()).isEqualTo("REFUND_FAILED_INSUFFICIENT_FUNDS");
+        assertThat(paymentStatus(paymentId)).isEqualTo("REFUND_FAILED");
+
+        PAYPAL.refund = "COMPLETED";
+        String again = "op-refund-again-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(again, "REFUND", paymentId, 4500)));
+        assertThat(resultData(again).path("status").asText()).as("PayPal is asked again").isEqualTo("SUCCEEDED");
+        assertThat(paymentStatus(paymentId)).as("REFUND_FAILED → REFUND_PENDING → REFUNDED").isEqualTo("REFUNDED");
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/refund")).map(PayPalStub.Call::requestId))
+                .containsExactly("cp-" + refused, "cp-" + again);
+        singleResult(refused);
+
+        String third = "op-third-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(third, "REFUND", paymentId, 4500)));
+        assertThat(resultData(third).path("failureCode").asText()).as("the money is back now")
+                .isEqualTo("ALREADY_RETURNED");
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isEqualTo(2);
+
+        // M2-30: PayPal refused the rejection refund of another payment (a FAILED payment_refund row). A
+        // RETURN_PAYOUT still runs, and the payment keeps its status because a payout is no refund of the capture.
+        registerReturnSource(provider);
+        order = UUID.randomUUID();
+        String payment2 = winner(4500);
+        BOOKING.bind(order, booking, payment2, provider, 4500);
+        jdbc.update("""
+                INSERT INTO payment_refund (operation_id, payment_id, order_id, amount_minor, currency, reason_code,
+                    status, failure_code, completed_at)
+                VALUES (?, ?::uuid, ?, 4500, 'USD', 'BOOKING_REJECTED', 'FAILED',
+                    'REFUND_FAILED_INSUFFICIENT_FUNDS', now())
+                """, "refund-" + order + "-v1", payment2, order);
+        jdbc.update("UPDATE payment_transaction SET status = 'REFUND_FAILED' WHERE payment_id = ?::uuid", payment2);
+        String payout = "op-return-after-refused-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(payout, "RETURN_PAYOUT", payment2, 4500)));
+        sweepUntilFinal(payout);
+        assertThat(resultData(payout).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isEqualTo(1);
+        assertThat(paymentStatus(payment2)).isEqualTo("REFUND_FAILED");
+    }
+
+    @Test
+    void aProviderAppWithoutPayoutsPermissionIsUnsupportedWithOneResult() throws Exception {
+        registerReturnSource(provider);
+        String paymentId = winner(4500);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+        PAYPAL.payout = "FORBIDDEN";
+        String operation = "op-forbidden-" + UUID.randomUUID();
+
+        listener.onMessage(codec.encode(command(operation, "RETURN_PAYOUT", paymentId, 4500)));
+        JsonNode data = resultData(operation);
+        assertThat(data.path("status").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(data.path("failureCode").asText()).isEqualTo("CAPABILITY_NOT_ENABLED");
+        assertThat(data.path("providerOperationReference").isNull()).isTrue();
+        assertThat(operationStatus(operation)).isEqualTo("UNSUPPORTED");
+        Thread.sleep(250);
+        sweep.reconcileOperations();
+        singleResult(operation);
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isEqualTo(1);
+        assertThat(paymentStatus(paymentId)).isEqualTo("SUCCEEDED");
+
+        // Nothing is left open, so PP's next choice (a REFUND under a new operationId) runs.
+        String refund = "op-refund-after-403-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", paymentId, 4500)));
+        assertThat(resultData(refund).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(paymentStatus(paymentId)).isEqualTo("REFUNDED");
+    }
+
+    @Test
+    void aRepeatedPayoutRefusedWithoutABatchLinkStaysUnknownUntilTheBatchIsRead() throws Exception {
+        registerReturnSource(provider);
+        String paymentId = winner(4500);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+        String operation = "op-repeat-" + UUID.randomUUID();
+        PAYPAL.payout = "TIMEOUT"; // PayPal creates and pays the batch, but CP's read timeout fires first
+
+        listener.onMessage(codec.encode(command(operation, "RETURN_PAYOUT", paymentId, 4500)));
+        assertThat(operationStatus(operation)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+
+        PAYPAL.payout = "SUCCESS";
+        long posts = PAYPAL.count("POST", "/v1/payments/payouts");
+        for (int refusal : new int[] {422, 403}) {
+            PAYPAL.repeatRefusedStatus = refusal;
+            sweepUntilPosted(++posts);
+            assertThat(operationStatus(operation)).as("a " + refusal + " on a repeated POST is not definitive")
+                    .isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+            assertThat(results(operation)).isEmpty();
+        }
+
+        PAYPAL.repeatRefusedStatus = 0;
+        sweepUntilFinal(operation);
+        JsonNode data = resultData(operation);
+        assertThat(data.path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(data.path("providerOperationReference").asText())
+                .isEqualTo("ITEM-" + PAYPAL.batchBySender.get("cp-" + operation));
+        assertThat(PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts"))
+                .map(PayPalStub.Call::requestId).distinct()).containsExactly("cp-" + operation);
+        assertThat(PAYPAL.batchBySender.keySet().stream().filter(("cp-" + operation)::equals)).hasSize(1);
+        assertThat(PAYPAL.count("GET", "/v1/payments/payouts/")).isGreaterThanOrEqualTo(1);
+    }
+
     // ------------------------------------------------------------------ operations CP does not run
 
     @Test
@@ -622,6 +729,14 @@ class PaymentOperationTests {
             sweep.reconcileOperations();
         }
         throw new AssertionError("operation " + operationId + " is still " + operationStatus(operationId));
+    }
+
+    private void sweepUntilPosted(long payoutPosts) throws InterruptedException {
+        for (int i = 0; i < 50 && PAYPAL.count("POST", "/v1/payments/payouts") < payoutPosts; i++) {
+            Thread.sleep(150);
+            sweep.reconcileOperations();
+        }
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isEqualTo(payoutPosts);
     }
 
     private String winner(long amount) throws Exception {

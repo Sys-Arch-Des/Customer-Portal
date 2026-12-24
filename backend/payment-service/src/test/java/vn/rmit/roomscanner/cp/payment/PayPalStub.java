@@ -61,9 +61,14 @@ final class PayPalStub {
     /**
      * Payout behaviour (M2-40): the item status GET answers for a new batch ({@code SUCCESS}, {@code PENDING},
      * {@code FAILED}, {@code UNCLAIMED}), or {@code TIMEOUT}: the batch is created with item {@code SUCCESS} but the
-     * reply comes after CP's read timeout.
+     * reply comes after CP's read timeout, or {@code FORBIDDEN}: 403 {@code NOT_AUTHORIZED}, as for a provider app
+     * without the Payouts permission.
      */
     volatile String payout = "SUCCESS";
+    /** When not 0, a POST whose sender_batch_id already has a batch is refused with this status and no link. */
+    volatile int repeatRefusedStatus = 0;
+    private static final String NOT_AUTHORIZED = "{\"name\":\"NOT_AUTHORIZED\",\"message\":\"Authorization failed "
+            + "due to insufficient permissions.\",\"details\":[{\"issue\":\"PERMISSION_DENIED\"}]}";
     private final AtomicInteger batches = new AtomicInteger();
     /** sender_batch_id → batch ID, and batch ID → batch, as PayPal keeps them. */
     final Map<String, String> batchBySender = new ConcurrentHashMap<>();
@@ -90,6 +95,7 @@ final class PayPalStub {
         captureReadsFail = false;
         omitPayerInCapture = false;
         payout = "SUCCESS";
+        repeatRefusedStatus = 0;
     }
 
     static String payerOf(String orderId) {
@@ -302,13 +308,23 @@ final class PayPalStub {
      */
     private void createPayout(HttpExchange exchange, String requestId, String body)
             throws IOException, InterruptedException {
+        JsonNode request = json.readTree(body);
+        String sender = request.path("sender_batch_header").path("sender_batch_id").asText();
+        if (repeatRefusedStatus > 0 && batchBySender.containsKey(sender)) {
+            // A repeated POST refused without a link to the batch the first POST created.
+            send(exchange, repeatRefusedStatus, repeatRefusedStatus == 403 ? NOT_AUTHORIZED
+                    : "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"RECEIVER_UNREGISTERED\"}]}");
+            return;
+        }
+        if (payout.equals("FORBIDDEN")) {
+            send(exchange, 403, NOT_AUTHORIZED);
+            return;
+        }
         String replay = requestId == null ? null : payoutByRequestId.get(requestId);
         if (replay != null) {
             send(exchange, 201, replay);
             return;
         }
-        JsonNode request = json.readTree(body);
-        String sender = request.path("sender_batch_header").path("sender_batch_id").asText();
         String existing = batchBySender.get(sender);
         if (existing != null) {
             send(exchange, 400, "{\"name\":\"USER_BUSINESS_ERROR\",\"message\":\"User business error.\","

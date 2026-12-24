@@ -104,11 +104,12 @@ public interface PspAdapter {
 
     /**
      * What the PSP says about a payout. {@code batchReference} is the PSP batch ID, {@code itemReference} the item
-     * ID once the PSP has one. {@code PENDING} settles later with {@link #queryPayout}.
+     * ID once the PSP has one. {@code PENDING} settles later with {@link #queryPayout}. {@code NOT_PERMITTED}: the PSP
+     * refused the source app itself (no Payouts permission), so this request created no batch.
      */
     record PayoutResult(Kind kind, String batchReference, String itemReference, String failureCode) {
 
-        public enum Kind { SUCCEEDED, PENDING, FAILED }
+        public enum Kind { SUCCEEDED, PENDING, FAILED, NOT_PERMITTED }
     }
 
     /** The source account's credentials were refused or no token came back: nothing was sent. */

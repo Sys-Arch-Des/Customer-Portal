@@ -255,8 +255,12 @@ public class PayPalAdapter implements PspAdapter {
             if (status == 401) {
                 forgetSourceToken(source);
             }
-            if (response.getStatusCode().is5xxServerError() || status == 401 || status == 403 || status == 429
-                    || status == 409) {
+            if (status == 403) {
+                // NOT_AUTHORIZED: the provider's app has no Payouts permission, so PayPal created no batch.
+                return new PayoutResult(PayoutResult.Kind.NOT_PERMITTED, null, null,
+                        issue(response.getResponseBodyAsString()));
+            }
+            if (response.getStatusCode().is5xxServerError() || status == 401 || status == 429 || status == 409) {
                 throw new PspUnavailable("PayPal create payout answered " + status, response);
             }
             JsonNode error = readOrEmpty(response.getResponseBodyAsString());
