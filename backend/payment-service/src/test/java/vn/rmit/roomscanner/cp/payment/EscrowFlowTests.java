@@ -319,6 +319,64 @@ class EscrowFlowTests {
         assertThat(events()).isEqualTo(1);
     }
 
+    /** Review of #139, P0: a slow authorization read must not undo the capture another worker recorded. */
+    @Test
+    void aDelayedAuthorizationReadNeverTurnsTheHeldWinnerIntoARefund() throws Exception {
+        String paymentId = checkout(order, "p-1", today().plusDays(10));
+        PAYPAL.authorize = PayPalStub.Authorize.PENDING;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(paymentId)).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        PAYPAL.settleAuthorization("AUTH-" + orderRef(paymentId), "CREATED");
+
+        // Worker A plans QUERY_AUTH and its PayPal read is slow; worker B reads, authorizes and captures meanwhile.
+        PAYPAL.authorizationReadDelayMillis = 600;
+        java.util.concurrent.CompletableFuture<SettlementService.Outcome> workerA =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> settlement.settle(UUID.fromString(paymentId)));
+        assertThat(PAYPAL.authorizationReadStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        settlement.settle(UUID.fromString(paymentId));
+        assertThat(statusOf(paymentId)).isEqualTo("CAPTURED_HELD");
+        assertThat(PAYPAL.authorizations.get("AUTH-" + orderRef(paymentId)).path("status").asText())
+                .isEqualTo("CAPTURED");
+
+        workerA.get(10, java.util.concurrent.TimeUnit.SECONDS); // A now applies its CAPTURED answer late
+        assertThat(jdbc.queryForMap("SELECT status, winner, failure_code FROM payment_transaction "
+                + "WHERE payment_id = ?::uuid", paymentId)).containsEntry("status", "CAPTURED_HELD")
+                .containsEntry("winner", true).containsEntry("failure_code", null);
+        assertThat(events()).as("one held winner, one Booking event").isEqualTo(1);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM payment_refund WHERE payment_id = ?::uuid",
+                Integer.class, paymentId)).isZero();
+
+        settlement.settle(UUID.fromString(paymentId)); // and again: nothing changes
+        assertThat(events()).isEqualTo(1);
+        assertThat(statusOf(paymentId)).isEqualTo("CAPTURED_HELD");
+    }
+
+    /** Review of #139, P2: a capture later found declined also releases the buyer's authorization, once. */
+    @Test
+    void aPendingCaptureLaterDeclinedReleasesTheAuthorizationOnce() throws Exception {
+        String paymentId = checkout(order, "p-1", today().plusDays(10));
+        PAYPAL.capture = PayPalStub.Capture.PENDING;
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(paymentId)).isEqualTo("PAYMENT_PENDING");
+        String authorization = "AUTH-" + orderRef(paymentId);
+        PAYPAL.settleAuthorization(authorization, "CREATED"); // PayPal still holds the authorization open
+        PAYPAL.settleCapture("CAP-" + orderRef(paymentId), "DECLINED");
+
+        Thread.sleep(400);
+        sweep.reconcileAttempts();
+        assertThat(statusOf(paymentId)).isEqualTo("FAILED");
+        assertThat(PAYPAL.authorizations.get(authorization).path("status").asText()).isEqualTo("VOIDED");
+        assertThat(PAYPAL.count("POST", "/v2/payments/authorizations/" + authorization + "/void")).isEqualTo(1);
+        assertThat(events()).as("a declined capture never reaches Booking").isZero();
+
+        Thread.sleep(400);
+        sweep.reconcileAttempts();
+        webhook("WH-EVT-" + UUID.randomUUID(), "PAYMENT.CAPTURE.DECLINED", captureResource(paymentId))
+                .andExpect(status().isOk());
+        assertThat(PAYPAL.count("POST", "/v2/payments/authorizations/" + authorization + "/void"))
+                .as("no second void").isEqualTo(1);
+    }
+
     @Test
     void aDeclinedCaptureFailsAndTheRetryOfTheOrderStaysEscrow() throws Exception {
         String first = checkout(order, "p-1", today().plusDays(10));

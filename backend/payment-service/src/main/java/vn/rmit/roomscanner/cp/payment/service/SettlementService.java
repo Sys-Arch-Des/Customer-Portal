@@ -179,15 +179,25 @@ public class SettlementService {
         return new Round(applyCapture(paymentId, result, step, lease), false);
     }
 
-    /** Applies a capture answer and releases this worker's lease in one transaction. */
+    /**
+     * Applies a capture answer and releases this worker's lease in one transaction. On escrow, the capture failure
+     * that closes the attempt (an immediate decline, or a pending capture later found declined by a query, webhook or
+     * sweep) also voids the authorization, so the buyer's funds are not held twice after a retry.
+     */
     private Outcome applyCapture(UUID paymentId, CaptureResult answer, Step applied, UUID lease) {
+        PaymentStatus[] before = new PaymentStatus[1];
         PaymentRecord after = transaction.execute(status -> {
+            before[0] = payments.lock(paymentId).orElseThrow().status();
             PaymentRecord applied2 = apply(paymentId, answer, applied);
             if (lease != null) {
                 payments.releaseCaptureLease(paymentId, lease);
             }
             return applied2;
         });
+        if (after.escrow() && answer.kind() == CaptureResult.Kind.FAILED && before[0] != PaymentStatus.FAILED
+                && after.status() == PaymentStatus.FAILED && after.pspAuthorizationReference() != null) {
+            releaseAfterFailedCapture(paymentId, after);
+        }
         return new Outcome(after, answer.kind() != CaptureResult.Kind.UNRESOLVED);
     }
 
@@ -226,10 +236,24 @@ public class SettlementService {
                     result = null;
                 }
                 if (result != null && result.kind() == AuthorizationResult.Kind.CAPTURED) {
-                    // The authorization was captured already: verify that capture from the order.
+                    // The authorization was captured already: verify that capture from the order. A read planned
+                    // before another worker recorded that capture is stale; it must not touch the settled attempt.
                     AuthorizationResult captured = result;
-                    transaction.executeWithoutResult(status -> payments.recordAuthorization(paymentId,
-                            captured.authorizationReference(), true));
+                    boolean stillOpen = Boolean.TRUE.equals(transaction.execute(status -> {
+                        PaymentRecord current = payments.lock(paymentId).orElseThrow();
+                        if (!awaitsAuthorization(current)) {
+                            if (lease != null) {
+                                payments.releaseCaptureLease(paymentId, lease);
+                            }
+                            return false;
+                        }
+                        payments.recordAuthorization(paymentId, captured.authorizationReference(), true);
+                        return true;
+                    }));
+                    if (!stillOpen) {
+                        log.info("Ignored a stale authorization answer for payment {}: already settled", paymentId);
+                        return new Round(new Outcome(payments.find(paymentId).orElseThrow(), true), false);
+                    }
                     return new Round(queryOrderAfterCapture(paymentId, payment, lease), false);
                 }
                 AuthorizationResult answer = result;
@@ -266,11 +290,7 @@ public class SettlementService {
                     // An authorized order is never "not approved" again; keep it for reconciliation.
                     result = CaptureResult.unresolved(result.captureReference());
                 }
-                Outcome outcome = applyCapture(paymentId, result, Step.CAPTURE_AUTH, lease);
-                if (result.kind() == CaptureResult.Kind.FAILED && outcome.payment().status() == PaymentStatus.FAILED) {
-                    releaseAfterFailedCapture(paymentId, payment);
-                }
-                return new Round(outcome, false);
+                return new Round(applyCapture(paymentId, result, Step.CAPTURE_AUTH, lease), false);
             }
             case VOID -> {
                 return new Round(voidAuthorization(paymentId, payment, lease), false);
@@ -380,7 +400,8 @@ public class SettlementService {
     private PaymentRecord applyAuthorization(UUID paymentId, AuthorizationResult result, Step step) {
         PaymentRecord payment = payments.lock(paymentId).orElseThrow();
         PaymentStatus from = payment.status();
-        if (!from.open()) {
+        if (!awaitsAuthorization(payment)) {
+            // Settled, or a capture is already pending or known: an authorization answer can no longer change it.
             return payment;
         }
         if (result == null) {
@@ -420,6 +441,16 @@ public class SettlementService {
             }
         }
         return payments.find(paymentId).orElseThrow();
+    }
+
+    /**
+     * True while an escrow attempt still waits for its authorization outcome: open, not the winner, and without a
+     * capture. Answers from an authorize or an authorization read are applied only then (review of #139, P0).
+     */
+    private static boolean awaitsAuthorization(PaymentRecord payment) {
+        return (payment.status() == PaymentStatus.PAYER_ACTION_REQUIRED
+                || payment.status() == PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION)
+                && !payment.winner() && payment.pspCaptureReference() == null;
     }
 
     /** Closes unapproved attempts whose hold ended. Nothing was captured for them, so nothing moved. */
@@ -623,6 +654,12 @@ public class SettlementService {
             log.error("Payment {} captured {} {} but expected {} {}; kept for reconciliation", payment.paymentId(),
                     result.amountMinor(), result.currency(), payment.amountMinor(), payment.currency());
             payments.unknown(payment.paymentId(), FailureCause.AMOUNT_MISMATCH, result.captureReference());
+            return;
+        }
+        if (payment.winner()) {
+            // Reapplying this payment's own winning capture changes nothing: no second event, never a refund.
+            log.info("Payment {} already won order {}; capture answer ignored", payment.paymentId(),
+                    payment.purposeRefId());
             return;
         }
         boolean winner = !payments.hasWinner(payment.purpose(), payment.purposeRefId());

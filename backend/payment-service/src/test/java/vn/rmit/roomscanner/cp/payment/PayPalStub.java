@@ -55,6 +55,9 @@ final class PayPalStub {
     volatile Authorize authorize = Authorize.CREATED;
     /** Void behaviour: {@code OK}, or {@code ERROR} (500, no answer). */
     volatile String voidBehaviour = "OK";
+    /** Delays the next authorization read once, answering with the state PayPal holds after the delay. */
+    volatile long authorizationReadDelayMillis = 0;
+    volatile java.util.concurrent.CountDownLatch authorizationReadStarted = new java.util.concurrent.CountDownLatch(1);
     /** Order ID → intent of its create request. */
     final Map<String, String> intents = new ConcurrentHashMap<>();
     /** Authorization ID → authorization, as PayPal holds it. */
@@ -97,6 +100,8 @@ final class PayPalStub {
         capture = Capture.COMPLETED;
         authorize = Authorize.CREATED;
         voidBehaviour = "OK";
+        authorizationReadDelayMillis = 0;
+        authorizationReadStarted = new java.util.concurrent.CountDownLatch(1);
         tokenDelayMillis = 0;
         refund = "COMPLETED";
         omitPayerInCapture = false;
@@ -182,6 +187,12 @@ final class PayPalStub {
             } else if (method.equals("POST") && path.matches("/v2/payments/authorizations/[^/]+/void")) {
                 voidAuthorization(exchange, path.split("/")[4]);
             } else if (method.equals("GET") && path.startsWith("/v2/payments/authorizations/")) {
+                long delay = authorizationReadDelayMillis;
+                if (delay > 0) {
+                    authorizationReadDelayMillis = 0;
+                    authorizationReadStarted.countDown();
+                    Thread.sleep(delay); // a slow read: it answers with PayPal's state after the delay
+                }
                 ObjectNode found = authorizations.get(path.substring("/v2/payments/authorizations/".length()));
                 send(exchange, found == null ? 404 : 200, found == null ? "{\"name\":\"RESOURCE_NOT_FOUND\"}"
                         : found.toString());

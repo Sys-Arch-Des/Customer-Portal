@@ -243,7 +243,8 @@ public class PaymentRepository {
                             authorized_at = CASE WHEN ? THEN coalesce(authorized_at, now()) ELSE authorized_at END,
                             status = CASE WHEN ? THEN 'PAYER_ACTION_REQUIRED' ELSE 'UNKNOWN_REQUIRES_RECONCILIATION' END,
                             failure_code = NULL, failure_message = NULL, updated_at = now()
-                        WHERE payment_id = ?""")
+                        WHERE payment_id = ? AND NOT winner AND psp_capture_reference IS NULL
+                          AND status IN ('PAYER_ACTION_REQUIRED', 'UNKNOWN_REQUIRES_RECONCILIATION')""")
                 .params(authorizationReference, confirmed, confirmed, paymentId).update();
     }
 
