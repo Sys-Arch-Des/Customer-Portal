@@ -19,10 +19,21 @@ class PaymentStatusTests {
 
     @Test
     void finalStatesNeverMoveOnPayNow() {
-        for (PaymentStatus closed : EnumSet.of(PaymentStatus.SUCCEEDED, PaymentStatus.FAILED, PaymentStatus.EXPIRED)) {
+        for (PaymentStatus closed : EnumSet.of(PaymentStatus.FAILED, PaymentStatus.EXPIRED, PaymentStatus.REFUNDED,
+                PaymentStatus.REFUND_FAILED)) {
             assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(closed::canMoveTo)).isEmpty();
             assertThat(closed.open()).isFalse();
         }
+    }
+
+    @Test
+    void aSucceededPaymentCanOnlyStartARefund() {
+        // M2-30: the winner of a booking PP rejected is refunded once (contract §8.6).
+        assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(PaymentStatus.SUCCEEDED::canMoveTo))
+                .containsExactly(PaymentStatus.REFUND_PENDING);
+        assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(PaymentStatus.REFUND_PENDING::canMoveTo))
+                .containsExactlyInAnyOrder(PaymentStatus.REFUNDED, PaymentStatus.REFUND_FAILED);
+        assertThat(PaymentStatus.SUCCEEDED.open()).isFalse();
     }
 
     @Test

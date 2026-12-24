@@ -18,6 +18,12 @@ spring:
     deserialization:
       # 1.5 rooms is an error, not 1 room.
       accept-float-as-int: false
+  task:
+    scheduling:
+      # PP-04 submission, resends, reconciliation, refunds and PP-10 resends each get a thread, so a slow call in one
+      # job does not delay the others.
+      pool:
+        size: 5
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:

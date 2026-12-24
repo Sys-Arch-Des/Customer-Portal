@@ -24,14 +24,19 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: rating-service
+      # Machine 4 grants CP consumer groups under the rs.cp. prefix only.
+      group-id: rs.cp.rating
       auto-offset-reset: earliest
       enable-auto-commit: false
+    listener:
+      ack-mode: record
   data:
     redis:
       # Rating cache Redis
       host: ${RATING_CACHE_REDIS_HOST:localhost}
       port: ${RATING_CACHE_REDIS_PORT:6382}
+      connect-timeout: 500ms
+      timeout: 500ms
 
 eureka:
   client:
