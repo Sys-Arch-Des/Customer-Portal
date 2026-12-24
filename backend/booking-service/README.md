@@ -25,16 +25,34 @@ Each item contains `orderId`, `orderStatus`, `bookingId` (the PP reference),
 have a null booking ID, display `REJECTED` and retain the compensation state in
 `orderStatus`. Unpaid and unsettled orders have no entry.
 
+For `PAYMENT_VERIFIED`, `BOOKING_SUBMISSION_PENDING` and `RECONCILIATION_REQUIRED`,
+the payment return page in [M2-42](https://github.com/Sys-Arch-Des/Customer-Portal/pull/141)
+reads HTTP-29 and uses its verified booking reference to fetch HTTP-21
+(`GET /api/v1/bookings/{orderId}`). This shows payment and order progress
+before PP decides. HTTP-20 does not put an undecided order in a review group.
+
 Under CP §8.10, eligible approved or completed stays become `NOT_REVIEWED`
 once the PP instant is reached and no active review exists. Otherwise pending
 and approved stays before property-local checkout are `PENDING_AND_ACTIVE`.
-All others are `PAST`. A missing zone uses UTC+7 for the VN/TH catalogue.
+All others are `PAST`. A missing or unreadable zone uses UTC+7 for that
+VN/TH stay only. An unreadable zone logs a warning with the CP order ID.
 
-Booking reads its latest reservation snapshots and makes at most one
-[internal Rating request](../rating-service/README.md#active-reviews-for-booking)
-per page. The default destination is `http://rating-service` through Eureka.
-An unavailable Rating service returns retryable 503 with `Retry-After: 10`.
-Deploy Rating before Booking. No new topics or migrations are required.
+### Booking to Rating read (BE-U02 decision pending)
+
+The CP contract specifies Kafka for internal communication. This PR proposes
+a synchronous exception for HTTP-20, pending team confirmation on
+[#56](https://github.com/Sys-Arch-Des/Customer-Portal/issues/56).
+Booking calls [POST /internal/v1/reviews/active-stays](../rating-service/README.md#active-reviews-for-booking)
+through Eureka at `http://rating-service` once per page with eligible candidates.
+Pages without candidates skip the call. The Gateway does not expose this route.
+
+Rating owns active reviews. Reading its current state lets a just-archived
+review become eligible again without waiting for a second projection.
+The trade-off is availability. If the lookup fails, Booking returns retryable
+503 with `Retry-After: 10` rather than guessing which stays are unreviewed.
+Deploy Rating before Booking. If the team requires Kafka here, the alternative
+is to publish review creation and archive events and maintain a replayable
+projection in Booking. CP-01 reservation evidence still travels over Kafka.
 
 ## HTTP-18 · quote and hold
 

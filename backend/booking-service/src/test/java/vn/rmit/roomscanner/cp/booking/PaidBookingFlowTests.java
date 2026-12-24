@@ -200,6 +200,26 @@ class PaidBookingFlowTests {
     // ---------------------------------------------------------------- PP-04 accepted, then CP-01
 
     @Test
+    void unreadablePropertyZonePreservesThePageAndCursor() throws Exception {
+        Order older = paidOrder();
+        pay(older);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(older)), "older stay accepted");
+        Order recent = paidOrder(older.customer());
+        pay(recent);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(recent)), "recent stay accepted");
+        jdbc.update("UPDATE booking_order SET pp_property_time_zone = 'Vietnam' WHERE booking_id = ?::uuid", recent.id());
+
+        String path = "/api/v1/bookings";
+        JsonNode together = data(perform(get(path).headers(as(older.customer()))));
+        assertThat(together.path("items")).hasSize(2);
+        JsonNode first = data(perform(get(path).headers(as(older.customer())).param("limit", "1")));
+        assertThat(first.at("/items/0/orderId").asText()).isEqualTo(recent.id());
+        assertThat(first.path("nextCursor").asText()).isEqualTo(recent.id());
+        JsonNode next = data(perform(get(path).headers(as(older.customer())).param("cursor", recent.id())));
+        assertThat(next.at("/items/0/orderId").asText()).isEqualTo(older.id());
+    }
+
+    @Test
     void listOwnBookingsChecksActiveReviewsAndPaginatesWithoutLeakingAnotherCustomer() throws Exception {
         String path = "/api/v1/bookings";
         Order order = paidOrder();

@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -19,6 +21,10 @@ import vn.rmit.roomscanner.cp.booking.repository.OrderRepository.Stay;
 /** HTTP-20, contract §8.10. Booking owns the reservation snapshot, Rating owns active reviews. */
 @Service
 public class BookingList {
+    private static final Logger log = LoggerFactory.getLogger(BookingList.class);
+    // Both M2 property countries (VN and TH) use UTC+7.
+    private static final ZoneId DEFAULT_PROPERTY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+
     public record Page(List<Item> items, UUID nextCursor) {}
     public record Item(UUID orderId, String bookingId, String orderStatus, String bookingStatus, String platformId,
                        String providerId, String providerName, LocalDate checkIn, LocalDate checkOut,
@@ -91,6 +97,16 @@ public class BookingList {
                 && !now.isBefore(stay.reviewEligibleFrom().toInstant());
     }
 
+    private static ZoneId propertyZone(Stay stay) {
+        if (stay.propertyTimeZone() == null) return DEFAULT_PROPERTY_ZONE;
+        try {
+            return ZoneId.of(stay.propertyTimeZone());
+        } catch (DateTimeException invalidZone) {
+            log.warn("Invalid property time zone for order {}. Using {}.", stay.orderId(), DEFAULT_PROPERTY_ZONE);
+            return DEFAULT_PROPERTY_ZONE;
+        }
+    }
+
     static Item item(Stay stay, Instant now, boolean reviewed) {
         boolean accepted = "BOOKING_ACCEPTED".equals(stay.orderStatus());
         String status = accepted ? ReservationSnapshots.customerStatus(stay.reservationStatus()) : "REJECTED";
@@ -98,13 +114,7 @@ public class BookingList {
         if (eligible(stay, now) && !reviewed) {
             group = "NOT_REVIEWED";
         } else if (accepted && ("PENDING".equals(stay.reservationStatus()) || "APPROVED".equals(stay.reservationStatus()))) {
-            try {
-                // Both M2 property countries (VN and TH) use UTC+7 when the optional zone is absent.
-                ZoneId zone = ZoneId.of(stay.propertyTimeZone() == null ? "Asia/Ho_Chi_Minh" : stay.propertyTimeZone());
-                if (now.atZone(zone).toLocalDate().isBefore(stay.checkOut())) group = "PENDING_AND_ACTIVE";
-            } catch (DateTimeException invalidZone) {
-                throw BookingException.unavailable("SERVICE_UNAVAILABLE", "Property time zone is unavailable.");
-            }
+            if (now.atZone(propertyZone(stay)).toLocalDate().isBefore(stay.checkOut())) group = "PENDING_AND_ACTIVE";
         }
         return new Item(stay.orderId(), stay.bookingId(), stay.orderStatus(), status, stay.platformId(),
                 stay.providerId(), stay.providerName(), stay.checkIn(), stay.checkOut(), stay.reservationStatus(),
