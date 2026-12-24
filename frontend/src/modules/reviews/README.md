@@ -8,7 +8,8 @@
 - From **My reviews** at `/reviews/me` (HTTP-26), choose **Write a review** at
   `/reviews/new`. Choose an eligible stay, rate it and optionally add category
   scores, up to two presets per category (HTTP-24) and a comment of up to
-  1,000 words. Publishing (HTTP-25) returns to the active list.
+  1,000 words and 20,000 Unicode code points. Both limits apply to new and
+  edited comments. Publishing (HTTP-25) returns to the active list.
 - **Edit review** preloads the saved scores and selections. Clearing a comment
   sends null. Clearing a category removes it from the replacement array.
   **Archive review** asks for confirmation before DELETE (HTTP-27).

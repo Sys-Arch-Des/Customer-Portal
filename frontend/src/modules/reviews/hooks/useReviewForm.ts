@@ -5,6 +5,8 @@ import {
 } from '../services/reviewService';
 import { eligible, starGroup, togglePreset, wordCount, type ReviewStay } from './reviewRules';
 
+export const MAX_COMMENT_CODE_POINTS = 20_000;
+
 export type ReviewTarget =
   | { stay: ReviewStay; review?: never; onSaved: () => void }
   | { review: MyReview; stay?: never; onSaved: (review: MyReview) => void };
@@ -35,7 +37,10 @@ export function useReviewForm(target: ReviewTarget) {
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
   const words = wordCount(comment);
-  const canSave = !saving && !blocked && overall !== null && words <= 1000
+  const characters = Array.from(comment.trim()).length;
+  const tooLong = characters > MAX_COMMENT_CODE_POINTS;
+  const commentInvalid = words > 1000 || tooLong;
+  const canSave = !saving && !blocked && overall !== null && !commentInvalid
     && (!target.stay || eligible(target.stay));
 
   function rate(category: ReviewCategory, score: number | null) {
@@ -83,5 +88,6 @@ export function useReviewForm(target: ReviewTarget) {
     }
   }
 
-  return { overall, setOverall, comment, setComment, words, ratings, rate, toggle, error, blocked, saving, canSave, save };
+  return { overall, setOverall, comment, setComment, words, tooLong, commentInvalid,
+    ratings, rate, toggle, error, blocked, saving, canSave, save };
 }
