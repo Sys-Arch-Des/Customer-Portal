@@ -26,7 +26,9 @@ import vn.rmit.roomscanner.cp.payment.repository.RefundRepository.Status;
 /**
  * Refunds a booking's winning capture once, after PP definitively rejected the order (contract §8.6, M2-30).
  *
- * <p>Only Booking calls this, for the winner of its own order, with the full captured amount. The refund row is
+ * <p>A late extra success of an order is returned the same way by Payment itself ({@link #compensateLate}).
+ *
+ * <p>Only Booking calls {@link #refund}, for the winner of its own order, with the full captured amount. The refund row is
  * committed before PayPal is called, and PayPal receives {@code cp-<operationId>} as {@code PayPal-Request-Id}, so a
  * retry after a timeout or a crash returns PayPal's first refund instead of a second one. A different
  * {@code operationId} for the same payment is refused.
@@ -37,6 +39,7 @@ public class RefundService {
     private static final Logger log = LoggerFactory.getLogger(RefundService.class);
     private static final Pattern OPERATION_ID = Pattern.compile("[A-Za-z0-9_.:-]{8,80}");
     private static final java.util.Set<String> REASONS = java.util.Set.of("BOOKING_REJECTED");
+    public static final String LATE_SUCCESS = "LATE_SUCCESS_REQUIRES_COMPENSATION";
 
     private final PaymentRepository payments;
     private final RefundRepository refunds;
@@ -56,7 +59,32 @@ public class RefundService {
 
     public Refund refund(UUID paymentId, RefundRequest request) {
         validate(request);
-        Claim claim = transaction.execute(status -> claim(paymentId, request));
+        return run(paymentId, transaction.execute(status -> claim(paymentId, request)));
+    }
+
+    /**
+     * Returns a late extra success (M2-31, contract §8.4 late-success rules 2 and 4). SettlementService created the
+     * refund row in the transaction that recorded the charge; this asks PayPal, again with the same request ID until
+     * PayPal answers definitively. Called by {@link ReconciliationSweep}.
+     */
+    public Refund compensateLate(UUID paymentId) {
+        Claim claim = transaction.execute(status -> {
+            PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+            RefundRecord refund = refunds.lockByPayment(paymentId).orElseThrow();
+            if (!LATE_SUCCESS.equals(refund.reasonCode()) || payment.winner()) {
+                throw new IllegalStateException("Payment " + paymentId + " has no late-success refund");
+            }
+            return new Claim(payment, refund);
+        });
+        return run(paymentId, claim);
+    }
+
+    /** The operation ID of the one refund of a late extra success. */
+    public static String lateOperationId(UUID paymentId) {
+        return "late-" + paymentId + "-v1";
+    }
+
+    private Refund run(UUID paymentId, Claim claim) {
         RefundRecord refund = claim.refund();
         if (refund.status() != Status.PENDING) {
             return view(refund.status(), refund);
