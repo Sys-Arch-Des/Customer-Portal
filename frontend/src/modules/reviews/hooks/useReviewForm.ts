@@ -39,7 +39,8 @@ export function useReviewForm(target: ReviewTarget) {
   const pending = useRef(false);
   const words = wordCount(comment);
   const characters = Array.from(comment.trim()).length;
-  const commentInvalid = words > 1000 || characters > MAX_COMMENT_CODE_POINTS;
+  const tooLong = characters > MAX_COMMENT_CODE_POINTS;
+  const commentInvalid = words > 1000 || tooLong;
   const canSave = !saving && !blocked && overall !== null && !commentInvalid
     && (!target.stay || eligible(target.stay));
 
@@ -88,6 +89,6 @@ export function useReviewForm(target: ReviewTarget) {
     }
   }
 
-  return { overall, setOverall, comment, setComment, words, characters, commentInvalid,
+  return { overall, setOverall, comment, setComment, words, tooLong, commentInvalid,
     ratings, rate, toggle, error, blocked, saving, canSave, save };
 }
