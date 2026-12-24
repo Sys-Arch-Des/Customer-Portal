@@ -246,6 +246,9 @@ class CancellationFlowTests {
         assertThat(jdbc.queryForMap("SELECT last_pp_outcome_version, return_payout_status FROM booking_order "
                 + "WHERE booking_id = ?::uuid", order.id())).containsEntry("last_pp_outcome_version", 3L)
                 .containsEntry("return_payout_status", "PENDING");
+        assertThat(jdbc.queryForObject("SELECT pp_property_time_zone FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).as("the PP-05 reply has no propertyTimeZone: the stored one stays")
+                .isEqualTo("Asia/Ho_Chi_Minh");
         assertThat(statusEvents(order)).extracting(event -> event.path("status").asText() + "/"
                 + event.path("returnStatus").asText(null) + "/v" + event.path("reservationVersion").asLong())
                 .containsExactly("CONFIRMED/NOT_REQUIRED/v2", "CANCELLED/PENDING/v3");

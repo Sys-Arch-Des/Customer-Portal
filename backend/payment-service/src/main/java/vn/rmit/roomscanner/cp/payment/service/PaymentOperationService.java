@@ -430,15 +430,22 @@ public class PaymentOperationService {
         if (operation.amountMinor() <= 0 || operation.amountMinor() > captured) {
             return Check.stop(Outcome.finish(Status.FAILED, null, AMOUNT_EXCEEDS_CAPTURE));
         }
-        if (payment.status() == PaymentStatus.CAPTURED_HELD && capability != Capability.REFUND) {
-            // Escrow funds are still in the platform account: they go back by REFUND of the capture, never by a
-            // payout from the provider's account (ESCROW.md rule 4, M2-41).
+        if (payment.escrow() && capability != Capability.REFUND) {
+            // Escrow funds stay in the platform account until released: they go back by REFUND of the capture,
+            // never by a payout from the provider's account (ESCROW.md rule 4, M2-41). This also holds after a
+            // refused refund (REFUND_FAILED), because the funds are still held.
             return Check.stop(Outcome.finish(Status.UNSUPPORTED, null, ESCROW_REFUND_ONLY));
         }
-        boolean paid = payment.status() == PaymentStatus.SUCCEEDED || payment.status() == PaymentStatus.CAPTURED_HELD;
-        if (!paid || refunds.lockByPayment(payment.paymentId()).isPresent()
-                || operations.otherReturn(payment.paymentId(), operation.operationId())) {
-            // M2-30 rejection refund, a full refund, or another REFUND/RETURN_PAYOUT already returned the money.
+        // REFUND_FAILED: an earlier full refund (M2-30 or PP-09) was refused by PayPal, so no money went back and
+        // PP may still return it under a new operationId. A FAILED payment_refund row likewise returned nothing.
+        boolean returnable = payment.status() == PaymentStatus.SUCCEEDED
+                || payment.status() == PaymentStatus.CAPTURED_HELD
+                || payment.status() == PaymentStatus.REFUND_FAILED;
+        boolean rejectionRefund = refunds.lockByPayment(payment.paymentId())
+                .filter(refund -> refund.status() != RefundRepository.Status.FAILED).isPresent();
+        if (!returnable || rejectionRefund || operations.otherReturn(payment.paymentId(), operation.operationId())) {
+            // An M2-30 rejection refund, a full refund, or another REFUND/RETURN_PAYOUT returned the money or may
+            // still return it.
             return Check.stop(Outcome.finish(Status.FAILED, null, ALREADY_RETURNED));
         }
         return new Check(null, payment, null);
@@ -540,6 +547,10 @@ public class PaymentOperationService {
         if (check.stop() != null) {
             return check.stop();
         }
+        // An earlier POST of this operation was sent and its outcome is unknown (timeout, 5xx, 409 or 429): its batch
+        // may exist. Only then is a 4xx on the repeated POST not definitive.
+        boolean repeated = operation.pspBatchReference() == null
+                && operation.status() == Status.UNKNOWN_REQUIRES_RECONCILIATION;
         PayoutResult result;
         try {
             result = operation.pspBatchReference() != null
@@ -556,7 +567,22 @@ public class PaymentOperationService {
                     unavailable.getMessage());
             return Outcome.open(Status.UNKNOWN_REQUIRES_RECONCILIATION);
         }
+        if (repeated && result.batchReference() == null
+                && (result.kind() == PayoutResult.Kind.FAILED || result.kind() == PayoutResult.Kind.NOT_PERMITTED)) {
+            // D19: the first POST may have created a paid batch that this refusal does not show. Stay open: the sweep
+            // repeats the same sender_batch_id, PayPal's duplicate refusal links the first batch (Payouts v1 has no
+            // lookup by sender_batch_id), and that batch is read with GET /v1/payments/payouts/{batchId}.
+            log.warn("Return payout {}: repeated POST refused ({}) without a batch link; kept for reconciliation",
+                    operation.operationId(), result.failureCode());
+            return Outcome.open(Status.UNKNOWN_REQUIRES_RECONCILIATION);
+        }
         return switch (result.kind()) {
+            // §8.8: the provider's PayPal app may not send payouts. This first POST created nothing.
+            case NOT_PERMITTED -> {
+                log.warn("Return payout {}: PayPal refused the provider app ({}); unsupported",
+                        operation.operationId(), result.failureCode());
+                yield Outcome.finish(Status.UNSUPPORTED, null, CAPABILITY_NOT_ENABLED);
+            }
             case SUCCEEDED -> Outcome.finish(Status.SUCCEEDED,
                     result.itemReference() != null ? result.itemReference() : result.batchReference(), null)
                     .withBatch(result.batchReference());

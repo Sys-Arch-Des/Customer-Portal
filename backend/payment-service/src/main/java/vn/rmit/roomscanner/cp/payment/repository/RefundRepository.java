@@ -92,11 +92,15 @@ public class RefundRepository {
         }
     }
 
-    /** {@code SUCCEEDED | CAPTURED_HELD → REFUND_PENDING} on the first refund request (CAPTURED_HELD: M2-41). */
+    /**
+     * {@code SUCCEEDED | CAPTURED_HELD → REFUND_PENDING} on the first refund request (CAPTURED_HELD: M2-41), or
+     * {@code REFUND_FAILED → REFUND_PENDING} when a new PP-09 full refund follows one PayPal refused (M2-40): no
+     * money went back, so the new one may end {@code REFUNDED}.
+     */
     public void markRefundPending(UUID paymentId) {
         db.sql("""
                 UPDATE payment_transaction SET status = 'REFUND_PENDING', updated_at = now()
-                WHERE payment_id = ? AND status IN ('SUCCEEDED', 'CAPTURED_HELD')
+                WHERE payment_id = ? AND status IN ('SUCCEEDED', 'CAPTURED_HELD', 'REFUND_FAILED')
                 """).param(paymentId).update();
     }
 }
