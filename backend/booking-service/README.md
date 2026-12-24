@@ -94,7 +94,44 @@ job still releases the hold at `expiresAt`.
 A quote with an open order cannot be released here (`409 ORDER_IN_PROGRESS`): closing an order depends on its
 payment attempts (M2-31). After Payment refused the checkout the order is closed, and the route returns the hold status.
 
-## Physical data model (`booking_db`, Flyway V2)
+## PP-04 · paid booking, PP-06b, CP-01 and the one refund (M2-30)
+
+Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M01, M02.
+
+1. **Winner → PP-04.** Payment's `payment.attempt.succeeded` (`rs.cp.payment.events`, M2-19) is checked against the
+   order (customer, provider, amount, currency, `SUCCEEDED`, capture ID). In one transaction with the inbox row the
+   order moves `PAYMENT_PENDING → PAYMENT_VERIFIED → BOOKING_SUBMISSION_PENDING` and one PP-04 is queued
+   (`partner_request` CREATE_BOOKING, `PENDING`). A second event for the order changes nothing; a success for a
+   closed order or a second winner is M2-31.
+2. **Submission.** The submitter reads the customer's current email from Identity
+   (`GET /internal/v1/customers/{id}/contact`, outside any lock; an outage waits `identity-retry`), then sends
+   `booking.create.request` through the outbox keyed by `orderId` with `idempotencyKey booking-<orderId>-v1`.
+   `customerName` is `null` (CP collects no name; PP v0.6 §4.5 allows it), `baseAmount` is the quoted total.
+   The stored payload is resent unchanged, with the same correlationId (D1: 1 + 3 sends, 5 s).
+3. **Decision.** `ACCEPTED` adopts the reservation (`BOOKING_ACCEPTED`, quote `CONVERTED`). A stored rejection code
+   (`QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_MISMATCH`, `QUOTE_ALREADY_USED`, `PAYMENT_MISMATCH`,
+   `CAPTURE_ALREADY_USED`, `ROOM_NOT_FOUND`) moves to `BOOKING_REJECTED → COMPENSATION_PENDING`. A retryable envelope
+   error waits for the resend; any other envelope error, another code or no reply after every send is
+   `RECONCILIATION_REQUIRED`.
+4. **Reconciliation.** PP-06b `booking.lookup.request` (`platformId`, `customerId`, `orderId`) with backoff from
+   `reconcile-backoff` to `reconcile-max`. `UNKNOWN` resends the same PP-04, which replays a stored decision or is
+   decided now. `UNKNOWN` or a timeout never refunds.
+5. **CP-01.** `booking.outcome.changed` on `rs.pp.booking.outcome`, the PP-04 accepted reply and the PP-06b
+   `BookingSummary` go through one rule: applied only when `reservationVersion` is newer than
+   `last_pp_outcome_version`, and only if platform, customer, provider, branch and `bookingId` match. A first CP-01
+   also settles an order still waiting for its PP-04 reply. In the same transaction Booking writes, on
+   `rs.cp.booking.events` keyed by PP's `bookingId`:
+   - `booking.status.changed` (§8.16) when the customer-facing status becomes `CONFIRMED` (PP `APPROVED`) or
+     `CANCELLED` (`CANCELLED_BY_*`); no contact data;
+   - `booking.review.eligibility.changed` for every applied snapshot, which Rating stores in `review_eligibility`.
+6. **One refund.** `refund-<orderId>-v1` to Payment `POST /internal/v1/booking-payments/{paymentId}/refunds`, full
+   captured amount. `PENDING` or no answer retries with the same operation and backoff; `SUCCEEDED` →
+   `COMPENSATED`, `FAILED` → `COMPENSATION_FAILED` with Payment's `failureCode`.
+
+D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
+status event carries `providerName: null` until then.
+
+## Physical data model (`booking_db`, Flyway V2, V3)
 
 | Table | Purpose |
 | --- | --- |
@@ -102,7 +139,13 @@ payment attempts (M2-31). After Payment refused the checkout the order is closed
 | `booking_order` | ERD order with quote snapshot, `fulfilment_route`, `payment_id` and order status CHECK of §8.10 |
 | `booking_status_history` | Every order status change; unique `(source_channel, source_message_id)` for PP events |
 | `idempotency_record` | HTTP-19 key, request hash, order and replayable response |
-| `partner_request` | Every PP-08 and PP-10 request, its attempts, last error and reply time |
+| `partner_request` | Every PP-08, PP-10, PP-04 and PP-06b request, its attempts, last error and reply time |
+
+V3 (M2-30) adds to `booking_order` the winning payment (`payment_capture_reference`, `payment_merchant_reference`,
+`gateway_amount_minor`, `gateway_currency`, `paid_at`), the reservation snapshot (`pp_review_eligibility`,
+`pp_review_eligible_from`, `pp_property_time_zone`), reconciliation (`reconcile_next_at`, `reconcile_attempts`), the
+refund (`rejection_code`, `compensation_operation_id`, `compensation_reference`, `compensation_failure`,
+`compensation_next_at`, `compensation_attempts`) and D26 names on quote and order.
 
 Differences from the ERD page "CP · Booking", to be applied with M2-26: the new `booking_quote` table (the ERD keeps
 quote fields only on the order), `partner_request.quote_request_id` (quote requests precede the order),
@@ -122,9 +165,15 @@ compensation, because an unknown PP-04 outcome is never refunded.
 | `cp.booking.platform-id` | `platform-14` | `CP_PLATFORM_ID` |
 | `cp.booking.payment.base-url` | `http://payment-service` | `PAYMENT_SERVICE_URL`; resolved through Eureka |
 | `cp.booking.release.resend-after` / `max-attempts` | `5s` / `4` | PP-10 resend policy |
+| `cp.booking.submission.resend-after` / `max-attempts` | `5s` / `4` | PP-04 and PP-06b resend policy (D1) |
+| `cp.booking.submission.reconcile-backoff` / `reconcile-max` | `10s` / `5m` | PP-06b rounds, doubling |
+| `cp.booking.submission.identity-retry` | `10s` | Wait after Identity gave no email |
+| `cp.booking.compensation.backoff` / `max-backoff` / `lease` | `10s` / `5m` / `1m` | Refund retries |
+| `cp.booking.identity.base-url` | `http://identity-service` | Resolved through Eureka |
 
 ## Verification
 
 Run `mvn -B -pl booking-service -am verify` from `backend` with JDK 21 and Docker. `BookingFlowTests` starts
 PostgreSQL (with `infra/postgres/init-shared.sh`) and Kafka 4.1.1 containers. A listener plays PP Booking on
-`rs.pp.booking.request`, and a local HTTP server plays the Payment endpoint.
+`rs.pp.booking.request`, and a local HTTP server plays the Payment endpoint. `PaidBookingFlowTests` (M2-30) adds
+Payment's winner event, PP-04/PP-06b answers, CP-01 events and local Payment (checkout, refunds) and Identity stubs.

@@ -47,6 +47,9 @@ final class PayPalStub {
     volatile Capture capture = Capture.COMPLETED;
     volatile long slowMillis = 1_500;
     volatile long tokenDelayMillis = 0;
+    /** Refund behaviour: COMPLETED, PENDING, ERROR (500), IN_PROGRESS (409) or a PayPal issue code answered with 422. */
+    volatile String refund = "COMPLETED";
+    private final Map<String, String> refundedByRequestId = new ConcurrentHashMap<>();
 
     PayPalStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -64,6 +67,7 @@ final class PayPalStub {
         createStatus = 201;
         capture = Capture.COMPLETED;
         tokenDelayMillis = 0;
+        refund = "COMPLETED";
     }
 
     long count(String method, String pathPrefix) {
@@ -104,6 +108,8 @@ final class PayPalStub {
                 createOrder(exchange, requestId, body);
             } else if (method.equals("POST") && path.matches("/v2/checkout/orders/[^/]+/capture")) {
                 captureOrder(exchange, requestId, path.split("/")[4]);
+            } else if (method.equals("POST") && path.matches("/v2/payments/captures/[^/]+/refund")) {
+                refundCapture(exchange, requestId, path.split("/")[4]);
             } else if (method.equals("GET") && path.startsWith("/v2/payments/captures/")) {
                 ObjectNode found = captures.get(path.substring("/v2/payments/captures/".length()));
                 send(exchange, found == null ? 404 : 200, found == null ? "{\"name\":\"RESOURCE_NOT_FOUND\"}"
@@ -185,6 +191,32 @@ final class PayPalStub {
                 send(exchange, 201, reply);
             }
         }
+    }
+
+    private void refundCapture(HttpExchange exchange, String requestId, String captureId) throws IOException {
+        String replay = refundedByRequestId.get(requestId);
+        if (replay != null) {
+            send(exchange, 201, replay);
+            return;
+        }
+        String behaviour = refund;
+        if (behaviour.equals("ERROR")) {
+            send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
+            return;
+        }
+        if (behaviour.equals("IN_PROGRESS")) {
+            send(exchange, 409, "{\"name\":\"RESOURCE_CONFLICT\",\"details\":[{\"issue\":\"PREVIOUS_REQUEST_IN_PROGRESS\"}]}");
+            return;
+        }
+        if (!behaviour.equals("COMPLETED") && !behaviour.equals("PENDING")) {
+            send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":\"" + behaviour + "\"}]}");
+            return;
+        }
+        String reply = "{\"id\":\"REF-" + captureId + "\",\"status\":\"" + behaviour + "\"}";
+        if (behaviour.equals("COMPLETED")) {
+            refundedByRequestId.put(requestId, reply); // PayPal replays a final refund for the same request ID
+        }
+        send(exchange, 201, reply);
     }
 
     private static void send(HttpExchange exchange, int status, String body) throws IOException {

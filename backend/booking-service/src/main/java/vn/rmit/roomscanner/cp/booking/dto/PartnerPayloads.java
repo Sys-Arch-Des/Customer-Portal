@@ -21,7 +21,7 @@ public final class PartnerPayloads {
                              String branchId, String roomId, LocalDate checkIn, LocalDate checkOut, Integer quantity,
                              Integer adults, Integer children, String membership, String discountPackageId,
                              Money subtotalAmount, Money discountAmount, Money totalAmount, Instant expiresAt,
-                             String inventoryHoldStatus) {
+                             String inventoryHoldStatus, String providerName, String roomName) {
     }
 
     /** {@code booking.quote.release.request}. */
@@ -31,5 +31,44 @@ public final class PartnerPayloads {
 
     /** {@code booking.quote.release.response} data: {@code HELD|CONVERTED|EXPIRED|RELEASED}. */
     public record ReleaseReply(String quoteId, String holdStatus) {
+    }
+
+    /** {@code booking.create.request} (PP-04, contract §8.5): the single shared shape, payment fields at the top. */
+    public record CreateBookingRequest(String orderId, String quoteId, String quoteRequestId, String customerId,
+                                       String customerName, String customerEmail, String platformId,
+                                       String providerId, String branchId, String roomId, String membership,
+                                       LocalDate checkIn, LocalDate checkOut, int quantity, int adults, int children,
+                                       Money totalAmount, String paymentProvider, String cpPaymentId,
+                                       String paymentStatus, String captureReference, String merchantReference,
+                                       Money baseAmount, Money gatewayAmount, String fxQuoteId, String fxRate,
+                                       Instant paidAt, String idempotencyKey) {
+    }
+
+    /** {@code booking.lookup.request} (PP-06b): reconciliation of one order only. */
+    public record LookupRequest(String platformId, String customerId, String orderId) {
+    }
+
+    /**
+     * A reservation snapshot: the PP-04 accepted reply, a PP-06b {@code BookingSummary} or a CP-01 payload. PP-04 and
+     * PP-06b name the status {@code bookingStatus}, CP-01 names it {@code status}.
+     */
+    public record Snapshot(String bookingId, String orderId, String customerId, String platformId,
+                           String providerId, String providerName, String branchId, String roomName,
+                           Long reservationVersion, String status, String bookingStatus, Instant reviewEligibleFrom,
+                           String reviewEligibilityStatus, String propertyTimeZone, Instant updatedAt) {
+
+        public String reservationStatus() {
+            return status != null ? status : bookingStatus;
+        }
+    }
+
+    /** {@code booking.create.response} data, and {@code booking.lookup.response} data (with {@code booking}). */
+    public record OrderDecision(String orderId, String orderDecision, String bookingId, String platformId,
+                                String providerId, String branchId, String bookingStatus, Long reservationVersion,
+                                Instant reviewEligibleFrom, String reviewEligibilityStatus, String propertyTimeZone,
+                                Snapshot booking, DecisionError error) {
+    }
+
+    public record DecisionError(String code, String message, Boolean retryable) {
     }
 }

@@ -29,6 +29,10 @@ for entry in "${cases[@]}"; do
     --command-config /dev/shm/admin.properties --create --topic "${entry#*:}"
 done
 
+# CP-internal event topics (M2-30); running the script twice must be harmless.
+"${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
+"${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
+
 # A recreated container must still have its users, ACLs and topics.
 "${dc[@]}" up -d --force-recreate --wait --wait-timeout 120 kafka
 printf '%s\n' "$cp" "$pp" | "${broker[@]}" bash -c '
@@ -78,6 +82,26 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
+for topic in rs.cp.payment.events rs.cp.booking.events; do
+  if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
+    echo "FAIL: expected successful write for cp:$topic" >&2
+    exit 1
+  fi
+  echo "PASS: cp:$topic"
+done
+[[ $(read_one cp rs.cp.booking.events) == cp ]]
+echo 'PASS: CP reads its internal booking events'
+# CP services must use rs.cp.* consumer groups (Booking rs.cp.booking, Rating rs.cp.rating); a bare group is denied.
+result=$(timeout 40 ./kafka-console-consumer.sh --bootstrap-server machine4:9094 \
+  --consumer.config /dev/shm/cp.properties --group rating-service --topic rs.cp.booking.events \
+  --from-beginning --max-messages 1 --timeout-ms 10000 2>&1) || true
+if [[ $result != *GroupAuthorizationException* ]]; then
+  echo 'Expected GroupAuthorizationException for cp in group rating-service' >&2
+  exit 1
+fi
+echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
+denied pp rs.cp.booking.events TopicAuthorizationException
+denied pp rs.cp.payment.events TopicAuthorizationException
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException
 denied cp rs.cp.rating.request TopicAuthorizationException

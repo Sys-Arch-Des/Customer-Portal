@@ -99,6 +99,11 @@ class PaymentQueriesTests {
         }
 
         @Override
+        public RefundResult refund(String captureReference, String requestId, long amountMinor, String currency) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public boolean verifyWebhook(Map<String, String> headers, String rawBody) {
             throw new UnsupportedOperationException();
         }

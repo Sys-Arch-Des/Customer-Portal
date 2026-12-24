@@ -2,13 +2,13 @@
 
 [Issue #50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50) · Integration 1 · TW-S07
 
-Open [RoomScanner-Squad7-M2.drawio](RoomScanner-Squad7-M2.drawio) in diagrams.net. The nine original CP pages describe the **design**. Use **A1–A5** at the end for the physical tables, keys, types and nullability. The source is [Squad 7's CP-fixed model at c000b88](https://github.com/Sys-Arch-Des/Provider-Portal/blob/c000b887f5619d83d3e92c8ada108a1e79f3baee/Documents/diagrams/merged/merged%20(2)%20-%20CP%20fixed.drawio). This copy preserves the shared identifiers and PP pages. The editable composite relationship is on CP · Review directory and A3.
+Open [RoomScanner-Squad7-M2.drawio](RoomScanner-Squad7-M2.drawio) in diagrams.net. The nine original CP pages describe the **design**. Use **A1–A6** at the end for the physical tables, keys, types and nullability. The source is [Squad 7's CP-fixed model at c000b88](https://github.com/Sys-Arch-Des/Provider-Portal/blob/c000b887f5619d83d3e92c8ada108a1e79f3baee/Documents/diagrams/merged/merged%20(2)%20-%20CP%20fixed.drawio). This copy preserves the shared identifiers and PP pages. The editable composite relationship is on CP · Review directory and A3.
 
 The comparison covers Customer Portal [main at 0ce4464](https://github.com/Sys-Arch-Des/Customer-Portal/tree/0ce4464/backend) plus the two V4 migrations in this change. Identity #37 and Rating #48 are merged. **Booking #44 is still in progress.** Recheck the Booking migration and replace the planned status on CP · Booking when that work lands. The six baselines run `SELECT 1` and create no business tables.
 
 ## Migration ledger
 
-The ledger covers 17 SQL migrations and two Java migrations including the M2-33 revision table on A4. SQL paths are relative to each backend module's `src/main/resources/db`. The two Java migrations live in [Rating's repository package](../../backend/rating-service/src/main/java/vn/rmit/roomscanner/cp/rating/repository) and run in the shard history. The original physical pages were built from a disposable PostgreSQL 17 catalogue after applying the SQL in separate schemas for each migration history. With V5 the 134 column entries cover 17 table definitions and one view, counting shared definitions only once.
+The ledger covers 18 SQL migrations and two Java migrations, including the M2-33 revision table on A4 and the notification tables on A6. SQL paths are relative to each backend module's `src/main/resources/db`. The two Java migrations live in [Rating's repository package](../../backend/rating-service/src/main/java/vn/rmit/roomscanner/cp/rating/repository) and run in the shard history. The original physical pages were built from a disposable PostgreSQL 17 catalogue after applying the SQL in separate schemas for each migration history. The 158 column entries cover 20 table definitions and one view, counting shared definitions only once.
 
 | Module | Migration | Comparison and disposition |
 | --- | --- | --- |
@@ -29,7 +29,8 @@ The ledger covers 17 SQL migrations and two Java migrations including the M2-33 
 | Booking | migration/V1__baseline.sql | CP 5 · booking_order, partner_request, booking_status_history, refund_outcome and idempotency_record are planned. Recheck #44. |
 | Payment | migration/V1__baseline.sql | CP 4 · payment_transaction and payment_operation are planned. Recheck M2-19. |
 | Membership/Event | migration/V1__baseline.sql | CP 3 and 8 · membership_plan, membership_subscription, regional_event, event_favorite, suggestion_request and member_status_view are planned. Recheck M2-35/36. |
-| Notification | migration/V1__baseline.sql | CP 9 · notification_template and notification are planned. Recheck M2-34. |
+| Notification | migration/V1__baseline.sql | CP 9 · Baseline only. |
+| Notification | migration/V2__notification.sql | CP 9 and A6 · `notification_template` and `notification` follow the design. `attempt_count` and `next_attempt_at` are the email retry columns agreed in #50. The second was called `next_retry_at` there and also holds the time of the first send. `booking_status_seen` is new and keeps the latest handled reservation version per booking (contract §8.16). The FK uses (template_code, channel), so a notification always has its template's channel. Customer and source IDs are logical references. |
 | cp-messaging | messaging/V1__outbox_inbox.sql | A5 · Independent `flyway_schema_history_cp_messaging` in each primary service DB. outbox_event has a unique message ID and partial unpublished index. inbox_message deduplicates by (consumer, message_id). Neither is a shard table. |
 
 ## Rating foreign key and upgrade
@@ -56,6 +57,6 @@ Use [#50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50) for individ
 
 | Owner | Pages and tables to confirm | Status at handoff |
 | --- | --- | --- |
-| @Dua4Fun | A1/A2, planned CP 3, 8 and 9. Named reviewer for the complete record. | Pending |
+| @Dua4Fun | A1/A2, A6 (built from CP 9), planned CP 3 and 8. Named reviewer for the complete record. | Pending |
 | @jasonD1101 | A5, CP 4 and 5. Recheck #44 against the merged Booking DDL. | Pending |
 | @nobi098 | A3/A4, provider routing, archive and the composite FK. Search has no Flyway schema. | Confirmed 17 Dec 2026 on #50 |

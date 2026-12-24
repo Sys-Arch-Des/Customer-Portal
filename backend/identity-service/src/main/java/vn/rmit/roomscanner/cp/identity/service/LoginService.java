@@ -102,11 +102,11 @@ public class LoginService {
                 throw ApiException.of(HttpStatus.FORBIDDEN, "ACCOUNT_NOT_ACTIVATED",
                         "Activate your account before signing in.");
             }
-            case Locked locked -> throw ApiException.locked(locked.until());
-            case NewlyLocked locked -> {
-                attempts.lock(identifier.key(), now, locked.until());
-                throw ApiException.locked(locked.until());
+            case Locked locked -> {
+                passwordEncoder.matches(request.password(), dummyHash); //same cost as a real check
+                throw identifierFailure(identifier.key(), now);
             }
+            case NewlyLocked locked -> throw identifierFailure(identifier.key(), now);
             case WrongPassword wrong -> throw identifierFailure(identifier.key(), now);
             case Unknown unknown -> {
                 passwordEncoder.matches(request.password(), dummyHash); //same cost as a real check

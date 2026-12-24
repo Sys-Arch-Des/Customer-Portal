@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -79,10 +80,24 @@ class NotificationApplicationTests {
     }
 
     @Test
-    void flywayAppliesTheBaselineOnStart() {
-        Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success", Integer.class);
-        assertThat(applied).isEqualTo(1);
+    void flywayAppliesTheBaselineAndNotificationCoreOnStart() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).containsExactly("1", "2");
+        assertThat(jdbc.queryForList("SELECT template_code FROM notification_template", String.class))
+                .containsExactlyInAnyOrder("BOOKING_CONFIRMED_EMAIL", "BOOKING_CONFIRMED", "BOOKING_CANCELLED");
+    }
+
+    @Test
+    void theDedupKeyRefusesASecondNotification() {
+        String insert = """
+                INSERT INTO notification (notification_id, customer_id, template_code, channel, source_type,
+                                          source_id, dedup_key, status, sent_at)
+                VALUES (gen_random_uuid(), gen_random_uuid(), 'BOOKING_CONFIRMED', 'IN_APP', 'BOOKING',
+                        'b-dedup', 'BOOKING_CONFIRMED:b-dedup', 'SENT', now())
+                """;
+
+        assertThat(jdbc.update(insert)).isEqualTo(1);
+        assertThatThrownBy(() -> jdbc.update(insert)).isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test
@@ -93,7 +108,7 @@ class NotificationApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(1);
+                .as("the service's own history holds only its own migrations").isEqualTo(2);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
