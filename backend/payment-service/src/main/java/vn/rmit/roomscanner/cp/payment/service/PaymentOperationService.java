@@ -539,18 +539,28 @@ public class PaymentOperationService {
                         key);
                 return Check.stop(Outcome.open(operation.status()));
             }
-            if (operation.pspRequestedAt() == null) {
-                operations.markRequested(operation.operationId(), checked.payment().paymentId());
-            }
             return new Check(null, checked.payment(), source.get());
         });
         if (check.stop() != null) {
             return check.stop();
         }
-        // An earlier POST of this operation was sent and its outcome is unknown (timeout, 5xx, 409 or 429): its batch
-        // may exist. Only then is a 4xx on the repeated POST not definitive.
-        boolean repeated = operation.pspBatchReference() == null
-                && operation.status() == Status.UNKNOWN_REQUIRES_RECONCILIATION;
+        if (operation.pspRequestedAt() == null) {
+            // Get the provider app's token before recording that a POST may follow: a token failure sends nothing,
+            // so it must not make the next POST count as a repeat (review of #138, P3).
+            try {
+                adapter.prepareSource(check.source());
+            } catch (SourceUnavailable refused) {
+                log.warn("Operation {}: no PayPal token for {}: {}", operation.operationId(), key,
+                        refused.getMessage());
+                return Outcome.open(operation.status());
+            }
+            transaction.executeWithoutResult(status -> operations.markRequested(operation.operationId(),
+                    check.payment().paymentId()));
+        }
+        // psp_requested_at was set before an earlier run, so a POST of this operation may have reached PayPal: a
+        // timeout, or a worker that stopped before recording the answer. Its batch may exist, so a 4xx on this
+        // repeated POST without a batch link is not definitive (D19).
+        boolean repeated = operation.pspBatchReference() == null && operation.pspRequestedAt() != null;
         PayoutResult result;
         try {
             result = operation.pspBatchReference() != null

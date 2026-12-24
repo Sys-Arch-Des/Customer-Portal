@@ -175,6 +175,8 @@ class PaymentOperationTests {
     @Autowired
     private PaymentOperationListener listener;
     @Autowired
+    private vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter payPalAdapter;
+    @Autowired
     private ReconciliationSweep sweep;
     @Autowired
     private ProviderAccountImporter importer;
@@ -600,6 +602,63 @@ class PaymentOperationTests {
                 .map(PayPalStub.Call::requestId).distinct()).containsExactly("cp-" + operation);
         assertThat(PAYPAL.batchBySender.keySet().stream().filter(("cp-" + operation)::equals)).hasSize(1);
         assertThat(PAYPAL.count("GET", "/v1/payments/payouts/")).isGreaterThanOrEqualTo(1);
+    }
+
+    /** Review of #138, P3: a POST recorded by a worker that stopped before its answer counts as a repeat. */
+    @Test
+    void aPayoutPostLeftByAStoppedWorkerIsARepeatSoAnUnlinkedRefusalStaysOpen() throws Exception {
+        registerReturnSource(provider);
+        String paymentId = winner(4500);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+        String operation = "op-stopped-" + UUID.randomUUID();
+        PAYPAL.payout = "TIMEOUT"; // the first POST reaches PayPal, which creates and pays the batch
+        listener.onMessage(codec.encode(command(operation, "RETURN_PAYOUT", paymentId, 4500)));
+        // The worker stopped before recording the answer: the row is still PENDING with psp_requested_at set.
+        jdbc.update("UPDATE payment_operation SET status = 'PENDING', psp_batch_reference = NULL, lease_id = NULL, "
+                + "lease_until = NULL WHERE operation_id = ?", operation);
+        assertThat(jdbc.queryForObject("SELECT psp_requested_at IS NOT NULL FROM payment_operation "
+                + "WHERE operation_id = ?", Boolean.class, operation)).isTrue();
+
+        PAYPAL.payout = "SUCCESS";
+        PAYPAL.repeatRefusedStatus = 403;
+        long posts = PAYPAL.count("POST", "/v1/payments/payouts");
+        sweepUntilPosted(posts + 1);
+        assertThat(operationStatus(operation)).as("a 403 without a batch link on a repeated POST is not definitive")
+                .isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+        assertThat(results(operation)).isEmpty();
+
+        PAYPAL.repeatRefusedStatus = 0;
+        sweepUntilFinal(operation);
+        assertThat(resultData(operation).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(results(operation)).hasSize(1);
+        assertThat(PAYPAL.batchBySender.keySet().stream().filter(("cp-" + operation)::equals)).hasSize(1);
+    }
+
+    /** Review of #138, P3: no token for the provider app sends nothing, so the first real 403 stays definitive. */
+    @Test
+    void aMissingProviderTokenSendsNothingAndTheFirstRealPayoutRefusalStaysFinal() throws Exception {
+        registerReturnSource(provider);
+        String paymentId = winner(4500);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+        String operation = "op-token-" + UUID.randomUUID();
+        // Earlier tests cached this provider app's token; drop it so the adapter must ask PayPal again.
+        @SuppressWarnings("unchecked")
+        Map<String, ?> cached = (Map<String, ?>) org.springframework.test.util.ReflectionTestUtils.getField(
+                payPalAdapter, "sourceTokens");
+        cached.clear();
+        PAYPAL.providerTokenFails = true;
+        listener.onMessage(codec.encode(command(operation, "RETURN_PAYOUT", paymentId, 4500)));
+        assertThat(jdbc.queryForObject("SELECT psp_requested_at IS NULL FROM payment_operation WHERE operation_id = ?",
+                Boolean.class, operation)).as("no payout POST may have been sent").isTrue();
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+        assertThat(results(operation)).isEmpty();
+
+        PAYPAL.providerTokenFails = false;
+        PAYPAL.payout = "FORBIDDEN";
+        sweepUntilFinal(operation);
+        assertThat(resultData(operation).path("status").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(resultData(operation).path("failureCode").asText()).isEqualTo("CAPABILITY_NOT_ENABLED");
+        assertThat(results(operation)).hasSize(1);
     }
 
     // ------------------------------------------------------------------ operations CP does not run
