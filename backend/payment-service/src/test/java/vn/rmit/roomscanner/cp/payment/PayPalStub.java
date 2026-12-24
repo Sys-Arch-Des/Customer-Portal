@@ -67,6 +67,8 @@ final class PayPalStub {
     volatile String payout = "SUCCESS";
     /** When not 0, a POST whose sender_batch_id already has a batch is refused with this status and no link. */
     volatile int repeatRefusedStatus = 0;
+    /** The provider app's OAuth answers 401 (a wrong or revoked client secret in Team 13's file). */
+    volatile boolean providerTokenFails = false;
     private static final String NOT_AUTHORIZED = "{\"name\":\"NOT_AUTHORIZED\",\"message\":\"Authorization failed "
             + "due to insufficient permissions.\",\"details\":[{\"issue\":\"PERMISSION_DENIED\"}]}";
     private final AtomicInteger batches = new AtomicInteger();
@@ -96,6 +98,7 @@ final class PayPalStub {
         omitPayerInCapture = false;
         payout = "SUCCESS";
         repeatRefusedStatus = 0;
+        providerTokenFails = false;
     }
 
     static String payerOf(String orderId) {
@@ -147,6 +150,10 @@ final class PayPalStub {
                 String provider = "Basic " + Base64.getEncoder().encodeToString(
                         (PROVIDER_CLIENT_ID + ":" + PROVIDER_CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));
                 String given = exchange.getRequestHeaders().getFirst("Authorization");
+                if (providerTokenFails && provider.equals(given)) {
+                    send(exchange, 401, "{\"error\":\"invalid_client\"}");
+                    return;
+                }
                 if (provider.equals(given) && body.contains("grant_type=client_credentials")) {
                     send(exchange, 200, "{\"access_token\":\"" + PROVIDER_TOKEN
                             + "\",\"token_type\":\"Bearer\",\"expires_in\":32400}");

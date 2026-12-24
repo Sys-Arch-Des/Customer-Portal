@@ -88,6 +88,15 @@ public interface PspAdapter {
      * @throws SourceUnavailable no token for the source account, so nothing was sent; retry later
      * @throws PspUnavailable    the request was sent but no definitive answer came back; reconcile with the same ID
      */
+    /**
+     * Gets (or reuses) the source account's token before CP records that a payout POST may follow, so a token
+     * failure is known to have sent nothing.
+     *
+     * @throws SourceUnavailable no token for that account
+     */
+    default void prepareSource(SourceCredentials source) {
+    }
+
     PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId, long amountMinor,
                         String currency, String note);
 

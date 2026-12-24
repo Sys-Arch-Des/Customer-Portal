@@ -227,6 +227,11 @@ public class PayPalAdapter implements PspAdapter {
      * {@code sender_batch_id} is refused with a link to the first batch, which is then read instead.
      */
     @Override
+    public void prepareSource(SourceCredentials source) {
+        sourceToken(source);
+    }
+
+    @Override
     public PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId, long amountMinor,
                                String currency, String note) {
         String bearer = sourceToken(source);
