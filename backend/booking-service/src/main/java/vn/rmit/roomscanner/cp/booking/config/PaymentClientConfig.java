@@ -1,6 +1,5 @@
 package vn.rmit.roomscanner.cp.booking.config;
 
-import java.net.URI;
 import java.net.http.HttpClient;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -33,22 +32,12 @@ public class PaymentClientConfig {
     @Bean
     RestClient identityRestClient(BookingProperties properties, RestClient.Builder builder,
                                   ObjectProvider<DeferringLoadBalancerInterceptor> loadBalancer) {
-        return internalClient(properties.identity().baseUrl(), properties.identity().loadBalanced(), builder, loadBalancer);
-    }
-
-    @Bean
-    RestClient ratingRestClient(BookingProperties properties, RestClient.Builder builder,
-                                ObjectProvider<DeferringLoadBalancerInterceptor> loadBalancer) {
-        return internalClient(properties.rating().baseUrl(), properties.rating().loadBalanced(), builder, loadBalancer);
-    }
-
-    private RestClient internalClient(URI url, boolean balanced, RestClient.Builder builder,
-                                      ObjectProvider<DeferringLoadBalancerInterceptor> loadBalancer) {
+        BookingProperties.Identity identity = properties.identity();
         JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(2)).build());
         requests.setReadTimeout(java.time.Duration.ofSeconds(3));
-        RestClient.Builder copy = builder.clone().baseUrl(url.toString()).requestFactory(requests);
-        if (balanced) {
+        RestClient.Builder copy = builder.clone().baseUrl(identity.baseUrl().toString()).requestFactory(requests);
+        if (identity.loadBalanced()) {
             copy.requestInterceptor(loadBalancer.getObject());
         }
         return copy.build();

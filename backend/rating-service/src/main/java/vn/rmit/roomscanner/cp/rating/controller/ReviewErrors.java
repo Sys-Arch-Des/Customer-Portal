@@ -16,7 +16,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 
 import vn.rmit.roomscanner.cp.rating.domain.ReviewException;
 
-@RestControllerAdvice(assignableTypes = {ReviewController.class, InternalReviewController.class})
+@RestControllerAdvice(assignableTypes = ReviewController.class)
 public class ReviewErrors {
     public record Error(String code, String message, boolean retryable) {}
 

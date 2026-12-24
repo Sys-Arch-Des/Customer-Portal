@@ -81,7 +81,6 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
         "cp.booking.payment.load-balanced=false",
         "cp.booking.payment.timeout=2s",
         "cp.booking.identity.load-balanced=false",
-        "cp.booking.rating.load-balanced=false",
         "cp.booking.submission.resend-after=600ms",
         "cp.booking.submission.max-attempts=2",
         "cp.booking.submission.identity-retry=300ms",
@@ -117,7 +116,6 @@ class PaidBookingFlowTests {
         registry.add("BOOKING_DB_PASSWORD", () -> "booking-test-password");
         registry.add("cp.booking.payment.base-url", STUBS::url);
         registry.add("cp.booking.identity.base-url", STUBS::url);
-        registry.add("cp.booking.rating.base-url", STUBS::url);
     }
 
     @BeforeAll
@@ -126,6 +124,7 @@ class PaidBookingFlowTests {
                 KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(REQUESTS, 3, (short) 1), new NewTopic(REPLIES, 3, (short) 1),
                             new NewTopic(OUTCOMES, 3, (short) 1), new NewTopic(PAYMENT_EVENTS, 3, (short) 1),
+                            new NewTopic("rs.cp.rating.events", 3, (short) 1),
                             new NewTopic("rs.cp.booking.events", 3, (short) 1)))
                     .all().get(30, TimeUnit.SECONDS);
         }
@@ -242,17 +241,22 @@ class PaidBookingFlowTests {
         assertThat(first.path("group").asText()).isEqualTo("NOT_REVIEWED");
         assertThat(first.path("bookingId").asText()).isEqualTo("res-" + order.id());
         assertThat(first.path("bookingStatus").asText()).isEqualTo("CONFIRMED");
-        assertThat(STUBS.lookup.path("customerId").asText()).isEqualTo(owner);
-        assertThat(STUBS.lookup.at("/stays/0/bookingId").asText()).isEqualTo("res-" + order.id());
-        STUBS.ratingAnswer = STUBS.lookup.path("stays").toString();
+        String booking = "res-" + order.id();
+        reviewEvent(booking, other, "platform-14", 1, "review.created");
+        reviewEvent(booking, owner, "other", 1, "review.created");
+        reviewEvent(booking, owner, "platform-14", 2, "review.archived");
+        reviewEvent(booking, owner, "platform-14", 1, "review.created");
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isEqualTo("NOT_REVIEWED");
+
+        reviewEvent(booking, owner, "platform-14", 3, "review.created");
+        reviewEvent(booking, owner, "platform-14", 3, "review.created");
+        reviewEvent(booking, owner, "platform-14", 2, "review.archived");
         assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
                 .isIn("PENDING_AND_ACTIVE", "PAST");
-        STUBS.ratingAnswer = "[{\"platformId\":\"other\",\"bookingId\":\"unexpected\"}]";
-        assertThat(perform(get(path).headers(as(owner))).getStatus()).isEqualTo(503);
-        STUBS.ratingAnswer = null;
-        MockHttpServletResponse unavailable = perform(get(path).headers(as(owner)));
-        assertThat(unavailable.getStatus()).isEqualTo(503);
-        assertThat(unavailable.getHeader("Retry-After")).isEqualTo("10");
+        reviewEvent(booking, owner, "platform-14", 4, "review.archived");
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isEqualTo("NOT_REVIEWED");
 
         outcome(order, 3, "CANCELLED_BY_PROVIDER", "NOT_ELIGIBLE");
         waitUntil(() -> "CANCELLED_BY_PROVIDER".equals(reservationStatus(order)), "CP-01 cancellation");
@@ -570,6 +574,19 @@ class PaidBookingFlowTests {
     }
 
     /** CP-01 {@code booking.outcome.changed}. */
+    private void reviewEvent(String booking, String owner, String platform, int version, String type) throws Exception {
+        String reviewId = version < 3 ? "rev-1-original" : "rev-1-recreated";
+        var change = Map.of("bookingId", booking, "customerId", owner, "platformId", platform, "version", version,
+                "reviewId", reviewId, "occurredAt", java.time.Instant.now().toString());
+        var event = KafkaEnvelope.event(type, reviewId, change);
+        kafka.send("rs.cp.rating.events", booking, codec.encode(event)).get(10, TimeUnit.SECONDS);
+        // Wait for the inbox commit even when a stale version must leave the projection unchanged.
+        waitUntil(() -> jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM inbox_message
+                    WHERE consumer = 'booking-service.review-events' AND message_id = ?)
+                """, Boolean.class, event.messageId()), "review event consumed");
+    }
+
     private void outcome(Order order, long version, String status, String eligibility) throws Exception {
         ObjectNode payload = json.createObjectNode().put("bookingId", "res-" + order.id()).put("orderId", order.id())
                 .put("customerId", order.customer()).put("platformId", "platform-14").put("providerId", "p-1")
@@ -657,8 +674,6 @@ class PaidBookingFlowTests {
     /** Payment ({@code /internal/v1/booking-payments}, refunds) and Identity ({@code /internal/v1/customers}). */
     static final class Stubs {
         final HttpServer server;
-        volatile String ratingAnswer;
-        volatile JsonNode lookup;
         final ObjectMapper mapper = new ObjectMapper();
         final List<JsonNode> refunds = new CopyOnWriteArrayList<>();
         final Queue<String> refundAnswers = new ConcurrentLinkedQueue<>();
@@ -673,11 +688,6 @@ class PaidBookingFlowTests {
             }
             server.createContext("/internal/v1/booking-payments", this::payment);
             server.createContext("/internal/v1/customers/", this::contact);
-            server.createContext("/internal/v1/reviews/active-stays", exchange -> {
-                lookup = mapper.readTree(exchange.getRequestBody());
-                if (ratingAnswer == null) send(exchange, 503, "{}");
-                else send(exchange, 200, ratingAnswer);
-            });
             server.start();
         }
 
@@ -687,8 +697,6 @@ class PaidBookingFlowTests {
 
         void reset() {
             refunds.clear();
-            ratingAnswer = "[]";
-            lookup = null;
             refundAnswers.clear();
             identity.clear();
             contacts.clear();

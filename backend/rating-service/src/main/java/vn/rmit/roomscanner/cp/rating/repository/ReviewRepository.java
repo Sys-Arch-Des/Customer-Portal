@@ -149,18 +149,6 @@ public class ReviewRepository {
         cache.evict(moved.get().platformId(), moved.get().providerId());
     }
 
-    /** Read the active view, not the locator alone: an archived review may still have a stale locator. */
-    public List<StayKey> activeStays(ReviewLookup lookup) {
-        String customer = lookup.customerId().toString();
-        List<Object[]> keys = lookup.stays().stream()
-                .map(stay -> new Object[]{stay.platformId(), stay.bookingId()}).toList();
-        return shards.forCustomer(customer).stream().flatMap(shard -> shard.db().sql("""
-                SELECT platform_id, source_booking_id FROM review
-                WHERE customer_id = :customer AND (platform_id, source_booking_id) IN (:keys)
-                """).param("customer", customer).param("keys", keys)
-                .query((rs, row) -> new StayKey(rs.getString(1), rs.getString(2))).list().stream()).toList();
-    }
-
     private record Cursor(Instant created, String id) {
         static Cursor parse(String cursor, int limit) {
             if (limit < 1 || limit > 50) throw ReviewException.invalid();

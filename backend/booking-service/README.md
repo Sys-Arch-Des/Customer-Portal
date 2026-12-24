@@ -37,22 +37,25 @@ and approved stays before property-local checkout are `PENDING_AND_ACTIVE`.
 All others are `PAST`. A missing or unreadable zone uses UTC+7 for that
 VN/TH stay only. An unreadable zone logs a warning with the CP order ID.
 
-### Booking to Rating read (BE-U02 decision pending)
+### Review status for HTTP-20 (BE-U02)
 
-The CP contract specifies Kafka for internal communication. This PR proposes
-a synchronous exception for HTTP-20, pending team confirmation on
-[#56](https://github.com/Sys-Arch-Des/Customer-Portal/issues/56).
-Booking calls [POST /internal/v1/reviews/active-stays](../rating-service/README.md#active-reviews-for-booking)
-through Eureka at `http://rating-service` once per page with eligible candidates.
-Pages without candidates skip the call. The Gateway does not expose this route.
+Booking consumes [Rating events](../rating-service/README.md#active-reviews-for-booking)
+on `rs.cp.rating.events`. The inbox drops redeliveries by message ID.
+HTTP-20 checks `booking_active_review` locally by customer, platform and
+PP booking ID. A higher version replaces the previous
+state. An archive leaves an inactive row so delayed creations cannot undo it.
+A new review of the same stay gets a higher version and becomes active again.
+Booking still checks CP-01 eligibility independently.
 
-Rating owns active reviews. Reading its current state lets a just-archived
-review become eligible again without waiting for a second projection.
-The trade-off is availability. If the lookup fails, Booking returns retryable
-503 with `Retry-After: 10` rather than guessing which stays are unreviewed.
-Deploy Rating before Booking. If the team requires Kafka here, the alternative
-is to publish review creation and archive events and maintain a replayable
-projection in Booking. CP-01 reservation evidence still travels over Kafka.
+Provision the CP-only topic on Machine 4, deploy Booking with migration V3.1
+and start its consumer before upgrading Rating. Wait for both shard outboxes
+and the Booking consumer lag to drain before checking the initial groups.
+During delivery delays, a refresh can briefly show the previous group.
+Rating still enforces ownership, eligibility and one active review per stay.
+
+Apply V3.1 before the cancellation and payment status migrations (V4 and V5).
+If a test database has already applied those branches, check Flyway history
+before rollout. A normal forward migration skips lower pending versions.
 
 ## HTTP-18 · quote and hold
 

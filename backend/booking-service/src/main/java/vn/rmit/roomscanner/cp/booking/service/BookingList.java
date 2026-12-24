@@ -5,14 +5,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 import vn.rmit.roomscanner.cp.booking.domain.BookingException;
 import vn.rmit.roomscanner.cp.booking.repository.OrderRepository;
@@ -30,15 +27,11 @@ public class BookingList {
                        String providerId, String providerName, LocalDate checkIn, LocalDate checkOut,
                        String reservationStatus, String reviewEligibilityStatus, Instant reviewEligibleFrom,
                        String group) {}
-    private record StayKey(String platformId, String bookingId) {}
-    private record Lookup(UUID customerId, List<StayKey> stays) {}
 
     private final OrderRepository orders;
-    private final RestClient rating;
 
-    public BookingList(OrderRepository orders, RestClient ratingRestClient) {
+    public BookingList(OrderRepository orders) {
         this.orders = orders;
-        this.rating = ratingRestClient;
     }
 
     public Page list(UUID customer, String cursor, String limit) {
@@ -61,33 +54,8 @@ public class BookingList {
         List<Stay> rows = orders.stays(customer, after, size + 1);
         List<Stay> page = rows.subList(0, Math.min(rows.size(), size));
         Instant now = Instant.now();
-        List<StayKey> candidates = page.stream().filter(s -> eligible(s, now)).map(BookingList::key).toList();
-        Set<StayKey> active = activeReviews(customer, candidates);
-        return new Page(page.stream().map(s -> item(s, now, active.contains(key(s)))).toList(),
+        return new Page(page.stream().map(s -> item(s, now, s.reviewed())).toList(),
                 rows.size() > size ? page.getLast().orderId() : null);
-    }
-
-    private static StayKey key(Stay stay) {
-        return new StayKey(stay.platformId(), stay.bookingId());
-    }
-
-    private Set<StayKey> activeReviews(UUID customer, List<StayKey> candidates) {
-        if (candidates.isEmpty()) return Set.of();
-        try {
-            StayKey[] reply = rating.post().uri("/internal/v1/reviews/active-stays")
-                    .body(new Lookup(customer, candidates)).retrieve().body(StayKey[].class);
-            if (reply == null) throw unavailable();
-            for (StayKey stay : reply) {
-                if (stay == null || !candidates.contains(stay)) throw unavailable();
-            }
-            return Set.copyOf(List.of(reply));
-        } catch (RestClientException | IllegalStateException failure) {
-            throw unavailable();
-        }
-    }
-
-    private static BookingException unavailable() {
-        return BookingException.unavailable("SERVICE_UNAVAILABLE", "Could not verify review status. Try again.");
     }
 
     private static boolean eligible(Stay stay, Instant now) {

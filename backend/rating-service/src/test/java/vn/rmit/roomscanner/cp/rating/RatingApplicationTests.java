@@ -36,6 +36,7 @@ import org.testcontainers.utility.MountableFile;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
@@ -117,6 +118,7 @@ class RatingApplicationTests {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private ReviewShards shards;
+    @Autowired private EnvelopeCodec codec;
 
     @Test
     void ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover() throws Exception {
@@ -254,28 +256,6 @@ class RatingApplicationTests {
     }
 
     @Test
-    void activeStayLookupIsScopedToCustomerAndPlatformAndExcludesArchives() throws Exception {
-        String customer = java.util.UUID.randomUUID().toString();
-        String id = createOn("scope-1", customer, 1);
-        createOn("scope-2", customer, 2);
-        String url = "/internal/v1/reviews/active-stays";
-        String body = """
-                {"customerId":"%s","stays":[{"platformId":"scope-1","bookingId":"scope-1"},
-                 {"platformId":"other","bookingId":"scope-2"}]}
-                """;
-        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].bookingId").value("scope-1"));
-        mvc.perform(post(url).contentType("application/json").content(body.formatted(java.util.UUID.randomUUID())))
-                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        mvc.perform(as(customer, delete("/api/v1/reviews/" + id))).andExpect(status().isNoContent());
-        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
-        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)
-                        .replace("scope-1", ""))).andExpect(status().isBadRequest());
-    }
-
-    @Test
     void upgradesExistingReviewsAndBackfillsOnlyActiveLocators() {
         var source = new DriverManagerDataSource(FIRST.getJdbcUrl(), FIRST.getUsername(), FIRST.getPassword());
         var legacy = new JdbcTemplate(source);
@@ -287,9 +267,16 @@ class RatingApplicationTests {
                 VALUES ('rev-1-old', 'partner', 'hotel', 'Hotel', 'former', 'stay', 2, 3, '[]', '2026-01-01T00:00Z'),
                        ('rev-1-live', 'partner', 'hotel', 'Hotel', 'current', 'stay', 3, 5, '[]', null)
                 """);
+        Flyway.configure().dataSource(source).schemas("legacy")
+                .table("flyway_schema_history_cp_messaging").locations("classpath:db/messaging")
+                .baselineOnMigrate(true).baselineVersion("0").load().migrate();
         Flyway.configure().dataSource(source).schemas("legacy").locations("classpath:db/shard")
                 .javaMigrations(new V3__BackfillReviewLocator(JdbcClient.create(jdbc), 1),
                         new V4__BackfillLocatorProviders(JdbcClient.create(jdbc), 1)).load().migrate();
+        assertThat(legacy.queryForList("""
+                SELECT envelope->'payload'->>'customerId' FROM legacy.outbox_event
+                WHERE topic = 'rs.cp.rating.events' AND message_type = 'review.created'
+                """, String.class)).containsExactly("current");
         assertThat(legacy.queryForList("SELECT review_id FROM legacy.review_record", String.class))
                 .containsExactly("rev-1-live");
         assertThat(legacy.queryForList("""
@@ -345,6 +332,22 @@ class RatingApplicationTests {
         assertThat(archived).containsAllEntriesOf(original).containsKey("archived_at");
         assertThat(archived.get("archived_at")).isNotNull();
         assertThat(shards.forCustomer("archiver")).isEmpty();
+        // Failed archive rolled back, successful archive queued exactly once on the original shard.
+        var events = db.sql("""
+                SELECT envelope::text FROM outbox_event WHERE topic = 'rs.cp.rating.events'
+                    AND envelope->>'correlationId' = ? ORDER BY id
+                """).param(id).query(String.class).list();
+        assertThat(events).hasSize(2);
+        var created = codec.decode(events.getFirst());
+        var archivedEvent = codec.decode(events.getLast());
+        assertThat(created.type()).isEqualTo("review.created");
+        assertThat(created.payload().path("reviewId").asText()).isEqualTo(id);
+        assertThat(java.time.Instant.parse(created.payload().path("occurredAt").asText())).isEqualTo(created.timestamp());
+        assertThat(created.payload().path("customerId").asText()).isEqualTo("archiver");
+        assertThat(created.payload().path("bookingId").asText()).isEqualTo(original.get("source_booking_id"));
+        assertThat(archivedEvent.type()).isEqualTo("review.archived");
+        assertThat(archivedEvent.payload().path("version").asLong())
+                .isGreaterThan(created.payload().path("version").asLong());
         mvc.perform(as("archiver", get(MINE))).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(get(PROVIDER).param("platformId", "archive")).andExpect(jsonPath("$.data.items").isEmpty());
     }

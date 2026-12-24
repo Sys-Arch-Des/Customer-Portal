@@ -32,19 +32,24 @@ all category scores. Booking, provider and customer references are immutable.
 
 ## Active reviews for Booking
 
-Booking calls `POST /internal/v1/reviews/active-stays` for HTTP-20. The Gateway
-does not expose this route. The request contains the verified customer UUID
-and 1–50 candidate stays, for example
+Rating publishes `review.created` and `review.archived` to `rs.cp.rating.events`
+for Booking (BE-U02, HTTP-20). The Kafka key is the PP booking ID. The CP
+envelope carries the review ID as correlationId and the following payload.
 
 ```json
-{"customerId":"00000000-0000-4000-8000-000000000001","stays":[{"platformId":"platform-14","bookingId":"b-1"}]}
+{"customerId":"00000000-0000-4000-8000-000000000001","platformId":"platform-14","bookingId":"b-1","reviewId":"rev-1-example","occurredAt":"2026-12-24T08:00:00Z","version":12}
 ```
 
-The response is an array of matching `{platformId, bookingId}` pairs. Rating
-queries only the customer's directory-selected shards and checks the active
-view so archived reviews never count. An empty array reports no matches.
-A required database outage returns 503. The write path still verifies
-eligibility and prevents duplicate active reviews.
+Shard V6 queues one creation for each existing active review while holding
+a write lock. Inserts and deletes queue events in the same transaction
+as the review change. Edits leave the active state unchanged. Each shard
+has its own cp-messaging outbox and relay. A failed send retries with the same
+message ID. Versions come from a shard sequence, so they increase across
+archive and re-create for a stay on its fixed provider shard. Gaps are safe.
+
+Follow the [Booking rollout order](../booking-service/README.md#review-status-for-http-20-be-u02).
+For a rebuild beyond Kafka retention, pause review writes and requeue active
+rows from both shards into an empty projection before resuming traffic.
 
 ## Physical data model
 
@@ -57,6 +62,7 @@ eligibility and prevents duplicate active reviews.
 | review_shard_1 and review_shard_2 | review_record | review_id → provider, customer, booking, version, overall, comment, category_ratings JSONB and timestamps |
 | Both shards | review | View of active rows in review_record |
 | Both shards | archived_review | Separate table with the original fields and archived_at |
+| Both shards | outbox_event | Pending and published review events with a stable message ID and per-shard sequence number |
 
 Existing routes take precedence. First lookup assigns a missing route using a hash
 and a unique directory insert, even with zero reviews. Both instances read the winning

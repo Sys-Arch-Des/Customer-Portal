@@ -17,7 +17,7 @@ import vn.rmit.roomscanner.cp.booking.repository.OrderRepository.Stay;
 class BookingListTests {
     private final Stay stay = new Stay(UUID.randomUUID(), "b1", "BOOKING_ACCEPTED", "platform-14",
             "p1", "Pine House", LocalDate.parse("2026-12-01"), LocalDate.parse("2026-12-03"),
-            "APPROVED", "ELIGIBLE", OffsetDateTime.parse("2026-12-01T00:00:00+07:00"), "Asia/Ho_Chi_Minh");
+            "APPROVED", "ELIGIBLE", OffsetDateTime.parse("2026-12-01T00:00:00+07:00"), "Asia/Ho_Chi_Minh", false);
 
     @ParameterizedTest
     @NullAndEmptySource
@@ -38,7 +38,7 @@ class BookingListTests {
     private Stay pendingStay(String zone) {
         return new Stay(stay.orderId(), stay.bookingId(), stay.orderStatus(), stay.platformId(),
                 stay.providerId(), stay.providerName(), stay.checkIn(), stay.checkOut(),
-                "PENDING", "NOT_ELIGIBLE", null, zone);
+                "PENDING", "NOT_ELIGIBLE", null, zone, false);
     }
 
     @Test
