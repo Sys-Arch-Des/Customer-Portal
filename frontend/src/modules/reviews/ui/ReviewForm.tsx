@@ -1,5 +1,5 @@
 import { RatingInputUI } from '../../../headless/rating-input';
-import { usePresets, useReviewForm, type ReviewTarget } from '../hooks/useReviewForm';
+import { MAX_COMMENT_CODE_POINTS, usePresets, useReviewForm, type ReviewTarget } from '../hooks/useReviewForm';
 import type { ReviewCategory, ReviewCategoryRating } from '../services/reviewService';
 import './my-reviews.css';
 
@@ -56,10 +56,18 @@ export function ReviewForm({ target, onCancel }: { target: ReviewTarget; onCance
               );
             })}
             <label htmlFor="review-comment">Your comments (optional)</label>
-            <textarea id="review-comment" rows={4} value={form.comment} aria-describedby="word-count"
-              aria-invalid={form.words > 1000} placeholder="Tell other travellers about your stay…"
+            <textarea id="review-comment" rows={4} value={form.comment}
+              aria-describedby={form.tooLong ? 'word-count comment-limit' : 'word-count'}
+              aria-invalid={form.commentInvalid} placeholder="Tell other travellers about your stay…"
               onChange={event => form.setComment(event.target.value)} />
-            <p id="word-count">{form.words} / 1,000 words · Your review will be public.</p>
+            <p id="word-count">
+              {form.words.toLocaleString('en-US')} / 1,000 words · Your review will be public.
+            </p>
+            {form.tooLong && (
+              <p id="comment-limit" role="alert">
+                Shorten your comment to {MAX_COMMENT_CODE_POINTS.toLocaleString('en-US')} characters or fewer.
+              </p>
+            )}
             {form.error && <p role="alert">{form.error}</p>}
             <div className="review-row">
               <button type="button" onClick={() => onCancel(form.blocked)}>
