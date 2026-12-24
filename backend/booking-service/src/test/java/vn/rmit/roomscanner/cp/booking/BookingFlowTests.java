@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
@@ -320,6 +321,15 @@ class BookingFlowTests {
         assertThat(checkout.path("checkoutUrl").asText()).startsWith("https://www.sandbox.paypal.com/");
 
         String orderId = checkout.path("orderId").asText();
+        String path = "/api/v1/bookings/" + orderId;
+        JsonNode detail = data(perform(get(path).headers(as(customer))));
+        assertThat(detail.path("orderStatus").asText()).isEqualTo("PAYMENT_PENDING");
+        assertThat(detail.path("paymentId")).isEqualTo(checkout.path("cpPaymentId"));
+        assertThat(detail.hasNonNull("reservationStatus")).isFalse();
+        assertThat(detail.hasNonNull("customerReturnStatus")).isFalse();
+        assertThat(detail.has("customerId")).isFalse();
+        assertThat(perform(get(path).headers(as(UUID.randomUUID().toString()))).getStatus()).isEqualTo(404);
+        assertThat(perform(get(path)).getStatus()).isEqualTo(401);
         JsonNode payment = PAYMENT.requests.getFirst();
         assertThat(payment.path("orderId").asText()).isEqualTo(orderId);
         assertThat(payment.path("customerId").asText()).isEqualTo(customer);

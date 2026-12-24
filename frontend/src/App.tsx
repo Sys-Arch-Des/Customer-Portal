@@ -5,7 +5,7 @@ import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { QuoteHoldPage, StayDetailsPage } from './pages/BookingPages';
+import { QuoteHoldPage, StayDetailsPage, BookingStatusPage, MyBookingsPage } from './pages/BookingPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ActivatePage } from './pages/ActivatePage';
@@ -47,6 +47,9 @@ export function App() {
           </Route>
           <Route element={<RequireSession />}>
             <Route path="/booking-quotes/:quoteId" element={<QuoteHoldPage />} />
+            <Route path="/bookings" element={<MyBookingsPage />} />
+            <Route path="/bookings/:orderId" element={<BookingStatusPage />} />
+            <Route path="/payments/:paymentId" element={<BookingStatusPage />} />
           </Route>
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/activate" element={<ActivatePage />} />

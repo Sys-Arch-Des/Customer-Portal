@@ -6,7 +6,24 @@ import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
 import type { Quote } from '../modules/bookings/services/bookingService';
 import { StayDetails } from '../modules/bookings/ui/StayDetails';
 import { QuoteHold } from '../modules/bookings/ui/QuoteHold';
+import { MyBookings } from '../modules/bookings/ui/MyBookings';
+import { BookingStatus } from '../modules/bookings/ui/BookingStatus';
 import { Notice, ActionLink } from '../modules/bookings/ui/BookingParts';
+
+export function MyBookingsPage() {
+  return <CatalogueLayout><MyBookings /></CatalogueLayout>;
+}
+
+export function BookingStatusPage() {
+  const { orderId, paymentId } = useParams();
+  const target = useMemo(() => paymentId ? { paymentId } : { orderId: orderId! }, [paymentId, orderId]);
+  return <CatalogueLayout>
+    {paymentId === 'unknown' ? <Notice title="We couldn’t identify your payment" role="alert" tone="warning"
+      actions={<ActionLink to="/bookings">My bookings</ActionLink>}>
+      Check your bookings before trying another payment.
+    </Notice> : <BookingStatus key={paymentId ? 'payment-' + paymentId : orderId} target={target} />}
+  </CatalogueLayout>;
+}
 
 /** Navigation state carried from the room to the quote, so a reload keeps the held quote on screen. */
 export interface QuoteState {
@@ -77,7 +94,7 @@ export function QuoteHoldPage() {
   const links = paths(quote.roomId, providerId, query, !searchError(criteria));
   return (
     <CatalogueLayout>
-      <QuoteHold quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
+      <QuoteHold key={quote.quoteId} quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
         searchPath={links.searchPath} />
     </CatalogueLayout>
   );

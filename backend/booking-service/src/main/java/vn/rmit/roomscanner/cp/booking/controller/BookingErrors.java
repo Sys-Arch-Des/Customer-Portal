@@ -20,7 +20,7 @@ import vn.rmit.roomscanner.cp.booking.dto.Bookings.ErrorEnvelope;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.FieldError;
 
 /** Error envelope of contract §1.2. Retryable 503 responses carry {@code Retry-After: 10}, as the Gateway does. */
-@RestControllerAdvice(assignableTypes = {BookingController.class, InternalQuoteController.class})
+@RestControllerAdvice(assignableTypes = {BookingController.class, BookingDetailsController.class, InternalQuoteController.class})
 public class BookingErrors {
 
     private static final Logger log = LoggerFactory.getLogger(BookingErrors.class);

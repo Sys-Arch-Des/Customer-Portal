@@ -81,6 +81,20 @@ Payment answers `201` with `cpPaymentId`, `paymentProvider`, `paymentStatus` (`P
 `PAYMENT_PENDING`), an `https` `checkoutUrl` and `expiresAt`. The same `attemptKey` must return the same attempt.
 A `4xx` is a definitive refusal and is replayed by the key. A `5xx`, timeout or connection error is retryable.
 
+## HTTP-21 · view one order (M2-42)
+
+`GET /api/v1/bookings/{orderId}` accepts the CP order UUID from HTTP-19 or the HTTP-29
+`businessId` of a booking payment. The customer can check an order before PP creates a reservation.
+An unknown order and an order owned by someone else both return `404 BOOKING_NOT_FOUND`.
+The standard `data` envelope contains these fields.
+
+| Fields | Source |
+| --- | --- |
+| `orderId`, `orderStatus`, `paymentId` | CP order and linked attempt. The link may be absent before checkout starts. Read HTTP-29 for verified attempt status. |
+| `bookingId`, `reservationStatus` | PP reservation ID and snapshot, both nullable. Use the PP ID for HTTP-22. |
+| `providerName`, `roomName`, `checkIn`, `checkOut`, `quantity`, `adults`, `children` | Stored stay details. Names are optional. |
+| `cancellationStatus`, `customerReturnStatus` | Latest cancellation request and PP return payout mirror from M2-40. Absent data stays null until available. |
+
 ## PP-10 · release an unused hold
 
 Sent only after explicit abandonment (`CUSTOMER_ABANDONED`) or a definitively closed checkout

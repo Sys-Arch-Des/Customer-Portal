@@ -41,6 +41,22 @@ C4Component
     Rel(http, gateway, "Calls /api through the Nginx proxy", "HTTPS")
 ```
 
+## Checkout and bookings (M2-42)
+
+- The held quote opens HTTP-28 with the quote ID. Only an available PayPal option enables HTTP-19.
+  If no provider is available, HTTP-31 lets the customer release the hold.
+- The server callback redirects to `/payments/:paymentId`. This page reads HTTP-29 and follows the verified
+  booking reference to HTTP-21. Query parameters have no effect on the result. An unresolved attempt
+  blocks retry. HTTP-30 reuses a key for retries of the same failed or expired attempt.
+- `/bookings` reads every HTTP-20 cursor page before showing the three group counts. `/bookings/:orderId`
+  reads HTTP-21 and HTTP-29. Cancellation requires confirmation and the PP booking ID (HTTP-22).
+  A request, a cancelled reservation and a successful return payment are separate outcomes.
+- The booking list and detail screens use STOMP at `/ws`. Each connection takes the current in-memory
+  access token in the CONNECT header. Pushes on `/user/queue/booking-updates` and reconnects trigger
+  fresh authenticated reads. Leaving the page closes the connection. Manual refresh works during an outage.
+- For integrated testing, deploy the HTTP-20 list (M2-32), HTTP-30 retries (M2-31) and HTTP-22 cancellation
+  and return mirror (M2-40) alongside the Gateway, Booking, Payment and Notification services.
+
 ## Session and transport rules
 
 - The refresh token is stored only by `state/session/sessionStore.ts` in `sessionStorage`.
