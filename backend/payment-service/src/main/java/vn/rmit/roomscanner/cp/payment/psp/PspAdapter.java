@@ -51,6 +51,18 @@ public interface PspAdapter {
     CaptureResult queryCapture(String captureReference);
 
     /**
+     * Reads a capture and checks with the PSP that it belongs to {@code orderReference}. Used for a verified
+     * webhook that reports a charge on an attempt CP already closed (M2-31, contract §8.4): only the PSP's own
+     * record of the capture may reopen such an attempt, never the webhook body.
+     *
+     * @throws PspUnavailable no definitive answer, or the PSP shows the capture under another order; the caller
+     *                        keeps the webhook retryable. A PSP without this check is always unavailable.
+     */
+    default CaptureResult queryCaptureOfOrder(String orderReference, String captureReference) {
+        throw new PspUnavailable(provider() + " cannot check which order a capture belongs to", null);
+    }
+
+    /**
      * Refunds a completed capture, in full for M2-30 (contract §8.6) and in full or in part for a PP-09
      * {@code REFUND} (M2-40, §8.8). Retrying with the same {@code requestId} returns the
      * first refund and never refunds twice.

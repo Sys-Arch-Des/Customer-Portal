@@ -18,6 +18,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.psp.PayPalAdapter;
+import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.CaptureResult;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.PspUnavailable;
 import vn.rmit.roomscanner.cp.payment.repository.GatewayEventRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
@@ -27,7 +28,8 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord
  * {@code POST /api/v1/payment-callbacks/paypal/webhook}. A delivery is used only after PayPal confirms its
  * signature, and even then its body is only a hint: CP asks PayPal for the capture before it changes a status.
  * Each event ID is processed once. A delivery whose outcome PayPal could not confirm answers {@code 503}, so
- * PayPal sends it again.
+ * PayPal sends it again. A completed capture on an attempt CP had closed is verified with PayPal and recorded,
+ * never just logged (contract §8.4, M2-31).
  */
 @Service
 public class WebhookService {
@@ -98,12 +100,12 @@ public class WebhookService {
         UUID paymentId = payment.map(PaymentRecord::paymentId).orElse(null);
         if (paymentId != null) {
             PaymentStatus before = payment.get().status();
-            if ("PAYMENT.CAPTURE.COMPLETED".equals(type)
-                    && (before == PaymentStatus.FAILED || before == PaymentStatus.EXPIRED)) {
-                // CP closes an attempt only when no capture POST was sent or PayPal answered it definitively, so
-                // this should never happen. Kept visible for a manual check instead of rewriting a final state.
-                log.error("PayPal reports capture {} completed for payment {}, which CP closed as {}",
-                        resource.path("id").asText(null), paymentId, before);
+            if ("PAYMENT.CAPTURE.COMPLETED".equals(type) && before.acceptsVerifiedLateCapture()) {
+                lateCapture(payment.get(), resource.path("id").asText(""));
+                transaction.executeWithoutResult(status ->
+                        events.markProcessed(PayPalAdapter.PROVIDER, eventId, paymentId));
+                log.info("PayPal webhook {} {} processed for closed payment {}", eventId, type, paymentId);
+                return;
             }
             SettlementService.Outcome outcome = settlement.settle(paymentId);
             // A final capture event whose capture PayPal still shows as pending stays unprocessed: the 503 makes
@@ -116,5 +118,50 @@ public class WebhookService {
         }
         transaction.executeWithoutResult(status -> events.markProcessed(PayPalAdapter.PROVIDER, eventId, paymentId));
         log.info("PayPal webhook {} {} processed for payment {}", eventId, type, paymentId);
+    }
+
+    /**
+     * {@code PAYMENT.CAPTURE.COMPLETED} for an attempt CP closed as {@code FAILED} or {@code EXPIRED} (contract §8.4
+     * "Late/duplicate successful callback"). CP must not ignore a real charge, so it asks PayPal for the capture
+     * named in the event and accepts it only if PayPal shows it under this attempt's PayPal order, as
+     * {@code COMPLETED}, with the attempt's amount and currency. {@link SettlementService#recordLateCapture} then
+     * stores it under the order lock. Returns normally when the event is settled (recorded, recorded before, or
+     * PayPal shows the capture declined). Anything PayPal did not confirm answers {@code 503}, so the event stays
+     * unprocessed and PayPal delivers it again.
+     */
+    private void lateCapture(PaymentRecord payment, String captureId) {
+        if (captureId.isBlank()) {
+            log.error("Capture event for closed payment {} names no capture", payment.paymentId());
+            throw notConfirmed();
+        }
+        CaptureResult result;
+        try {
+            result = registry.adapter(payment.gateway()).queryCaptureOfOrder(payment.pspOrderReference(), captureId);
+        } catch (PspUnavailable unavailable) {
+            log.warn("Could not verify capture {} of closed payment {}: {}", captureId, payment.paymentId(),
+                    unavailable.getMessage());
+            throw notConfirmed();
+        }
+        switch (result.kind()) {
+            case COMPLETED -> {
+                if (settlement.recordLateCapture(payment.paymentId(), result)
+                        == SettlementService.LateCapture.AMOUNT_MISMATCH) {
+                    throw notConfirmed();
+                }
+            }
+            // PayPal shows no charge: the attempt stays closed.
+            case FAILED -> log.info("PayPal shows capture {} of closed payment {} as not completed", captureId,
+                    payment.paymentId());
+            // Pending, refunded or unreadable: not a confirmed charge yet, so ask again on the next delivery.
+            default -> {
+                log.warn("PayPal shows capture {} of closed payment {} as {}; not recorded yet", captureId,
+                        payment.paymentId(), result.kind());
+                throw notConfirmed();
+            }
+        }
+    }
+
+    private static PaymentException notConfirmed() {
+        return PaymentException.unavailable("PAYMENT_PROVIDER_UNAVAILABLE", "PayPal did not confirm the payment yet.");
     }
 }
