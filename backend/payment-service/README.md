@@ -166,9 +166,32 @@ manual check. HTTP-29 shows the attempt's status and failure code (Figma "We det
 
 With server-side capture, the one-open-attempt rule normally prevents a second charge: a new attempt starts only
 after the earlier one is `FAILED` or `EXPIRED`, and CP closes an attempt only when no capture POST was sent or PayPal
-answered it definitively. The refund above is the defence for the case that still happens. A verified
-`PAYMENT.CAPTURE.COMPLETED` webhook for an attempt CP closed is logged as an error for a manual check, and the
-final status is not rewritten.
+answered it definitively. The refund above is the defence for the case that still happens.
+
+### Late capture on a closed attempt (§8.4 "Late/duplicate successful callback")
+
+A verified `PAYMENT.CAPTURE.COMPLETED` webhook for an attempt CP closed as `FAILED` or `EXPIRED` is not ignored:
+
+1. Payment reads the capture named in the event from PayPal (`GET /v2/payments/captures/{id}`) and accepts it only
+   when PayPal shows it under this attempt's PayPal order (`supplementary_data.related_ids.order_id`), as
+   `COMPLETED`, with the attempt's amount and currency. The webhook body is only a hint.
+2. Under the per-order advisory lock, like any other success (`SettlementService.recordLateCapture`):
+   - another attempt already won (rule 2): the attempt becomes `SUCCEEDED`, `winner = false`, failure code
+     `LATE_SUCCESS_REQUIRES_COMPENSATION`, gets its one `payment_refund` `late-<paymentId>-v1` and moves to
+     `REFUND_PENDING` in the same transaction. The sweep sends the refund. Booking hears nothing.
+   - no attempt has won (rules 1 and 3): it wins like any verified success and Booking gets
+     `payment.attempt.succeeded`. Payment cannot see the hold or PP-04, so it does not refund on its own: Booking
+     sends the one PP-04, PP accepts while the hold is valid or answers `REJECTED / QUOTE_EXPIRED` after it, and
+     Booking then refunds (`refund-<orderId>-v1`, D20). No winner also means PP-04 was never sent.
+3. PayPal unreachable, the capture still pending or refunded, shown under another order, or with another amount:
+   `503 PAYMENT_PROVIDER_UNAVAILABLE`, the event stays unprocessed and PayPal delivers it again. An amount mismatch
+   is logged as an error for a manual check and is never refunded automatically. A capture PayPal shows as declined
+   or failed leaves the attempt closed and the event processed.
+4. The same event ID is processed once. Another event ID for the same capture finds the attempt no longer closed and
+   changes nothing, and `payment_refund` keeps one row per `operation_id`, so the charge is refunded once.
+
+Only this path moves `FAILED`/`EXPIRED → SUCCEEDED` (`PaymentStatus.acceptsVerifiedLateCapture`);
+`PaymentStatus.canMoveTo` still refuses it everywhere else.
 
 ### Reconciliation sweep (D19)
 

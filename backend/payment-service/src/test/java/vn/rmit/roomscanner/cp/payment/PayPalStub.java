@@ -49,6 +49,8 @@ final class PayPalStub {
     volatile long tokenDelayMillis = 0;
     /** Refund behaviour: COMPLETED, PENDING, ERROR (500), IN_PROGRESS (409) or a PayPal issue code answered with 422. */
     volatile String refund = "COMPLETED";
+    /** {@code GET /v2/payments/captures/{id}} answers 500, as during a PayPal outage. */
+    volatile boolean captureReadsFail = false;
     private final Map<String, String> refundedByRequestId = new ConcurrentHashMap<>();
 
     PayPalStub() throws IOException {
@@ -68,6 +70,7 @@ final class PayPalStub {
         capture = Capture.COMPLETED;
         tokenDelayMillis = 0;
         refund = "COMPLETED";
+        captureReadsFail = false;
     }
 
     long count(String method, String pathPrefix) {
@@ -77,6 +80,24 @@ final class PayPalStub {
     /** Changes a capture PayPal already holds, as when a pending capture settles. */
     void settleCapture(String captureId, String status) {
         captures.get(captureId).put("status", status);
+    }
+
+    /**
+     * PayPal now holds a {@code COMPLETED} capture {@code CAP-<orderId>} for the order's amount, although CP's own
+     * capture call for it was declined: the charge CP must still find (contract §8.4).
+     */
+    String completeCapture(String orderId) {
+        return putCapture("CAP-" + orderId, orderId, "COMPLETED", orderAmounts.get(orderId));
+    }
+
+    /** Stores a capture as PayPal shows it under {@code GET /v2/payments/captures/{id}}. */
+    String putCapture(String captureId, String orderId, String status, String value) {
+        ObjectNode captureNode = json.createObjectNode().put("id", captureId).put("status", status);
+        captureNode.putObject("amount").put("currency_code", "USD").put("value", value);
+        captureNode.put("create_time", "2026-12-19T05:00:00Z");
+        captureNode.putObject("supplementary_data").putObject("related_ids").put("order_id", orderId);
+        captures.put(captureId, captureNode);
+        return captureId;
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -110,6 +131,8 @@ final class PayPalStub {
                 captureOrder(exchange, requestId, path.split("/")[4]);
             } else if (method.equals("POST") && path.matches("/v2/payments/captures/[^/]+/refund")) {
                 refundCapture(exchange, requestId, path.split("/")[4]);
+            } else if (method.equals("GET") && path.startsWith("/v2/payments/captures/") && captureReadsFail) {
+                send(exchange, 500, "{\"name\":\"INTERNAL_SERVER_ERROR\"}");
             } else if (method.equals("GET") && path.startsWith("/v2/payments/captures/")) {
                 ObjectNode found = captures.get(path.substring("/v2/payments/captures/".length()));
                 send(exchange, found == null ? 404 : 200, found == null ? "{\"name\":\"RESOURCE_NOT_FOUND\"}"
