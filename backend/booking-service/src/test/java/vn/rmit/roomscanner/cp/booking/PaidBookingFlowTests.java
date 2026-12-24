@@ -219,6 +219,8 @@ class PaidBookingFlowTests {
         assertThat(sent.path("branchId").asText()).isEqualTo("br-1");
         assertThat(sent.path("membership").asText()).isEqualTo("PREMIUM");
         assertThat(sent.path("paymentStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).as("pay-now (M2-41 column)").isEqualTo("SUCCEEDED");
         assertThat(sent.path("cpPaymentId").asText()).isEqualTo(order.paymentId());
         assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
         assertThat(sent.path("merchantReference").asText()).isEqualTo(order.id());
@@ -260,6 +262,30 @@ class PaidBookingFlowTests {
         assertThat(jdbc.queryForObject("SELECT last_pp_outcome_version FROM booking_order WHERE booking_id = ?::uuid",
                 Long.class, order.id())).isEqualTo(3);
         assertThat(STUBS.refunds).isEmpty();
+    }
+
+    @Test
+    void anEscrowWinnerSendsPp04WithItsHeldPaymentStatus() throws Exception {
+        // M2-41, contract §8.5 R7: Payment captured into escrow, so PP-04 carries CAPTURED_HELD, not SUCCEEDED.
+        Order order = paidOrder();
+        pay(order, "CAPTURED_HELD");
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+
+        JsonNode sent = requests(order, "booking.create.request").getFirst().payload();
+        assertThat(sent.path("paymentStatus").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
+        assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).isEqualTo("CAPTURED_HELD");
+    }
+
+    @Test
+    void aWinnerWithAnotherPaymentStatusIsNeverSubmitted() throws Exception {
+        Order order = paidOrder();
+        pay(order, "PAYMENT_PENDING");
+        Thread.sleep(800);
+        assertThat(status(order)).isEqualTo("PAYMENT_PENDING");
+        assertThat(requests(order, "booking.create.request")).isEmpty();
     }
 
     @Test
@@ -485,11 +511,16 @@ class PaidBookingFlowTests {
                 checkout.path("cpPaymentId").asText());
     }
 
-    /** Payment's {@code payment.attempt.succeeded} for the order's attempt. */
+    /** Payment's {@code payment.attempt.succeeded} for the order's attempt (pay-now). */
     private void pay(Order order) throws Exception {
+        pay(order, "SUCCEEDED");
+    }
+
+    /** The same with Payment's status: {@code SUCCEEDED} (pay-now) or {@code CAPTURED_HELD} (escrow, M2-41). */
+    private void pay(Order order, String paymentStatus) throws Exception {
         ObjectNode payload = json.createObjectNode().put("paymentId", order.paymentId()).put("purpose", "BOOKING")
                 .put("purposeRefId", order.id()).put("customerId", order.customer()).put("paymentProvider", "PAYPAL")
-                .put("paymentStatus", "SUCCEEDED").put("captureReference", "CAP-" + order.id())
+                .put("paymentStatus", paymentStatus).put("captureReference", "CAP-" + order.id())
                 .put("merchantReference", order.id()).put("paidAt", "2027-01-05T03:03:58Z");
         payload.set("amount", money(4500));
         payload.set("gatewayAmount", money(4500));

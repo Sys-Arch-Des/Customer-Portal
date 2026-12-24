@@ -274,6 +274,27 @@ class PaymentOperationTests {
     }
 
     @Test
+    void anEscrowCaptureIsReturnedByARefundOnly() throws Exception {
+        // M2-41: held funds are in the platform account, so PP-09 REFUND of the capture returns them (ESCROW.md
+        // rule 4); a RETURN_PAYOUT from the provider's account would pay the customer twice.
+        String paymentId = winner(4500);
+        jdbc.update("UPDATE payment_transaction SET status = 'CAPTURED_HELD', capture_mode = 'ESCROW' "
+                + "WHERE payment_id = ?::uuid", paymentId);
+        BOOKING.bind(order, booking, paymentId, provider, 4500);
+
+        String payout = "op-escrow-payout-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(payout, "RETURN_PAYOUT", paymentId, 4500)));
+        assertThat(resultData(payout).path("status").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(resultData(payout).path("failureCode").asText()).isEqualTo("ESCROW_REFUND_ONLY");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+
+        String refund = "op-escrow-refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", paymentId, 4500)));
+        assertThat(resultData(refund).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(paymentStatus(paymentId)).isEqualTo("REFUNDED");
+    }
+
+    @Test
     void aPartialRefundKeepsThePaymentAndASecondReturnOrAnExcessIsRefused() throws Exception {
         String paymentId = winner(4500);
         BOOKING.bind(order, booking, paymentId, provider, 4500);

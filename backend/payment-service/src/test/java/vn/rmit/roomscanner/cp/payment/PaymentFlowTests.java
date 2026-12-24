@@ -154,13 +154,23 @@ class PaymentFlowTests {
             server.start();
         }
 
-        /** Booking's view of an order for HTTP-30 (InternalOrderController). */
+        /** Booking's view of an order for HTTP-30 (InternalOrderController), as Booking sent it before M2-41. */
         void order(UUID orderId, UUID customerId, String status, boolean closed, String holdStatus, long total,
                    Instant expiresAt) {
             orders.put(orderId.toString(), new Stored(customerId, """
                     {"orderId":"%s","quoteId":"q-%s","status":"%s","closed":%s,"holdStatus":"%s",\
                     "expiresAt":"%s","totalAmount":{"amount":%d,"currency":"USD"},"paymentProvider":"PAYPAL"}"""
                     .formatted(orderId, orderId, status, closed, holdStatus, expiresAt, total)));
+        }
+
+        /** The same with the M2-41 stay fields that let Payment choose escrow. */
+        void order(UUID orderId, UUID customerId, long total, Instant expiresAt, String platformCode,
+                   String providerId, java.time.LocalDate checkIn) {
+            orders.put(orderId.toString(), new Stored(customerId, """
+                    {"orderId":"%s","quoteId":"q-%s","status":"PAYMENT_PENDING","closed":false,"holdStatus":"HELD",\
+                    "expiresAt":"%s","totalAmount":{"amount":%d,"currency":"USD"},"paymentProvider":"PAYPAL",\
+                    "platformCode":"%s","providerId":"%s","checkIn":"%s"}"""
+                    .formatted(orderId, orderId, expiresAt, total, platformCode, providerId, checkIn)));
         }
 
         String url() {
@@ -781,6 +791,32 @@ class PaymentFlowTests {
     private void expireHold(String paymentId) {
         jdbc.update("UPDATE payment_transaction SET pay_by = now() - interval '1 second' WHERE payment_id = ?::uuid",
                 paymentId);
+    }
+
+    // ------------------------------------------------------------------ M2-41 escrow switched off
+
+    @Test
+    void withEscrowSwitchedOffAnEligibleBookingStillPaysNow() throws Exception {
+        jdbc.update("""
+                INSERT INTO provider_account (platform_code, pp_provider_id, gateway, purpose, status, receiver,
+                    receiver_type, masked_reference)
+                VALUES ('platform-14', 'p-flag-off', 'PAYPAL', 'RELEASE_PAYEE', 'ACTIVE', 'payee@hotel.example',
+                    'EMAIL', '.com') ON CONFLICT DO NOTHING""");
+        String body = json.writeValueAsString(Map.of("orderId", order, "customerId", customer, "attemptKey", key(),
+                "purpose", "BOOKING", "paymentProvider", "PAYPAL", "amount", Map.of("amount", 4500, "currency", "USD"),
+                "payBy", "2099-01-01T00:00:00Z", "platformCode", "platform-14", "providerId", "p-flag-off",
+                "checkIn", java.time.LocalDate.now(java.time.ZoneOffset.UTC).plusDays(10).toString()));
+        String paymentId = tree(mvc.perform(post("/internal/v1/booking-payments").contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .path("cpPaymentId").asText();
+        assertThat(jdbc.queryForObject("SELECT capture_mode FROM payment_transaction WHERE payment_id = ?::uuid",
+                String.class, paymentId)).isEqualTo("PAY_NOW");
+        assertThat(tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders")).findFirst()
+                .orElseThrow().body()).path("intent").asText()).isEqualTo("CAPTURE");
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        assertThat(PAYPAL.count("POST", "/v2/payments/authorizations/")).isZero();
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders/" + orderRef(paymentId) + "/authorize")).isZero();
     }
 
     // ------------------------------------------------------------------ M2-31 HTTP-30, late success, sweep

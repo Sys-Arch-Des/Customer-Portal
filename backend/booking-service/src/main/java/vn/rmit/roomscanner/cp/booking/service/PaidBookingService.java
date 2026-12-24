@@ -40,7 +40,9 @@ import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
  *
  * <ol>
  * <li>Payment's {@code payment.attempt.succeeded} moves a payable order to {@code BOOKING_SUBMISSION_PENDING} and
- * queues one PP-04 (CP-MONEY-M01: "a booking order is sent only after a successful payment").</li>
+ * queues one PP-04 (CP-MONEY-M01: "a booking order is sent only after a successful payment"). Its
+ * {@code paymentStatus} is {@code SUCCEEDED} (pay-now) or {@code CAPTURED_HELD} (escrow, M2-41) and is sent
+ * unchanged as PP-04 {@code paymentStatus} (contract §8.5 R7, CP-MONEY-U04).</li>
  * <li>The submitter reads the customer's email from Identity, then sends PP-04 through the outbox. It is resent
  * with the same correlationId and {@code idempotencyKey} (D1: 1 + 3, 5 s each).</li>
  * <li>{@code ACCEPTED} adopts the reservation. A stored rejection starts the one refund. An envelope error, or no
@@ -54,6 +56,8 @@ public class PaidBookingService {
     private static final Logger log = LoggerFactory.getLogger(PaidBookingService.class);
     private static final KafkaOperation PP_04 = KafkaOperations.PP_04_CREATE_BOOKING;
     private static final KafkaOperation PP_06B = KafkaOperations.PP_06B_LOOKUP_ORDER;
+    /** Payment statuses of a verified winner: pay-now and escrow (M2-41, contract §1.4 and §8.5 R7). */
+    static final Set<String> PAID_STATUSES = Set.of("SUCCEEDED", "CAPTURED_HELD");
     /** PP's stored PP-04 decision codes (PP v0.6 §4.5). Anything else is not a decision. */
     static final Set<String> REJECTIONS = Set.of("QUOTE_NOT_FOUND", "QUOTE_EXPIRED", "QUOTE_MISMATCH",
             "QUOTE_ALREADY_USED", "PAYMENT_MISMATCH", "CAPTURE_ALREADY_USED", "ROOM_NOT_FOUND");
@@ -108,8 +112,8 @@ public class PaidBookingService {
         Money gateway = event.gatewayAmount() != null ? event.gatewayAmount() : event.amount();
         orders.verifyPayment(order.orderId(), new VerifiedPayment(event.paymentId(), event.captureReference(),
                 event.merchantReference() != null ? event.merchantReference() : order.orderId().toString(),
-                gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now()),
-                messageId);
+                gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now(),
+                event.paymentStatus()), messageId);
         orders.move(order.orderId(), OrderStatus.PAYMENT_VERIFIED, OrderStatus.BOOKING_SUBMISSION_PENDING,
                 "PP-04 queued", null);
         partnerRequests.insertForOrder(UUID.randomUUID(), Type.CREATE_BOOKING, order.orderId(),
@@ -121,7 +125,7 @@ public class PaidBookingService {
         if (!order.customerId().equals(event.customerId())) {
             return "customerId";
         }
-        if (!"SUCCEEDED".equals(event.paymentStatus()) || event.captureReference() == null) {
+        if (!PAID_STATUSES.contains(event.paymentStatus()) || event.captureReference() == null) {
             return "paymentStatus or captureReference";
         }
         if (!order.paymentProvider().equals(event.paymentProvider())) {
@@ -177,10 +181,12 @@ public class PaidBookingService {
                 order.gatewayCurrency() != null ? order.gatewayCurrency() : order.currency());
         String orderId = order.orderId().toString();
         // customerName is null: CP collects no display name (PP v0.6 §4.5 allows it). baseAmount is the quoted total.
+        // paymentStatus is Payment's: CAPTURED_HELD for escrow (R7); orders verified before M2-41 were pay-now.
+        String paymentStatus = order.paymentStatus() != null ? order.paymentStatus() : "SUCCEEDED";
         return new CreateBookingRequest(orderId, order.quoteId(), order.quoteRequestId().toString(),
                 order.customerId().toString(), null, email, order.platformCode(), order.providerId(), order.branchId(),
                 order.roomId(), order.membership(), order.checkIn(), order.checkOut(), order.quantity(), order.adults(),
-                order.children(), total, order.paymentProvider(), order.paymentId().toString(), "SUCCEEDED",
+                order.children(), total, order.paymentProvider(), order.paymentId().toString(), paymentStatus,
                 order.captureReference(), order.merchantReference(), total, gateway, null, null, order.paidAt(),
                 "booking-" + orderId + "-v1");
     }

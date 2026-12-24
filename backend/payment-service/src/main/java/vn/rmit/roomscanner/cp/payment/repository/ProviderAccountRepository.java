@@ -71,6 +71,11 @@ public class ProviderAccountRepository {
                 || find(key).isPresent();
     }
 
+    /** Whether the key has an {@code ACTIVE} row (M2-41: escrow needs an ACTIVE RELEASE_PAYEE, ESCROW.md rule 6). */
+    public boolean active(Key key) {
+        return find(key).filter(account -> account.status() == Status.ACTIVE).isPresent();
+    }
+
     public Optional<Account> find(Key key) {
         return db.sql("""
                         SELECT status, receiver, receiver_type, secret_ref, masked_reference FROM provider_account

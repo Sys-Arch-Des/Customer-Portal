@@ -14,9 +14,12 @@ public interface PaymentCheckouts {
     /**
      * {@code attemptKey} is stable for one order's first attempt, so a retried HTTP-19 never opens a second
      * checkout. {@code payBy} is the quote hold expiry: Payment must not start a checkout that ends later.
+     * {@code platformCode}, {@code providerId} and {@code checkIn} let Payment choose escrow (M2-41); they are fixed
+     * per order, so a retry sends the same values.
      */
     record CheckoutRequest(UUID orderId, UUID customerId, String attemptKey, String purpose, String paymentProvider,
-                           Money amount, Instant payBy) {
+                           Money amount, Instant payBy, String platformCode, String providerId,
+                           java.time.LocalDate checkIn) {
     }
 
     record Checkout(UUID cpPaymentId, String paymentProvider, String paymentStatus, String checkoutUrl,

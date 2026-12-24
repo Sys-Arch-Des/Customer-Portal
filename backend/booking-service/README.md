@@ -1,4 +1,4 @@
-# Booking core (M2-20, M2-30, M2-40)
+# Booking core (M2-20, M2-30, M2-40, M2-41)
 
 The Gateway forwards these routes to Booking on port 8005. All of them need a signed-in customer: Booking trusts
 the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-18). Keep port 8005 private.
@@ -7,11 +7,11 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | --- | --- | --- |
 | POST `/booking-quotes` | HTTP-18, PP-08 | Quote and hold the rooms. `200` with PP's price and `expiresAt`. |
 | POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
-| POST `/bookings` | HTTP-19 | Create the order and start the PayPal pay-now checkout. Needs `Idempotency-Key`. `202`. |
+| POST `/bookings` | HTTP-19 | Create the order and start the PayPal checkout (pay-now, or escrow when Payment chooses it, M2-41). Needs `Idempotency-Key`. `202`. |
 | GET `/internal/v1/booking-quotes/{quoteId}?customerId=` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
 | POST `/bookings/{bookingId}/cancellation` | HTTP-22, PP-05 | Ask PP to cancel an accepted booking (PP's `bookingId`). Needs `Idempotency-Key`. `202` with `cancellationStatus: REQUESTED` (M2-40). |
 | GET `/internal/v1/booking-orders/{orderId}/binding?bookingId=` | PP-09 binding (Payment only, M2-40) | The accepted booking a PP-09 must match. `404 BINDING_NOT_FOUND` otherwise. Not routed by the Gateway. |
-| GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt. `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
+| GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt; since M2-41 also `platformCode`, `providerId` and `checkIn` (additive). `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
 
 ## HTTP-18 · quote and hold
 
@@ -77,8 +77,13 @@ Gateway):
 
 ```json
 { "orderId": "…", "customerId": "…", "attemptKey": "booking-<orderId>-attempt-1", "purpose": "BOOKING",
-  "paymentProvider": "PAYPAL", "amount": { "amount": 4500, "currency": "USD" }, "payBy": "2027-01-10T07:38:00Z" }
+  "paymentProvider": "PAYPAL", "amount": { "amount": 4500, "currency": "USD" }, "payBy": "2027-01-10T07:38:00Z",
+  "platformCode": "platform-14", "providerId": "p-1", "checkIn": "2027-01-18" }
 ```
+
+`platformCode`, `providerId` and `checkIn` (M2-41) come from the order and let Payment choose escrow
+(payment-service README, "Escrow capture"). Payment treats a request without them as pay-now, and they are not part
+of Payment's request hash, so a retry of a key stored before M2-41 still replays.
 
 Payment answers `201` with `cpPaymentId`, `paymentProvider`, `paymentStatus` (`PAYER_ACTION_REQUIRED` or
 `PAYMENT_PENDING`), an `https` `checkoutUrl` and `expiresAt`. The same `attemptKey` must return the same attempt.
@@ -102,7 +107,8 @@ payment on it with HTTP-30 until PP's expiry job releases the hold (D5a). After 
 Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M01, M02.
 
 1. **Winner → PP-04.** Payment's `payment.attempt.succeeded` (`rs.cp.payment.events`, M2-19) is checked against the
-   order (customer, provider, amount, currency, `SUCCEEDED`, capture ID). In one transaction with the inbox row the
+   order (customer, provider, amount, currency, `paymentStatus` `SUCCEEDED` or `CAPTURED_HELD`, capture ID). The
+   status is stored in `booking_order.payment_status` (V5). In one transaction with the inbox row the
    order moves `PAYMENT_PENDING → PAYMENT_VERIFIED → BOOKING_SUBMISSION_PENDING` and one PP-04 is queued
    (`partner_request` CREATE_BOOKING, `PENDING`). A second event for the order changes nothing. Payment publishes one winner per order and refunds any later
    success itself (M2-31), and a closed order never had a PayPal order, so neither reaches Booking.
@@ -110,6 +116,9 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
    (`GET /internal/v1/customers/{id}/contact`, outside any lock; an outage waits `identity-retry`), then sends
    `booking.create.request` through the outbox keyed by `orderId` with `idempotencyKey booking-<orderId>-v1`.
    `customerName` is `null` (CP collects no name; PP v0.6 §4.5 allows it), `baseAmount` is the quoted total.
+   `paymentStatus` is Payment's status of the winner (contract §8.5 R7): `SUCCEEDED` for pay-now, `CAPTURED_HELD`
+   for an escrow capture (M2-41, ESCROW.md rule 1). An order verified before V5 has no stored status and was
+   pay-now, so it sends `SUCCEEDED`.
    The stored payload is resent unchanged, with the same correlationId (D1: 1 + 3 sends, 5 s).
 3. **Decision.** `ACCEPTED` adopts the reservation (`BOOKING_ACCEPTED`, quote `CONVERTED`). A stored rejection code
    (`QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_MISMATCH`, `QUOTE_ALREADY_USED`, `PAYMENT_MISMATCH`,
@@ -197,7 +206,7 @@ against it before any PSP call (contract §8.8, R4).
 `payment.attempt.succeeded`. Anything else (unknown or malformed order ID, missing or other `bookingId`, order not
 accepted) is `404 {"error":{"code":"BINDING_NOT_FOUND",…}}`.
 
-## Physical data model (`booking_db`, Flyway V2, V3, V4)
+## Physical data model (`booking_db`, Flyway V2–V5)
 
 | Table | Purpose |
 | --- | --- |
@@ -218,6 +227,10 @@ V4 (M2-40) adds `booking_cancellation` (partial unique index: one `REQUESTED` pe
 `partner_request.cancellation_id`, and on `booking_order` the payment mirror `pp_payment_status`,
 `return_payout_status` (CHECK of PP's operation statuses plus `NOT_REQUIRED`), `return_payout_reference`,
 `refund_reference` and `payment_mirror_at`.
+
+V5 (M2-41) adds `booking_order.payment_status` (CHECK `SUCCEEDED` or `CAPTURED_HELD`): the status of the verified
+winner that PP-04 sends. `pp_payment_status` stays PP's mirror. For the M2-26 ERD update: a new column on
+`booking_order`.
 
 Differences from the ERD page "CP · Booking", to be applied with M2-26 (M2-40 adds the new `booking_cancellation` table,
 `partner_request.cancellation_id` and the payment mirror columns above): the new `booking_quote` table (the ERD keeps

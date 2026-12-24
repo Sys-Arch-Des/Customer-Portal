@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import vn.rmit.roomscanner.cp.payment.domain.CaptureMode;
 import vn.rmit.roomscanner.cp.payment.domain.FailureCause;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
@@ -29,13 +30,19 @@ public class PaymentRepository {
                                 String pspCaptureReference,
                                 Long gatewayAmountMinor, String gatewayCurrency, String failureCode,
                                 String failureMessage, boolean winner, Instant capturedAt, Instant createdAt,
-                                Instant updatedAt, String payerReference) {
+                                Instant updatedAt, String payerReference, CaptureMode captureMode,
+                                String pspAuthorizationReference, Instant authorizeRequestedAt,
+                                Instant authorizedAt) {
+
+        public boolean escrow() {
+            return captureMode == CaptureMode.ESCROW;
+        }
     }
 
     /** A new attempt before it reaches the PSP. */
     public record NewPayment(UUID paymentId, UUID customerId, PaymentPurpose purpose, UUID purposeRefId,
                              long amountMinor, String currency, String gateway, String idempotencyKey,
-                             String requestHash, Instant payBy) {
+                             String requestHash, Instant payBy, CaptureMode captureMode) {
     }
 
     private static final String COLUMNS = """
@@ -43,7 +50,8 @@ public class PaymentRepository {
             idempotency_key, request_hash, pay_by, psp_order_reference, checkout_url, capture_requested_at,
             capture_lease_id,
             psp_capture_reference, gateway_amount_minor, gateway_currency, failure_code, failure_message, winner,
-            captured_at, created_at, updated_at, payer_reference""";
+            captured_at, created_at, updated_at, payer_reference, capture_mode, psp_authorization_reference,
+            authorize_requested_at, authorized_at""";
 
     private final JdbcClient db;
 
@@ -58,9 +66,9 @@ public class PaymentRepository {
     public boolean insertIfAbsent(NewPayment payment) {
         return db.sql("""
                         INSERT INTO payment_transaction (payment_id, customer_id, purpose, purpose_ref_id, amount_minor,
-                            currency, gateway, status, idempotency_key, request_hash, pay_by)
+                            currency, gateway, status, idempotency_key, request_hash, pay_by, capture_mode)
                         VALUES (:id, :customer, :purpose, :ref, :amount, :currency, :gateway, 'CREATED', :key, :hash,
-                            :payBy)
+                            :payBy, :mode)
                         ON CONFLICT DO NOTHING""")
                 .param("id", payment.paymentId())
                 .param("customer", payment.customerId())
@@ -72,6 +80,7 @@ public class PaymentRepository {
                 .param("key", payment.idempotencyKey())
                 .param("hash", payment.requestHash())
                 .param("payBy", utc(payment.payBy()))
+                .param("mode", payment.captureMode().name())
                 .update() == 1;
     }
 
@@ -119,6 +128,14 @@ public class PaymentRepository {
                 .params(purpose.name(), purposeRefId).query(Integer.class).single() > 0;
     }
 
+    /** The capture mode of the order's first attempt, if it has one (HTTP-30 keeps it, M2-41). */
+    public Optional<CaptureMode> firstMode(PaymentPurpose purpose, UUID purposeRefId) {
+        return db.sql("""
+                        SELECT capture_mode FROM payment_transaction WHERE purpose = ? AND purpose_ref_id = ?
+                        ORDER BY created_at, payment_id LIMIT 1""")
+                .params(purpose.name(), purposeRefId).query(String.class).optional().map(CaptureMode::valueOf);
+    }
+
     /** The order's attempt whose outcome is still open, if any (at most one, index {@code one_open}). */
     public Optional<PaymentRecord> findOpen(PaymentPurpose purpose, UUID purposeRefId) {
         return db.sql("SELECT " + COLUMNS + " FROM payment_transaction WHERE purpose = ? AND purpose_ref_id = ? "
@@ -136,7 +153,8 @@ public class PaymentRepository {
         return db.sql("""
                         SELECT payment_id FROM payment_transaction
                         WHERE (status IN ('PAYMENT_PENDING', 'UNKNOWN_REQUIRES_RECONCILIATION')
-                               OR (status = 'PAYER_ACTION_REQUIRED' AND capture_requested_at IS NOT NULL
+                               OR (status = 'PAYER_ACTION_REQUIRED'
+                                   AND (capture_requested_at IS NOT NULL OR authorize_requested_at IS NOT NULL)
                                    AND (capture_lease_until IS NULL OR capture_lease_until < now())))
                           AND ((next_reconcile_at IS NULL AND updated_at <= ?) OR next_reconcile_at <= ?)
                         ORDER BY coalesce(next_reconcile_at, updated_at)
@@ -197,9 +215,37 @@ public class PaymentRepository {
     public void awaitApproval(UUID paymentId) {
         db.sql("""
                         UPDATE payment_transaction
-                        SET status = 'PAYER_ACTION_REQUIRED', capture_requested_at = NULL, updated_at = now()
+                        SET status = 'PAYER_ACTION_REQUIRED', capture_requested_at = NULL,
+                            authorize_requested_at = CASE WHEN psp_authorization_reference IS NULL THEN NULL
+                                ELSE authorize_requested_at END,
+                            updated_at = now()
                         WHERE payment_id = ?""")
                 .params(paymentId).update();
+    }
+
+    /** M2-41: CP is about to ask PayPal to authorize an escrow order. */
+    public void markAuthorizeRequested(UUID paymentId) {
+        db.sql("""
+                        UPDATE payment_transaction SET authorize_requested_at = now(), updated_at = now()
+                        WHERE payment_id = ?""")
+                .params(paymentId).update();
+    }
+
+    /**
+     * M2-41: PayPal holds an authorization for this escrow order. {@code confirmed} is false while PayPal shows it
+     * {@code PENDING}: CP then asks again before it captures. The attempt waits for its capture as
+     * {@code PAYER_ACTION_REQUIRED} (confirmed) or {@code UNKNOWN_REQUIRES_RECONCILIATION} (pending).
+     */
+    public void recordAuthorization(UUID paymentId, String authorizationReference, boolean confirmed) {
+        db.sql("""
+                        UPDATE payment_transaction
+                        SET psp_authorization_reference = coalesce(psp_authorization_reference, ?),
+                            authorized_at = CASE WHEN ? THEN coalesce(authorized_at, now()) ELSE authorized_at END,
+                            status = CASE WHEN ? THEN 'PAYER_ACTION_REQUIRED' ELSE 'UNKNOWN_REQUIRES_RECONCILIATION' END,
+                            failure_code = NULL, failure_message = NULL, updated_at = now()
+                        WHERE payment_id = ? AND NOT winner AND psp_capture_reference IS NULL
+                          AND status IN ('PAYER_ACTION_REQUIRED', 'UNKNOWN_REQUIRES_RECONCILIATION')""")
+                .params(authorizationReference, confirmed, confirmed, paymentId).update();
     }
 
     public void close(UUID paymentId, PaymentStatus status, FailureCause cause, String captureReference) {
@@ -231,15 +277,16 @@ public class PaymentRepository {
                 .update();
     }
 
-    public void succeed(UUID paymentId, String captureReference, long gatewayAmountMinor, String gatewayCurrency,
-                        Instant capturedAt, boolean winner, FailureCause note) {
+    /** A verified capture: {@code SUCCEEDED} for pay-now, {@code CAPTURED_HELD} for escrow (M2-41). */
+    public void succeed(UUID paymentId, PaymentStatus status, String captureReference, long gatewayAmountMinor,
+                        String gatewayCurrency, Instant capturedAt, boolean winner, FailureCause note) {
         db.sql("""
                         UPDATE payment_transaction
-                        SET status = 'SUCCEEDED', psp_capture_reference = ?, gateway_amount_minor = ?,
+                        SET status = ?, psp_capture_reference = ?, gateway_amount_minor = ?,
                             gateway_currency = ?, captured_at = ?, winner = ?, failure_code = ?, failure_message = ?,
                             updated_at = now()
                         WHERE payment_id = ?""")
-                .params(captureReference, gatewayAmountMinor, gatewayCurrency, utc(capturedAt), winner,
+                .params(status.name(), captureReference, gatewayAmountMinor, gatewayCurrency, utc(capturedAt), winner,
                         note == null ? null : note.code(), note == null ? null : note.message(), paymentId)
                 .update();
     }
@@ -260,13 +307,15 @@ public class PaymentRepository {
 
     /**
      * Closes attempts nobody approved before {@code payBy}. Rows with a capture request are skipped: PayPal may
-     * have charged them, so they settle through capture or reconciliation instead.
+     * have charged them, so they settle through capture or reconciliation instead. Escrow rows with an authorize
+     * request are skipped too: PayPal may hold an authorization that only {@code SettlementService} voids.
      */
     public List<UUID> expireUnapproved(Instant now, FailureCause cause) {
         return db.sql("""
                         UPDATE payment_transaction
                         SET status = 'EXPIRED', failure_code = ?, failure_message = ?, updated_at = now()
                         WHERE status IN ('CREATED', 'PAYER_ACTION_REQUIRED') AND capture_requested_at IS NULL
+                          AND authorize_requested_at IS NULL AND psp_authorization_reference IS NULL
                           AND pay_by <= ?
                         RETURNING payment_id""")
                 .params(cause.code(), cause.message(), utc(now)).query(UUID.class).list();
@@ -298,7 +347,11 @@ public class PaymentRepository {
                 instant(rs, "captured_at"),
                 instant(rs, "created_at"),
                 instant(rs, "updated_at"),
-                rs.getString("payer_reference"));
+                rs.getString("payer_reference"),
+                CaptureMode.valueOf(rs.getString("capture_mode")),
+                rs.getString("psp_authorization_reference"),
+                instant(rs, "authorize_requested_at"),
+                instant(rs, "authorized_at"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

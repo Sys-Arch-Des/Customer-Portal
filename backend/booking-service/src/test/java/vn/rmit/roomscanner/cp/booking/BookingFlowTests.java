@@ -331,6 +331,10 @@ class BookingFlowTests {
         assertThat(payment.path("amount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
         assertThat(payment.path("purpose").asText()).isEqualTo("BOOKING");
         assertThat(payment.path("payBy").asText()).isEqualTo(quote.path("expiresAt").asText());
+        // M2-41: the stay facts Payment needs to choose escrow, fixed per order.
+        assertThat(payment.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(payment.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(payment.path("checkIn").asText()).isEqualTo("2027-01-18");
         assertThat(jdbc.queryForMap("SELECT status, fulfilment_route, platform_code, payment_id::text AS payment "
                 + "FROM booking_order WHERE booking_id = ?::uuid", orderId)).containsEntry("status", "PAYMENT_PENDING")
                 .containsEntry("fulfilment_route", "SQUAD_PP").containsEntry("platform_code", "platform-14")
@@ -495,6 +499,9 @@ class BookingFlowTests {
         assertThat(body.path("expiresAt").asText()).isEqualTo(quote.path("expiresAt").asText());
         assertThat(body.path("totalAmount")).isEqualTo(quote.path("totalAmount"));
         assertThat(body.path("paymentProvider").asText()).isEqualTo("PAYPAL");
+        assertThat(body.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(body.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(body.path("checkIn").asText()).isEqualTo("2027-01-18");
 
         assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .get("/internal/v1/booking-orders/" + orderId).param("customerId", UUID.randomUUID().toString()))
