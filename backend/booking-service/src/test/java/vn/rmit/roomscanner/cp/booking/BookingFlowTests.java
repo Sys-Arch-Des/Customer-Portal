@@ -474,6 +474,45 @@ class BookingFlowTests {
     }
 
     @Test
+    void paymentReadsAnOrderForARetryOnlyForItsCustomer() throws Exception {
+        String customer = UUID.randomUUID().toString();
+        JsonNode quote = data(quote(customer, stay("room-r1", 1, 2, 0, null)));
+        String orderId = data(book(customer, "key-retry-0001", order(quote, "PAYPAL"))).path("orderId").asText();
+
+        MockHttpServletResponse read = perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-orders/" + orderId).param("customerId", customer));
+        assertThat(read.getStatus()).isEqualTo(200);
+        JsonNode body = json.readTree(read.getContentAsString());
+        assertThat(body.path("orderId").asText()).isEqualTo(orderId);
+        assertThat(body.path("quoteId")).isEqualTo(quote.path("quoteId"));
+        assertThat(body.path("status").asText()).isEqualTo("PAYMENT_PENDING");
+        assertThat(body.path("closed").asBoolean()).isFalse();
+        assertThat(body.path("holdStatus").asText()).isEqualTo("HELD");
+        assertThat(body.path("expiresAt").asText()).isEqualTo(quote.path("expiresAt").asText());
+        assertThat(body.path("totalAmount")).isEqualTo(quote.path("totalAmount"));
+        assertThat(body.path("paymentProvider").asText()).isEqualTo("PAYPAL");
+
+        assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-orders/" + orderId).param("customerId", UUID.randomUUID().toString()))
+                .getStatus()).isEqualTo(404);
+        assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-orders/" + UUID.randomUUID()).param("customerId", customer))
+                .getStatus()).isEqualTo(404);
+
+        // Decision B1: Payment refused the first checkout, so the order is closed and its hold released.
+        JsonNode refusedQuote = data(quote(customer, stay("room-r2", 1, 2, 0, null)));
+        PAYMENT.status = 422;
+        PAYMENT.body = "{\"error\":{\"code\":\"PAYMENT_PROVIDER_REJECTED\",\"message\":\"PayPal refused.\"}}";
+        book(customer, "key-retry-0002", order(refusedQuote, "PAYPAL"));
+        String closedId = jdbc.queryForObject("SELECT booking_id::text FROM booking_order WHERE pp_quote_id = ?",
+                String.class, refusedQuote.path("quoteId").asText());
+        JsonNode closed = json.readTree(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get("/internal/v1/booking-orders/" + closedId).param("customerId", customer)).getContentAsString());
+        assertThat(closed.path("closed").asBoolean()).isTrue();
+        assertThat(closed.path("status").asText()).isEqualTo("PAYMENT_PENDING");
+    }
+
+    @Test
     void anExpiredOrForeignQuoteCannotBeOrdered() throws Exception {
         String customer = UUID.randomUUID().toString();
         JsonNode quote = data(quote(customer, stay("room-i", 1, 2, 0, null)));

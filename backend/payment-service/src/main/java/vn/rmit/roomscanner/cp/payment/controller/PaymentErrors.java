@@ -22,7 +22,7 @@ import vn.rmit.roomscanner.cp.payment.dto.Payments.FieldError;
 
 /** Error envelope of contract §1.2. Retryable 503 responses carry {@code Retry-After: 10}, as the Gateway does. */
 @RestControllerAdvice(assignableTypes = {PaymentController.class, InternalPaymentController.class,
-        PayPalCallbackController.class})
+        PayPalCallbackController.class, PaymentAttemptController.class})
 public class PaymentErrors {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentErrors.class);

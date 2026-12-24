@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -45,6 +46,29 @@ public class RefundRepository {
                         Status.valueOf(rs.getString("status")), rs.getString("psp_refund_reference"),
                         rs.getString("failure_code"), rs.getInt("attempt_count")))
                 .optional();
+    }
+
+    /**
+     * Pending refunds Payment owns itself (a late extra success, M2-31) that are due: never asked yet, or quiet for
+     * {@code backoff} doubled per earlier question, at most {@code maxBackoff}. Oldest first.
+     */
+    public List<RefundRecord> dueLate(java.time.Duration backoff, java.time.Duration maxBackoff, int limit) {
+        return db.sql("""
+                SELECT operation_id, payment_id, order_id, amount_minor, currency, reason_code, status,
+                    psp_refund_reference, failure_code, attempt_count
+                FROM payment_refund
+                WHERE status = 'PENDING' AND reason_code = 'LATE_SUCCESS_REQUIRES_COMPENSATION'
+                  AND (attempt_count = 0 OR updated_at + least(
+                        make_interval(secs => ? * power(2, least(attempt_count - 1, 20))),
+                        make_interval(secs => ?)) <= now())
+                ORDER BY updated_at LIMIT ?
+                """).params(backoff.toMillis() / 1000.0, maxBackoff.toMillis() / 1000.0, limit)
+                .query((rs, row) -> new RefundRecord(rs.getString("operation_id"),
+                        rs.getObject("payment_id", UUID.class), rs.getObject("order_id", UUID.class),
+                        rs.getLong("amount_minor"), rs.getString("currency"), rs.getString("reason_code"),
+                        Status.valueOf(rs.getString("status")), rs.getString("psp_refund_reference"),
+                        rs.getString("failure_code"), rs.getInt("attempt_count")))
+                .list();
     }
 
     public void attempted(String operationId) {
