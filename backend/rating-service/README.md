@@ -26,6 +26,22 @@ Comments accept only JSON strings or null. PATCH preserves omitted fields.
 Explicit null clears the comment and an array replaces
 all category scores. Booking, provider and customer references are immutable.
 
+## Active reviews for Booking
+
+Booking calls `POST /internal/v1/reviews/active-stays` for HTTP-20. The Gateway
+does not expose this route. The request contains the verified customer UUID
+and 1–50 candidate stays, for example
+
+```json
+{"customerId":"00000000-0000-4000-8000-000000000001","stays":[{"platformId":"platform-14","bookingId":"b-1"}]}
+```
+
+The response is an array of matching `{platformId, bookingId}` pairs. Rating
+queries only the customer's directory-selected shards and checks the active
+view so archived reviews never count. An empty array reports no matches.
+A required database outage returns 503. The write path still verifies
+eligibility and prevents duplicate active reviews.
+
 ## Physical data model
 
 | Database | Relation | Key and purpose |
@@ -67,7 +83,7 @@ both return 404. My Reviews removes stale rows on `404 REVIEW_NOT_FOUND`.
 Run `mvn -B -pl rating-service -am verify` from `backend` with JDK 21 and Docker.
 `RatingApplicationTests` starts the directory and two independent PostgreSQL containers.
 It seeds synthetic stays on the server. The migrations contain no eligible bookings.
-Until Booking supplies CP-01 evidence in M2-30, a missing projection returns retryable
+Booking publishes CP-01 evidence over Kafka. A missing projection returns retryable
 503 `BOOKING_PROJECTION_NOT_READY`. Mismatched or unknown evidence returns retryable
 503 `REVIEW_EVIDENCE_UNAVAILABLE`. A verified ineligible or early stay returns
 409 `REVIEW_NOT_ELIGIBLE`. The comparison uses the instant of the property's first

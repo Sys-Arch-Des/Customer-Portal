@@ -8,7 +8,33 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | POST `/booking-quotes` | HTTP-18, PP-08 | Quote and hold the rooms. `200` with PP's price and `expiresAt`. |
 | POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
 | POST `/bookings` | HTTP-19 | Create the order and start the PayPal pay-now checkout. Needs `Idempotency-Key`. `202`. |
+| GET `/bookings` | HTTP-20 | List the customer's accepted bookings and definitively rejected paid orders. |
 | GET `/internal/v1/booking-quotes/{quoteId}?customerId=` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
+
+## HTTP-20 List own bookings
+
+`GET /api/v1/bookings?limit=10` returns `data.items` newest first, with the CP
+order ID as a tie breaker. Pass the opaque `data.nextCursor` back as `cursor`
+until it is null. Page size defaults to 10 and accepts 1–50. Invalid syntax
+returns 400. The page and cursor lookup both use the verified customer ID.
+
+Each item contains `orderId`, `orderStatus`, `bookingId` (the PP reference),
+`bookingStatus` (customer display), `reservationStatus` (PP value), `platformId`,
+`providerId`, `providerName` (falls back to the ID), `checkIn`, `checkOut`,
+`reviewEligibilityStatus`, `reviewEligibleFrom` and `group`. Rejected orders
+have a null booking ID, display `REJECTED` and retain the compensation state in
+`orderStatus`. Unpaid and unsettled orders have no entry.
+
+Under CP §8.10, eligible approved or completed stays become `NOT_REVIEWED`
+once the PP instant is reached and no active review exists. Otherwise pending
+and approved stays before property-local checkout are `PENDING_AND_ACTIVE`.
+All others are `PAST`. A missing zone uses UTC+7 for the VN/TH catalogue.
+
+Booking reads its latest reservation snapshots and makes at most one
+[internal Rating request](../rating-service/README.md#active-reviews-for-booking)
+per page. The default destination is `http://rating-service` through Eureka.
+An unavailable Rating service returns retryable 503 with `Retry-After: 10`.
+Deploy Rating before Booking. No new topics or migrations are required.
 
 ## HTTP-18 · quote and hold
 

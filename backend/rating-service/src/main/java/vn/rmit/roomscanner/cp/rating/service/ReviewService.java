@@ -1,5 +1,7 @@
 package vn.rmit.roomscanner.cp.rating.service;
 
+import java.util.List;
+
 import org.springframework.stereotype.Service;
 
 import vn.rmit.roomscanner.cp.rating.domain.ReviewException;
@@ -30,6 +32,10 @@ public class ReviewService {
         rules.validate(input.comment(), input.categoryRatings());
         var stay = eligibility.require(input.sourceBookingId(), customer, platform, provider);
         return reviews.create(stay, input);
+    }
+
+    public List<StayKey> activeStays(ReviewLookup lookup) {
+        return reviews.activeStays(lookup);
     }
 
     public Page<OwnReview> mine(String customer, String cursor, int limit) {

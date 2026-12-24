@@ -132,6 +132,28 @@ class RatingApplicationTests {
     }
 
     @Test
+    void activeStayLookupIsScopedToCustomerAndPlatformAndExcludesArchives() throws Exception {
+        String customer = java.util.UUID.randomUUID().toString();
+        String id = createOn("scope-1", customer, 1);
+        createOn("scope-2", customer, 2);
+        String url = "/internal/v1/reviews/active-stays";
+        String body = """
+                {"customerId":"%s","stays":[{"platformId":"scope-1","bookingId":"scope-1"},
+                 {"platformId":"other","bookingId":"scope-2"}]}
+                """;
+        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].bookingId").value("scope-1"));
+        mvc.perform(post(url).contentType("application/json").content(body.formatted(java.util.UUID.randomUUID())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(as(customer, delete("/api/v1/reviews/" + id))).andExpect(status().isNoContent());
+        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mvc.perform(post(url).contentType("application/json").content(body.formatted(customer)
+                        .replace("scope-1", ""))).andExpect(status().isBadRequest());
+    }
+
+    @Test
     void upgradesExistingReviewsAndBackfillsOnlyActiveLocators() {
         var source = new DriverManagerDataSource(FIRST.getJdbcUrl(), FIRST.getUsername(), FIRST.getPassword());
         var legacy = new JdbcTemplate(source);

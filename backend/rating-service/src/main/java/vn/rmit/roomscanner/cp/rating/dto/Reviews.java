@@ -3,6 +3,7 @@ package vn.rmit.roomscanner.cp.rating.dto;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
@@ -23,6 +24,11 @@ public final class Reviews {
     private Reviews() {}
 
     public enum Category { SERVICE, FRIENDLINESS, ROOM }
+
+    public record StayKey(@NotBlank @Size(max = 32) String platformId,
+                          @NotBlank @Size(max = 64) String bookingId) {}
+    public record ReviewLookup(@NotNull UUID customerId,
+                               @NotNull @Size(min = 1, max = 50) List<@NotNull @Valid StayKey> stays) {}
 
     public record Option(String optionId, String label) {}
     public record Options(Category category, String starGroup, List<Option> options) {}

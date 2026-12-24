@@ -1,11 +1,13 @@
 import type { BookingStay } from '../../bookings/services/bookingService';
 
-export function eligible(stay: BookingStay, now = Date.now()) {
+export type ReviewStay = BookingStay & { bookingId: string; reviewEligibleFrom: string };
+
+export function eligible(stay: BookingStay, now = Date.now()): stay is ReviewStay {
   return Boolean(stay.bookingId && stay.providerId && stay.platformId)
     && stay.group === 'NOT_REVIEWED'
     && stay.reviewEligibilityStatus === 'ELIGIBLE'
     && (stay.reservationStatus === 'APPROVED' || stay.reservationStatus === 'COMPLETED')
-    && Date.parse(stay.reviewEligibleFrom) <= now;
+    && stay.reviewEligibleFrom !== null && Date.parse(stay.reviewEligibleFrom) <= now;
 }
 
 /** HTTP-24 uses the same options for every score within a group. */

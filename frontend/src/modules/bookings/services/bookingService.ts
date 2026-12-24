@@ -67,16 +67,16 @@ export const bookingService = {
   },
 };
 
-/** HTTP-20 fields used by the review picker. Keep the wire format here until M2-30 lands. */
+/** HTTP-20. Rejected orders have no PP reservation or review evidence. */
 export interface BookingStay {
-  bookingId: string;
+  bookingId: string | null;
   providerId: string;
   platformId: string;
   providerName: string;
   group: string;
-  reservationStatus: string;
-  reviewEligibilityStatus: string;
-  reviewEligibleFrom: string;
+  reservationStatus: string | null;
+  reviewEligibilityStatus: string | null;
+  reviewEligibleFrom: string | null;
   checkIn: string;
   checkOut: string;
 }

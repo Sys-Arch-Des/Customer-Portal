@@ -61,7 +61,11 @@ function comment(value: string) {
 }
 
 it('loads eligible stays across pages and submits one scoped HTTP-25 request with an independent overall score', async () => {
-  request.mockResolvedValueOnce(page([{ ...stay, group: 'PAST' }], 'next'))
+  request.mockResolvedValueOnce(page([
+    { ...stay, group: 'PAST', bookingId: null, reservationStatus: null,
+      reviewEligibilityStatus: null, reviewEligibleFrom: null },
+    { ...stay, group: 'PENDING_AND_ACTIVE' },
+  ], 'next'))
     .mockResolvedValueOnce(page([stay])).mockResolvedValueOnce(presets());
   await open();
   expect(button('Write a review')).toBeUndefined();

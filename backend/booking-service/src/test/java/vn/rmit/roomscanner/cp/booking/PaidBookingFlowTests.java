@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
@@ -80,6 +81,7 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
         "cp.booking.payment.load-balanced=false",
         "cp.booking.payment.timeout=2s",
         "cp.booking.identity.load-balanced=false",
+        "cp.booking.rating.load-balanced=false",
         "cp.booking.submission.resend-after=600ms",
         "cp.booking.submission.max-attempts=2",
         "cp.booking.submission.identity-retry=300ms",
@@ -115,6 +117,7 @@ class PaidBookingFlowTests {
         registry.add("BOOKING_DB_PASSWORD", () -> "booking-test-password");
         registry.add("cp.booking.payment.base-url", STUBS::url);
         registry.add("cp.booking.identity.base-url", STUBS::url);
+        registry.add("cp.booking.rating.base-url", STUBS::url);
     }
 
     @BeforeAll
@@ -195,6 +198,58 @@ class PaidBookingFlowTests {
     }
 
     // ---------------------------------------------------------------- PP-04 accepted, then CP-01
+
+    @Test
+    void listOwnBookingsChecksActiveReviewsAndPaginatesWithoutLeakingAnotherCustomer() throws Exception {
+        String path = "/api/v1/bookings";
+        Order order = paidOrder();
+        String owner = order.customer();
+        assertThat(perform(get(path)).getStatus()).isEqualTo(401);
+        assertThat(perform(get(path).header("X-User-Id", owner).header("X-User-Role", "ADMIN")).getStatus())
+                .isEqualTo(403);
+        assertThat(perform(get(path).headers(as(owner)).param("limit", "51")).getStatus()).isEqualTo(400);
+        assertThat(perform(get(path).headers(as(owner)).param("cursor", "invalid")).getStatus()).isEqualTo(400);
+        assertThat(data(perform(get(path).headers(as(owner)))).path("items")).isEmpty(); // unpaid
+        pay(order);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+        outcome(order, 2, "APPROVED", "ELIGIBLE");
+        waitUntil(() -> "APPROVED".equals(reservationStatus(order)), "CP-01 applied");
+        jdbc.update("UPDATE booking_order SET pp_review_eligible_from = now() WHERE booking_id = ?::uuid", order.id());
+        String other = UUID.randomUUID().toString();
+        assertThat(data(perform(get(path).headers(as(other)).param("customerId", owner))).path("items")).isEmpty();
+
+        JsonNode first = data(perform(get(path).headers(as(owner)))).at("/items/0");
+        assertThat(first.path("group").asText()).isEqualTo("NOT_REVIEWED");
+        assertThat(first.path("bookingId").asText()).isEqualTo("res-" + order.id());
+        assertThat(first.path("bookingStatus").asText()).isEqualTo("CONFIRMED");
+        assertThat(STUBS.lookup.path("customerId").asText()).isEqualTo(owner);
+        assertThat(STUBS.lookup.at("/stays/0/bookingId").asText()).isEqualTo("res-" + order.id());
+        STUBS.ratingAnswer = STUBS.lookup.path("stays").toString();
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isIn("PENDING_AND_ACTIVE", "PAST");
+        STUBS.ratingAnswer = "[{\"platformId\":\"other\",\"bookingId\":\"unexpected\"}]";
+        assertThat(perform(get(path).headers(as(owner))).getStatus()).isEqualTo(503);
+        STUBS.ratingAnswer = null;
+        MockHttpServletResponse unavailable = perform(get(path).headers(as(owner)));
+        assertThat(unavailable.getStatus()).isEqualTo(503);
+        assertThat(unavailable.getHeader("Retry-After")).isEqualTo("10");
+
+        outcome(order, 3, "CANCELLED_BY_PROVIDER", "NOT_ELIGIBLE");
+        waitUntil(() -> "CANCELLED_BY_PROVIDER".equals(reservationStatus(order)), "CP-01 cancellation");
+        Order rejected = paidOrder(owner);
+        jdbc.update("UPDATE booking_order SET status = 'COMPENSATED', paid_at = now() WHERE booking_id = ?::uuid",
+                rejected.id());
+        JsonNode page = data(perform(get(path).headers(as(owner)).param("limit", "1")));
+        assertThat(page.path("items")).hasSize(1);
+        assertThat(page.at("/items/0/bookingStatus").asText()).isEqualTo("REJECTED");
+        assertThat(page.at("/items/0/bookingId").isNull()).isTrue();
+        String cursor = page.path("nextCursor").asText();
+        JsonNode next = data(perform(get(path).headers(as(owner)).param("cursor", cursor)));
+        assertThat(next.at("/items/0/bookingStatus").asText()).isEqualTo("CANCELLED");
+        assertThat(next.at("/items/0/group").asText()).isEqualTo("PAST");
+        assertThat(next.path("nextCursor").isNull()).isTrue();
+        assertThat(data(perform(get(path).headers(as(other)).param("cursor", cursor))).path("items")).isEmpty();
+    }
 
     @Test
     void theWinnerSendsOnePp04AndCp01DrivesTheStatusEvents() throws Exception {
@@ -464,7 +519,10 @@ class PaidBookingFlowTests {
 
     /** HTTP-18 then HTTP-19, as the SPA does; the order waits for Payment's winner event. */
     private Order paidOrder() throws Exception {
-        String customer = UUID.randomUUID().toString();
+        return paidOrder(UUID.randomUUID().toString());
+    }
+
+    private Order paidOrder(String customer) throws Exception {
         JsonNode quote = data(perform(post("/api/v1/booking-quotes").headers(as(customer))
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"roomId":"room-%s","checkIn":"2027-01-18","checkOut":"2027-01-20","quantity":1,"adults":2}
@@ -579,6 +637,8 @@ class PaidBookingFlowTests {
     /** Payment ({@code /internal/v1/booking-payments}, refunds) and Identity ({@code /internal/v1/customers}). */
     static final class Stubs {
         final HttpServer server;
+        volatile String ratingAnswer;
+        volatile JsonNode lookup;
         final ObjectMapper mapper = new ObjectMapper();
         final List<JsonNode> refunds = new CopyOnWriteArrayList<>();
         final Queue<String> refundAnswers = new ConcurrentLinkedQueue<>();
@@ -593,6 +653,11 @@ class PaidBookingFlowTests {
             }
             server.createContext("/internal/v1/booking-payments", this::payment);
             server.createContext("/internal/v1/customers/", this::contact);
+            server.createContext("/internal/v1/reviews/active-stays", exchange -> {
+                lookup = mapper.readTree(exchange.getRequestBody());
+                if (ratingAnswer == null) send(exchange, 503, "{}");
+                else send(exchange, 200, ratingAnswer);
+            });
             server.start();
         }
 
@@ -602,6 +667,8 @@ class PaidBookingFlowTests {
 
         void reset() {
             refunds.clear();
+            ratingAnswer = "[]";
+            lookup = null;
             refundAnswers.clear();
             identity.clear();
             contacts.clear();

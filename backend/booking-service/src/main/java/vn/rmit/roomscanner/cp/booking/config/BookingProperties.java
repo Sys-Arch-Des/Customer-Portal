@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param submission  PP-04 and PP-06b sending, resending and reconciliation (M2-30)
  * @param compensation the one refund after a definitive PP-04 rejection (M2-30)
  * @param identity    where Booking reads the customer's current email for PP-04
+ * @param rating      where HTTP-20 checks active reviews for a page of stays
  */
 @ConfigurationProperties("cp.booking")
 public record BookingProperties(
@@ -26,7 +27,13 @@ public record BookingProperties(
         @DefaultValue("24h") Duration idempotencyRetention,
         @DefaultValue Submission submission,
         @DefaultValue Compensation compensation,
-        @DefaultValue Identity identity) {
+        @DefaultValue Identity identity,
+        @DefaultValue Rating rating) {
+
+    public record Rating(
+            @DefaultValue("http://rating-service") URI baseUrl,
+            @DefaultValue("true") boolean loadBalanced) {
+    }
 
     /**
      * @param baseUrl      Payment Service base URL; {@code http://payment-service} resolves through Eureka
