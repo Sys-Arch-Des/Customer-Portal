@@ -41,6 +41,8 @@ import vn.rmit.roomscanner.cp.payment.repository.RefundRepository;
  *   <li>Any later verified success of the same order is recorded as {@code LATE_SUCCESS_REQUIRES_COMPENSATION}
  *       and gets its one refund in the same transaction; it never reaches Booking, so it never causes a second
  *       PP-04 (contract §8.4, D5b, M2-31).</li>
+ *   <li>A charge PayPal confirms for an attempt CP had closed ({@code FAILED}/{@code EXPIRED}) is recorded by the
+ *       same rules, never ignored ({@link #recordLateCapture}).</li>
  * </ul>
  */
 @Service
@@ -649,8 +651,60 @@ public class SettlementService {
         return payments.find(paymentId).orElseThrow();
     }
 
+    /** What {@link #recordLateCapture} did. */
+    public enum LateCapture {
+        /** The charge is stored: as the winner, or as a late success with its one refund queued. */
+        RECORDED,
+        /** The attempt is no longer {@code FAILED}/{@code EXPIRED}: an earlier delivery recorded this charge. */
+        ALREADY_RECORDED,
+        /** PayPal shows another amount or currency; nothing changed and a person must look. */
+        AMOUNT_MISMATCH
+    }
+
+    /**
+     * Records a charge PayPal confirmed for an attempt CP closed as {@code FAILED} or {@code EXPIRED} (contract §8.4
+     * "Late/duplicate successful callback"). The caller has read {@code result} from PayPal for this attempt's own
+     * PayPal order; the webhook body is never trusted. Under the same order lock as any other success:
+     *
+     * <ul>
+     *   <li>another attempt already won (rule 2): stored {@code SUCCEEDED}, not the winner, failure code
+     *       {@code LATE_SUCCESS_REQUIRES_COMPENSATION}, its one refund {@code late-<paymentId>-v1} queued and the
+     *       attempt {@code REFUND_PENDING}. Booking never hears of it.</li>
+     *   <li>no attempt won yet (rules 1 and 3): it wins like any verified success. Booking then sends the one
+     *       PP-04: PP accepts while the hold is valid, or answers {@code REJECTED / QUOTE_EXPIRED} after it, and only
+     *       then Booking refunds. Payment cannot see the hold or PP-04, so it never refunds on its own here.</li>
+     * </ul>
+     *
+     * Safe to call again: once recorded, the attempt is no longer closed and the call changes nothing.
+     */
+    public LateCapture recordLateCapture(UUID paymentId, CaptureResult result) {
+        return transaction.execute(status -> {
+            PaymentRecord found = payments.find(paymentId).orElseThrow();
+            payments.lockOrder(found.purpose(), found.purposeRefId());
+            PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+            if (!payment.status().acceptsVerifiedLateCapture()) {
+                return LateCapture.ALREADY_RECORDED;
+            }
+            if (!sameMoney(payment, result)) {
+                log.error("PayPal shows capture {} of closed payment {} as {} {}, expected {} {}; left for a manual "
+                                + "check", result.captureReference(), paymentId, result.amountMinor(), result.currency(),
+                        payment.amountMinor(), payment.currency());
+                return LateCapture.AMOUNT_MISMATCH;
+            }
+            log.error("PayPal confirmed capture {} for payment {}, which CP had closed as {}; recording it",
+                    result.captureReference(), paymentId, payment.status());
+            record(payment, result);
+            return LateCapture.RECORDED;
+        });
+    }
+
+    private static boolean sameMoney(PaymentRecord payment, CaptureResult result) {
+        return result.amountMinor() != null && result.amountMinor() == payment.amountMinor()
+                && payment.currency().equals(result.currency());
+    }
+
     private void completed(PaymentRecord payment, CaptureResult result) {
-        if (result.amountMinor() != payment.amountMinor() || !payment.currency().equals(result.currency())) {
+        if (!sameMoney(payment, result)) {
             log.error("Payment {} captured {} {} but expected {} {}; kept for reconciliation", payment.paymentId(),
                     result.amountMinor(), result.currency(), payment.amountMinor(), payment.currency());
             payments.unknown(payment.paymentId(), FailureCause.AMOUNT_MISMATCH, result.captureReference());
@@ -662,16 +716,22 @@ public class SettlementService {
                     payment.purposeRefId());
             return;
         }
+        PaymentStatus paid = payment.escrow() ? PaymentStatus.CAPTURED_HELD : PaymentStatus.SUCCEEDED;
+        if (!payment.status().canMoveTo(paid)) {
+            log.warn("Ignored {} → {} for payment {}", payment.status(), paid, payment.paymentId());
+            return;
+        }
+        record(payment, result);
+    }
+
+    /** Stores a verified, correctly priced charge. The caller holds the order lock and the attempt's row lock. */
+    private void record(PaymentRecord payment, CaptureResult result) {
         boolean winner = !payments.hasWinner(payment.purpose(), payment.purposeRefId());
         // A second verified charge for the same order never becomes the winner; it is returned once (D5b).
         FailureCause note = winner ? null : new FailureCause(RefundService.LATE_SUCCESS,
                 "This payment was taken after another payment for the same booking. It will be returned.");
         // Escrow funds stay in the platform account until the provider confirms (ESCROW.md rules 5 and 6).
         PaymentStatus paid = payment.escrow() ? PaymentStatus.CAPTURED_HELD : PaymentStatus.SUCCEEDED;
-        if (!payment.status().canMoveTo(paid)) {
-            log.warn("Ignored {} → {} for payment {}", payment.status(), paid, payment.paymentId());
-            return;
-        }
         payments.succeed(payment.paymentId(), paid, result.captureReference(), result.amountMinor(),
                 result.currency(), result.capturedAt(), winner, note);
         if (winner) {
