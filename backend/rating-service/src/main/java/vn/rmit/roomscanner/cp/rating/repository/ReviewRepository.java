@@ -31,10 +31,12 @@ import vn.rmit.roomscanner.cp.rating.service.BookingEligibility.Stay;
 public class ReviewRepository {
     private final ReviewShards shards;
     private final ObjectMapper json;
+    private final RatingCache cache;
 
-    public ReviewRepository(ReviewShards shards, ObjectMapper json) {
+    public ReviewRepository(ReviewShards shards, ObjectMapper json, RatingCache cache) {
         this.shards = shards;
         this.json = json;
+        this.cache = cache;
     }
 
     private String encode(List<Score> ratings) {
@@ -63,17 +65,20 @@ public class ReviewRepository {
         String id = "rev-" + shard.id() + "-" + UUID.randomUUID();
         // Publish the route before the shard commits. A directory failure rolls back the insert.
         try {
-            return shard.transaction().execute(status -> {
+            Written result = shard.transaction().execute(status -> {
                 Written created = insert(shard, id, stay, input);
                 shards.locate(id, stay.customerId(), shard.id(), stay.platformId(), stay.providerId());
                 return created;
             });
+            cache.evict(stay.platformId(), stay.providerId());
+            return result;
         } catch (DataAccessException | TransactionException failure) {
             // A lost commit acknowledgement can also throw. Never remove a committed review's route.
             try {
                 boolean active = shard.db().sql("SELECT EXISTS (SELECT 1 FROM review_record WHERE review_id = ?)")
                         .param(id).query(Boolean.class).single();
                 if (!active) shards.removeLocator(id, stay.customerId());
+                else cache.evict(stay.platformId(), stay.providerId());
             } catch (DataAccessException | TransactionException cleanupFailure) {
                 failure.addSuppressed(cleanupFailure);
             }
@@ -95,16 +100,22 @@ public class ReviewRepository {
                         new ReviewException(409, "REVIEW_ALREADY_EXISTS", "This stay already has a review."));
     }
 
+    private record Updated(String platform, Written review) {}
+    private record Provider(String platformId, String providerId) {}
+
     public Written edit(String customer, String id, Patch patch) {
-        return shards.review(id).db().sql("""
+        Updated updated = shards.review(id).db().sql("""
                 UPDATE review_record SET overall = COALESCE(?, overall),
                     comment = CASE WHEN ? THEN ? ELSE comment END,
                     category_ratings = COALESCE(CAST(? AS jsonb), category_ratings), updated_at = now()
                 WHERE review_id = ? AND customer_id = ?
-                RETURNING review_id, provider_id, source_booking_id, overall, created_at
+                RETURNING platform_id, review_id, provider_id, source_booking_id, overall, created_at
                 """).params(patch.overall, patch.hasComment(), patch.comment(),
                         patch.categoryRatings == null ? null : encode(patch.categoryRatings), id, customer)
-                .query(this::written).optional().orElseThrow(ReviewException::notFound);
+                .query((rs, row) -> new Updated(rs.getString("platform_id"), written(rs, row)))
+                .optional().orElseThrow(ReviewException::notFound);
+        cache.evict(updated.platform(), updated.review().providerId());
+        return updated.review();
     }
 
     @Transactional
@@ -112,7 +123,7 @@ public class ReviewRepository {
         Shard shard = shards.review(id);
         // The directory deletion stays uncommitted until the shard-local move succeeds.
         boolean hadLocator = shards.removeLocator(id, customer);
-        int changed = shard.db().sql("""
+        var moved = shard.db().sql("""
                 WITH moved AS (
                     DELETE FROM review_record WHERE review_id = ? AND customer_id = ? RETURNING *
                 )
@@ -122,8 +133,9 @@ public class ReviewRepository {
                 SELECT review_id, platform_id, provider_id, provider_name, customer_id, source_booking_id,
                     reservation_version, overall, comment, category_ratings, created_at, updated_at, now()
                 FROM moved
-                """).params(id, customer).update();
-        if (changed == 0) {
+                RETURNING platform_id, provider_id
+                """).params(id, customer).query(Provider.class).optional();
+        if (moved.isEmpty()) {
             // Retry after the archive committed but the directory deletion rolled back.
             // Commit the repair only for the owner. Ordinary repeat deletes still return 404.
             if (hadLocator && shard.db().sql("""
@@ -133,6 +145,8 @@ public class ReviewRepository {
             }
             throw ReviewException.notFound();
         }
+        // The shard move has committed even if committing the directory cleanup subsequently fails.
+        cache.evict(moved.get().platformId(), moved.get().providerId());
     }
 
     private record Cursor(Instant created, String id) {
@@ -158,6 +172,10 @@ public class ReviewRepository {
             return Base64.getUrlEncoder().withoutPadding()
                     .encodeToString((created + "/" + id).getBytes(StandardCharsets.UTF_8));
         }
+    }
+
+    public static String cursorAfter(PublicReview review) {
+        return new Cursor(review.createdAt(), review.reviewId()).token();
     }
 
     private record Entry(Cursor key, String provider, String name, int overall, String comment, String ratings) {}

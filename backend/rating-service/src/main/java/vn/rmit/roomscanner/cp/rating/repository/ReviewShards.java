@@ -88,6 +88,12 @@ public class ReviewShards implements DisposableBean {
         return shard(id);
     }
 
+    public long revision(String platform, String provider) {
+        return provider(platform, provider).db().sql("""
+                SELECT revision FROM provider_review_revision WHERE platform_id = ? AND provider_id = ?
+                """).params(platform, provider).query(Long.class).optional().orElse(0L);
+    }
+
     // The opaque ID carries the original shard for owner-scoped edits and archives.
     public Shard review(String id) {
         if (id.startsWith("rev-1-")) return shard(1);

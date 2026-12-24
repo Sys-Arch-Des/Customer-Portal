@@ -21,12 +21,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.orm.jpa.JpaTransactionManager;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
@@ -48,11 +51,20 @@ import vn.rmit.roomscanner.cp.rating.repository.V4__BackfillLocatorProviders;
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
+@DirtiesContext
 @AutoConfigureMockMvc
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+        "spring.kafka.listener.auto-startup=false"})
 class RatingApplicationTests {
 
     private static final String OWN_PASSWORD = "rating-test-password";
+
+    @Container
+    static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7-alpine").withExposedPorts(6379);
+    @Container
+    static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:4.1.1")
+            .withStartupAttempts(3)
+            .withEnv("KAFKA_HEAP_OPTS", "-Xms128m -Xmx256m");
 
     @Container
     static final PostgreSQLContainer<?> FIRST = shard("review_shard_1");
@@ -80,6 +92,9 @@ class RatingApplicationTests {
 
     @DynamicPropertySource
     static void sharedCluster(DynamicPropertyRegistry registry) {
+        registry.add("KAFKA_BOOTSTRAP", KAFKA::getBootstrapServers);
+        registry.add("RATING_CACHE_REDIS_HOST", REDIS::getHost);
+        registry.add("RATING_CACHE_REDIS_PORT", () -> REDIS.getMappedPort(6379));
         registry.add("RATING_DB_HOST", SHARED_CLUSTER::getHost);
         registry.add("RATING_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("RATING_DB_PASSWORD", () -> OWN_PASSWORD);
@@ -102,6 +117,113 @@ class RatingApplicationTests {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private ReviewShards shards;
+
+    @Test
+    void ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover() throws Exception {
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('kafka','p1',1), ('peer','p1',2)");
+        stay("first", "kafka-one", "kafka", "2020-01-01");
+        stay("second", "kafka-two", "kafka", "2020-01-01");
+        try (var pp = new RatingPartner(context)) {
+            pp.start();
+            var empty = pp.stats();
+            assertThat(empty.at("/overall/count").asInt()).isZero();
+            assertThat(empty.at("/overall/average").isNull()).isTrue();
+            assertThat(empty.at("/subcategories/SERVICE/average").isNull()).isTrue();
+            assertThat(pp.page(null).path("items").isEmpty()).isTrue();
+            String json = mvc.perform(as("kafka-one", post(PROVIDER).param("platformId", "kafka"))
+                    .content(CREATE.replace("b1", "first"))).andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            String id = mapper.readTree(json).at("/data/reviewId").asText();
+            assertThat(id).startsWith("rev-1-");
+            assertThat(pp.stats().at("/overall/count").asInt()).isOne();
+            assertThat(pp.page(null).at("/items/0/reviewId").asText()).isEqualTo(id);
+
+            mvc.perform(as("kafka-two", post(PROVIDER).param("platformId", "kafka")).content("""
+                    {"sourceBookingId":"second","overall":5,"categoryRatings":[
+                        {"category":"SERVICE","score":4,"selectedOptionIds":[]}]}
+                    """)).andExpect(status().isCreated());
+            var stats = pp.stats();
+            assertThat(stats.at("/overall/average").asDouble()).isEqualTo(3.5);
+            assertThat(stats.at("/subcategories/SERVICE/count").asInt()).isEqualTo(2);
+            assertThat(stats.at("/subcategories/SERVICE/average").asDouble()).isEqualTo(4.5);
+            assertThat(stats.at("/subcategories/ROOM/count").asInt()).isOne();
+            var options = stats.at("/subcategories/SERVICE/presetOptions");
+            assertThat(options.get(0).path("optionId").asText()).isEqualTo("svc-high-1");
+            assertThat(options.get(0).path("percentage").asDouble()).isEqualTo(50);
+            assertThat(options.get(1).path("percentage").asDouble()).isEqualTo(50);
+            assertThat(options.get(2).path("percentage").intValue()).isZero();
+            var page = pp.page(null);
+            assertThat(page.at("/items/0/customerName").asText()).isEqualTo("Guest");
+            assertThat(page.at("/items/0").has("customerId")).isFalse();
+            assertThat(pp.page(page.path("nextCursor").textValue()).at("/items/0/reviewId").asText()).isEqualTo(id);
+
+            pp.verifyCacheAndIsolation(shards);
+            String path = "/api/v1/reviews/" + id;
+            mvc.perform(as("kafka-one", patch(path)).content("""
+                    {"overall":3,"comment":"Edited","categoryRatings":[]}
+                    """)).andExpect(status().isOk());
+            assertThat(pp.stats().at("/overall/average").asDouble()).isEqualTo(4);
+            assertThat(pp.stats().at("/subcategories/SERVICE/count").asInt()).isOne();
+            assertThat(pp.page(page.path("nextCursor").textValue()).at("/items/0/comment").asText())
+                    .isEqualTo("Edited");
+            assertThat(pp.page(null).required("nextCursor").isTextual()).isTrue();
+            // Simulate a failed eviction only. Redis reads still work after the archive commits.
+            assertThat(REDIS.execInContainer("redis-cli", "ACL", "SETUSER", "default", "-del")
+                    .getStdout().trim()).isEqualTo("OK");
+            try {
+                mvc.perform(as("kafka-one", delete(path))).andExpect(status().isNoContent());
+            } finally {
+                assertThat(REDIS.execInContainer("redis-cli", "ACL", "SETUSER", "default", "+del")
+                        .getStdout().trim()).isEqualTo("OK");
+            }
+            pp.verifyFailover(page.required("nextCursor").textValue());
+        }
+    }
+
+    @Test
+    void multibytePageResumesAfterLastSentReviewAndRejectsOneOversizedItem() throws Exception {
+        jdbc.update("INSERT INTO provider_review_shard VALUES ('large','p1',1)");
+        var db = shards.provider("large", "p1").db();
+        db.sql("""
+                INSERT INTO review_record (review_id, platform_id, provider_id, provider_name, customer_id,
+                    source_booking_id, reservation_version, overall, category_ratings, comment, created_at)
+                SELECT 'rev-1-' || gen_random_uuid(), 'large', 'p1', 'Hotel', 'guest-' || n,
+                    'stay-' || n, 1, 5, '[]', repeat(chr(26085), 7000), now() - n * interval '1 minute'
+                FROM generate_series(1, 50) AS n
+                """).update();
+        var expected = db.sql("""
+                SELECT review_id FROM review_record WHERE platform_id = 'large' ORDER BY created_at DESC
+                """).query(String.class).list();
+        try (var pp = new RatingPartner(context)) {
+            pp.start();
+            assertThat(pp.defaultPage("large").required("items").size()).isEqualTo(10);
+            var first = pp.largePage("large", null).required("data");
+            assertThat(first.required("items").size()).isEqualTo(49);
+            var second = pp.largePage("large", first.required("nextCursor").textValue()).required("data");
+            assertThat(second.required("nextCursor").isNull()).isTrue();
+            var ids = new java.util.ArrayList<String>();
+            first.required("items").forEach(item -> ids.add(item.required("reviewId").textValue()));
+            second.required("items").forEach(item -> ids.add(item.required("reviewId").textValue()));
+            assertThat(ids).containsExactlyElementsOf(expected);
+
+            db.sql("UPDATE review_record SET comment = repeat(chr(26085), 350000) WHERE review_id = ?")
+                    .param(expected.getFirst()).update();
+            var error = pp.largePage("large", null).required("error");
+            assertThat(error.required("code").textValue()).isEqualTo("REVIEW_TOO_LARGE");
+            assertThat(error.required("retryable").booleanValue()).isFalse();
+        }
+    }
+
+    @Test
+    void staleCacheFillCannotUndoAnEviction() {
+        var cache = context.getBean(vn.rmit.roomscanner.cp.rating.repository.RatingCache.class);
+        cache.read("race", "p1", "stats", String.class, () -> {
+            cache.evict("race", "p1");
+            cache.read("race", "p1", "stats", String.class, () -> "fresh");
+            return "stale";
+        });
+        assertThat(cache.read("race", "p1", "stats", String.class, () -> "miss")).isEqualTo("fresh");
+    }
 
     private static final String PROVIDER = "/api/v1/providers/p1/reviews";
     private static final String MINE = "/api/v1/reviews/me";
@@ -304,6 +426,28 @@ class RatingApplicationTests {
         } finally {
             jdbc.execute("ALTER TABLE review_locator DROP CONSTRAINT reject_locator");
         }
+    }
+
+    @Test
+    void rejectsOversizedCommentsOnCreateAndEditWithoutChangingTheReview() throws Exception {
+        stay("long-comment", "author", "length", "2020-01-01");
+        String input = CREATE.replace("b1", "long-comment");
+        String boundary = "😀".repeat(20_000);
+        String oversized = boundary + "x";
+        mvc.perform(as("author", post(PROVIDER).param("platformId", "length"))
+                .content(input.replace("Clean", oversized)))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        String body = mvc.perform(as("author", post(PROVIDER).param("platformId", "length"))
+                .content(input.replace("Clean", boundary)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String path = "/api/v1/reviews/" + mapper.readTree(body).at("/data/reviewId").asText();
+        mvc.perform(as("author", patch(path)).content("{\"comment\":\"" + oversized + "\"}"))
+                .andExpect(status().is(422)).andExpect(jsonPath("$.error.code").value("VALIDATION_ERROR"));
+        mvc.perform(as("author", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value(boundary));
+        String edited = "a".repeat(20_000);
+        mvc.perform(as("author", patch(path)).content("{\"comment\":\"" + edited + "\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(as("author", get(MINE))).andExpect(jsonPath("$.data.items[0].comment").value(edited));
     }
 
     @Test

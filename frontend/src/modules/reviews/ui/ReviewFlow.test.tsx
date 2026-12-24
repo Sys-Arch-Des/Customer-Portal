@@ -77,7 +77,19 @@ it('loads eligible stays across pages and submits one scoped HTTP-25 request wit
   await rate('Overall rating', 4);
   comment('word '.repeat(1001));
   expect(button('Publish review').disabled).toBe(true);
+  comment('restaurant '.repeat(1000).trim());
+  expect(document.querySelector('#word-count')?.textContent).toContain('1,000 / 1,000 words');
+  expect(button('Publish review').disabled).toBe(false);
+  comment('😀'.repeat(20_000));
+  expect(document.querySelector('form')?.textContent).not.toContain('characters');
+  expect(button('Publish review').disabled).toBe(false);
+  comment('😀'.repeat(20_000) + 'x');
+  expect(document.querySelector('#comment-limit')?.textContent).toContain('20,000 characters');
+  expect(document.querySelector('textarea')?.getAttribute('aria-describedby')).toContain('comment-limit');
+  expect(button('Publish review').disabled).toBe(true);
+  expect(document.querySelector('textarea')?.getAttribute('aria-invalid')).toBe('true');
   comment('A relaxing stay.');
+  expect(document.querySelector('#comment-limit')).toBeNull();
   request.mockResolvedValueOnce(response({ reviewId: 'r1' })).mockResolvedValueOnce(page([published]));
   await act(async () => {
     const form = document.querySelector('form')!;
@@ -101,7 +113,12 @@ it('prefills and edits an owned review without changing its identity or discardi
   await click('Edit review');
   expect(button('Quiet').getAttribute('aria-pressed')).toBe('true');
   expect(document.querySelector('textarea')?.value).toBe(published.comment);
+  expect(document.querySelector('#comment-limit')).toBeNull();
+  comment('x'.repeat(20_001));
+  expect(button('Save changes').disabled).toBe(true);
+  expect(document.querySelector('#comment-limit')?.textContent).toContain('20,000 characters');
   comment('');
+  expect(document.querySelector('#comment-limit')).toBeNull();
   await rate('Overall rating', 3);
   await click('Save changes');
   expect(request.mock.calls[2][0]).toBe('/api/v1/reviews/r1');
