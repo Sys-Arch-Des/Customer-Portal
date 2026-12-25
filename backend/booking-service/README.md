@@ -8,8 +8,57 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | POST `/booking-quotes` | HTTP-18, PP-08 | Quote and hold the rooms. `200` with PP's price and `expiresAt`. |
 | POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
 | POST `/bookings` | HTTP-19 | Create the order and start the PayPal pay-now checkout. Needs `Idempotency-Key`. `202`. |
+| GET `/bookings` | HTTP-20 | List the customer's accepted bookings and definitively rejected paid orders. |
 | GET `/internal/v1/booking-quotes/{quoteId}?customerId=` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
 | GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt. `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
+
+## HTTP-20 List own bookings
+
+`GET /api/v1/bookings?limit=10` returns `data.items` newest first, with the CP
+order ID as a tie breaker. Pass the opaque `data.nextCursor` back as `cursor`
+until it is null. Page size defaults to 10 and accepts 1–50. Invalid syntax
+returns 400. The page and cursor lookup both use the verified customer ID.
+
+Each item contains `orderId`, `orderStatus`, `bookingId` (the PP reference),
+`bookingStatus` (customer display), `reservationStatus` (PP value), `platformId`,
+`providerId`, `providerName` (falls back to the ID), `checkIn`, `checkOut`,
+`reviewEligibilityStatus`, `reviewEligibleFrom` and `group`. Rejected orders
+have a null booking ID, display `REJECTED` and retain the compensation state in
+`orderStatus`. Unpaid and unsettled orders have no entry.
+
+For `PAYMENT_VERIFIED`, `BOOKING_SUBMISSION_PENDING` and `RECONCILIATION_REQUIRED`,
+the payment return page in [M2-42](https://github.com/Sys-Arch-Des/Customer-Portal/pull/141)
+reads HTTP-29 and uses its verified booking reference to fetch HTTP-21
+(`GET /api/v1/bookings/{orderId}`). This shows payment and order progress
+before PP decides. HTTP-20 does not put an undecided order in a review group.
+
+Under CP §8.10, eligible approved or completed stays become `NOT_REVIEWED`
+once the PP instant is reached and no active review exists. Otherwise pending
+and approved stays before property-local checkout are `PENDING_AND_ACTIVE`.
+All others are `PAST`. A missing or unreadable zone uses UTC+7 for that
+VN/TH stay only. An unreadable zone logs a warning with the CP order ID.
+
+### Review status for HTTP-20 (BE-U02)
+
+Booking consumes [Rating events](../rating-service/README.md#active-reviews-for-booking)
+on `rs.cp.rating.events`. The inbox drops redeliveries by message ID.
+HTTP-20 checks `booking_active_review` locally by customer, platform and
+PP booking ID. A higher version replaces the previous
+state. An archive leaves an inactive row so delayed creations cannot undo it.
+A new review of the same stay gets a higher version and becomes active again.
+Booking still checks CP-01 eligibility independently.
+
+Provision the CP-only topic on Machine 4, deploy Booking with migration V3.1
+and start its consumer before upgrading Rating. Wait for both shard outboxes
+and the Booking consumer lag to drain before checking the initial groups.
+During delivery delays, a refresh can briefly show the previous group.
+Rating still enforces ownership, eligibility and one active review per stay.
+
+Apply V3.1 before the cancellation and payment status migrations (V4 and V5).
+Check `flyway_schema_history` before rollout. If V4 or V5 is already applied
+and V3.1 is missing, default Flyway validation stops startup with
+`Detected resolved migration not applied to database`. Test a migration plan
+for that database before deploying Booking.
 
 ## HTTP-18 · quote and hold
 
@@ -134,12 +183,13 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
 D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
 status event carries `providerName: null` until then.
 
-## Physical data model (`booking_db`, Flyway V2, V3)
+## Physical data model (`booking_db`, Flyway V2, V3, V3.1)
 
 | Table | Purpose |
 | --- | --- |
 | `booking_quote` | One row per `quoteRequestId`: customer, request hash, stay, status and PP's held quote |
 | `booking_order` | ERD order with quote snapshot, `fulfilment_route`, `payment_id` and order status CHECK of §8.10 |
+| `booking_active_review` | V3.1 · Latest `active` flag and event `version` per primary key `(customer_id, platform_id, booking_id)`. Inactive rows prevent an older create event from restoring an archived review. |
 | `booking_status_history` | Every order status change; unique `(source_channel, source_message_id)` for PP events |
 | `idempotency_record` | HTTP-19 key, request hash, order and replayable response |
 | `partner_request` | Every PP-08, PP-10, PP-04 and PP-06b request, its attempts, last error and reply time |
