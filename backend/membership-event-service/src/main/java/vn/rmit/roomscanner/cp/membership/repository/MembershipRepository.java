@@ -18,6 +18,11 @@ import vn.rmit.roomscanner.cp.membership.domain.SubscriptionStatus;
 //{@code membership_plan} and {@code membership_subscription}. Callers hold a transaction when they lock or write.
 @Repository
 public class MembershipRepository {
+    //An open purchase and its latest payment attempt. {@code attemptNo} 0 means none was started. */
+    public record Attempt(UUID subscriptionId, UUID customerId, long amountMinor, String currency, int attemptNo,
+                          Instant payBy) {
+    }
+
     private static final String COLUMNS = """
             subscription_id, customer_id, plan_code, amount_minor, currency, status, payment_id, period_start,
             period_end, expired_at""";
@@ -85,6 +90,29 @@ public class MembershipRepository {
                         SET status = 'EXPIRED', expired_at = ?, updated_at = now()
                         WHERE subscription_id = ? AND status = 'ACTIVE' AND period_end <= ?""")
                 .params(utc(now), subscriptionId, utc(now)).update() == 1;
+    }
+
+    //Locks the customer's open purchase, so two requests never start two attempts. */
+    public Optional<Attempt> lockAttempt(UUID customerId) {
+        return db.sql("""
+                        SELECT subscription_id, customer_id, amount_minor, currency, attempt_no, pay_by
+                        FROM membership_subscription
+                        WHERE customer_id = ? AND status = 'PENDING' FOR UPDATE""")
+                .params(customerId)
+                .query((rs, row) -> new Attempt(rs.getObject("subscription_id", UUID.class),
+                        rs.getObject("customer_id", UUID.class), rs.getLong("amount_minor"), rs.getString("currency"),
+                        rs.getInt("attempt_no"), instant(rs, "pay_by")))
+                .optional();
+    }
+
+    //Starts the next attempt of a purchase locked by {@link #lockAttempt}. */
+    public Attempt nextAttempt(Attempt current, Instant payBy) {
+        db.sql("""
+                        UPDATE membership_subscription SET attempt_no = ?, pay_by = ?, updated_at = now()
+                        WHERE subscription_id = ?""")
+                .params(current.attemptNo() + 1, utc(payBy), current.subscriptionId()).update();
+        return new Attempt(current.subscriptionId(), current.customerId(), current.amountMinor(), current.currency(),
+                current.attemptNo() + 1, payBy);
     }
 
     private static Subscription row(ResultSet rs, int rowNumber) throws SQLException {

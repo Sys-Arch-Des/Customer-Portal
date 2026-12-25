@@ -20,6 +20,16 @@ public final class Memberships {
                                  Instant premiumUntil, Money amountPaid) {
     }
 
+    // HTTP-10 body. The price is CP's own and is never read from the client.
+    public record PurchaseRequest(String paymentProvider) {
+    }
+
+    // HTTP-10 {@code data}. {@code membership} stays STANDARD until the payment is verified.
+    public record PurchaseView(UUID purchaseId, UUID paymentId, String membership, String paymentProvider,
+                               String paymentStatus, Money baseAmount, Money gatewayAmount, Object fxQuote,
+                               String checkoutUrl, Instant expiresAt) {
+    }
+
     public record ApiError(String code, String message, boolean retryable) {
     }
 
