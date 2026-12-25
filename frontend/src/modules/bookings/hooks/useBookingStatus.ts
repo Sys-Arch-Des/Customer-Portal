@@ -36,7 +36,7 @@ export function useBookingStatus(target: StatusTarget) {
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
-  const cancellation = order?.cancellationStatus ?? (requested ? 'REQUESTED' : null);
+  const cancellation = order?.cancellationStatus ?? (order && requested ? 'REQUESTED' : null);
   const canCancel = order?.orderStatus === 'BOOKING_ACCEPTED' && !!order.bookingId &&
     ['APPROVED', 'PENDING'].includes(order.reservationStatus ?? '') && !cancellation;
   const unpaid = order?.orderStatus === 'PAYMENT_PENDING' && payment?.provider === 'PAYPAL';
@@ -45,10 +45,13 @@ export function useBookingStatus(target: StatusTarget) {
     (!payment.expiresAt || Date.parse(payment.expiresAt) > Date.now());
 
   // A capture can settle before the first reservation push, or without one if it fails.
-  const waiting = !!payment && (['CREATED', 'PAYMENT_PENDING', 'REFUND_PENDING'].includes(payment.status)
+  const awaitingPayment = !!payment && (['CREATED', 'PAYMENT_PENDING', 'REFUND_PENDING'].includes(payment.status)
     || (payment.status === 'PAYER_ACTION_REQUIRED' && !payment.checkoutUrl)
     || (payment.status === 'SUCCEEDED' && ['PAYMENT_PENDING', 'PAYMENT_VERIFIED', 'BOOKING_SUBMISSION_PENDING']
       .includes(order?.orderStatus ?? '')));
+  // A PP refusal can leave the reservation unchanged, so there may be no booking push.
+  // Read the decision via HTTP-21. Replaying HTTP-22 would only repeat the acknowledgement.
+  const waiting = awaitingPayment || cancellation === 'REQUESTED';
   const remaining = useRef(12);
   useEffect(() => {
     if (!waiting || view.loading || remaining.current <= 0) return;
@@ -87,6 +90,7 @@ export function useBookingStatus(target: StatusTarget) {
     try {
       const result = await checkoutService.cancel(order.bookingId, keyFor('cancel.' + order.orderId));
       if (result.bookingId !== order.bookingId || result.cancellationStatus !== 'REQUESTED') throw new Error();
+      remaining.current = 12;
       setRequested(true);
       refresh();
     } catch {

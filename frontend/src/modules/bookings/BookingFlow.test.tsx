@@ -305,6 +305,46 @@ it('requires confirmation, sends the PP booking ID, and distinguishes a request 
   expect(text()).toContain('PaymentSucceeded');
 });
 
+it('reads a refusal without a push, stops polling and never replays the cancellation POST', async () => {
+  liveView();
+  const path = '/api/v1/bookings/b-1/cancellation';
+  routes['POST ' + path] = () => result({ bookingId: 'b-1', cancellationStatus: 'REQUESTED' }, 202);
+  await open('/bookings/o-1');
+  await click(byText('button', 'Request cancellation'));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, cancellationStatus: 'REQUESTED' });
+    await click(byText('button', 'Send cancellation request'));
+    expect(text()).toContain('Cancellation request sent');
+    routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, cancellationStatus: 'REFUSED',
+      refusalCode: 'BOOKING_NOT_CANCELLABLE' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(text()).toContain('Cancellation declined');
+    expect(text()).toContain('This reservation can no longer be cancelled.');
+    expect(text()).not.toContain('Cancellation request sent');
+    expect(text()).toContain('ReservationApproved');
+    expect(text()).toContain('PaymentSucceeded');
+    const reads = calls('GET', '/api/v1/bookings/o-1').length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(calls('GET', '/api/v1/bookings/o-1')).toHaveLength(reads);
+    expect(calls('POST', path)).toHaveLength(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each([
+  ['NOT_BOOKING_OWNER', 'could not verify that this reservation belongs to your account'],
+  ['BOOKING_NOT_FOUND', 'could not find this reservation'],
+  [null, 'Contact the property for details'],
+])('explains a stored cancellation refusal on reload (%s)', async (refusalCode, message) => {
+  liveView();
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, cancellationStatus: 'REFUSED', refusalCode });
+  await open('/bookings/o-1');
+  expect(text()).toContain(message);
+  expect(byText('button', 'Request cancellation')).toBeNull();
+});
+
 it('reuses the same attempt key after an ambiguous retry and rejects a non-PayPal URL', async () => {
   liveView();
   const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});

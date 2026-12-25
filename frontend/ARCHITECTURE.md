@@ -50,6 +50,9 @@ C4Component
   blocks retry. HTTP-30 reuses a key for retries of the same failed or expired attempt.
 - `/bookings` reads every HTTP-20 cursor page before showing the three group counts. `/bookings/:orderId`
   reads HTTP-21 and HTTP-29. Cancellation requires confirmation and the PP booking ID (HTTP-22).
+  While the cancellation is pending, the page rechecks status every five seconds for up to
+  twelve reads. HTTP-21 supplies the latest `cancellationStatus` and `refusalCode` even
+  if the reservation stays approved and no push arrives. Manual refresh remains available.
   A request, a cancelled reservation and a successful return payment are separate outcomes.
 - The booking list and detail screens use STOMP at `/ws`. Each connection takes the current in-memory
   access token in the CONNECT header. Pushes on `/user/queue/booking-updates` and reconnects trigger

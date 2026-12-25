@@ -15,6 +15,15 @@ const headlines: Record<string, string> = {
   VOIDED: 'Payment voided',
 };
 
+function refusalMessage(code?: string | null) {
+  switch (code) {
+    case 'BOOKING_NOT_CANCELLABLE': return 'This reservation can no longer be cancelled.';
+    case 'NOT_BOOKING_OWNER': return 'The property could not verify that this reservation belongs to your account.';
+    case 'BOOKING_NOT_FOUND': return 'The property could not find this reservation.';
+    default: return 'The property declined your cancellation request. Contact the property for details.';
+  }
+}
+
 export function BookingStatus({ target }: { target: StatusTarget }) {
   const view = useBookingStatus(target);
   const [confirm, setConfirm] = useState(false);
@@ -52,6 +61,10 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
         {cancellation === 'REQUESTED' && !order?.reservationStatus?.startsWith('CANCELLED') &&
           <Notice title="Cancellation request sent" role="status">
             The property still needs to confirm. A return payment is tracked separately.
+          </Notice>}
+        {cancellation === 'REFUSED' &&
+          <Notice title="Cancellation declined" role="alert" tone="warning">
+            {refusalMessage(order?.refusalCode)}
           </Notice>}
         {view.problem && <div role="alert" className="bk-problem">{view.problem}</div>}
         {confirm && canCancel ? <Notice tone="warning" title="Request cancellation?" actions={<>

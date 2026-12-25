@@ -34,6 +34,7 @@ export interface Order {
   adults: number;
   children: number;
   cancellationStatus: string | null;
+  refusalCode: string | null;
   customerReturnStatus: string | null;
 }
 
