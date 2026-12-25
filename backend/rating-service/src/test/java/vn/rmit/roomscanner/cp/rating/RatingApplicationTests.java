@@ -8,8 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -39,6 +41,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
+import vn.rmit.roomscanner.cp.messaging.autoconfigure.CpKafkaClients;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
@@ -54,7 +57,7 @@ import vn.rmit.roomscanner.cp.rating.repository.V4__BackfillLocatorProviders;
 @Testcontainers
 @DirtiesContext
 @AutoConfigureMockMvc
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=true",
         "spring.kafka.listener.auto-startup=false"})
 class RatingApplicationTests {
 
@@ -119,6 +122,36 @@ class RatingApplicationTests {
     @Autowired private ObjectMapper mapper;
     @Autowired private ReviewShards shards;
     @Autowired private EnvelopeCodec codec;
+
+    @Test
+    void bothShardRelaysPublishReviewChangesToBooking() throws Exception {
+        var kafka = context.getBean(CpKafkaClients.class);
+        try (var events = kafka.consumerFactory().createConsumer("test-booking", "reviews-", "1")) {
+            events.subscribe(List.of("rs.cp.rating.events"));
+            String first = createOn("relay-first", "relay-owner", 1);
+            String second = createOn("relay-second", "relay-owner", 2);
+            mvc.perform(as("relay-owner", delete("/api/v1/reviews/" + first))).andExpect(status().isNoContent());
+
+            // Other tests share the broker. Match only our reviews and tolerate at-least-once delivery.
+            var bookings = Map.of(first, "relay-first", second, "relay-second");
+            var received = new java.util.HashSet<String>();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (received.size() < 3 && System.nanoTime() < deadline) {
+                for (var record : events.poll(Duration.ofMillis(250))) {
+                    var event = codec.decode(record.value());
+                    String booking = bookings.get(event.correlationId());
+                    if (booking == null) continue;
+                    assertThat(record.key()).isEqualTo(booking);
+                    assertThat(event.payload().path("bookingId").asText()).isEqualTo(booking);
+                    assertThat(event.payload().path("reviewId").asText()).isEqualTo(event.correlationId());
+                    assertThat(event.payload().path("version").asLong()).isPositive();
+                    received.add(booking + ":" + event.type());
+                }
+            }
+            assertThat(received).containsExactlyInAnyOrder("relay-first:review.created",
+                    "relay-first:review.archived", "relay-second:review.created");
+        }
+    }
 
     @Test
     void ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover() throws Exception {

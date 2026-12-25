@@ -55,8 +55,10 @@ During delivery delays, a refresh can briefly show the previous group.
 Rating still enforces ownership, eligibility and one active review per stay.
 
 Apply V3.1 before the cancellation and payment status migrations (V4 and V5).
-If a test database has already applied those branches, check Flyway history
-before rollout. A normal forward migration skips lower pending versions.
+Check `flyway_schema_history` before rollout. If V4 or V5 is already applied
+and V3.1 is missing, default Flyway validation stops startup with
+`Detected resolved migration not applied to database`. Test a migration plan
+for that database before deploying Booking.
 
 ## HTTP-18 · quote and hold
 
@@ -181,12 +183,13 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
 D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
 status event carries `providerName: null` until then.
 
-## Physical data model (`booking_db`, Flyway V2, V3)
+## Physical data model (`booking_db`, Flyway V2, V3, V3.1)
 
 | Table | Purpose |
 | --- | --- |
 | `booking_quote` | One row per `quoteRequestId`: customer, request hash, stay, status and PP's held quote |
 | `booking_order` | ERD order with quote snapshot, `fulfilment_route`, `payment_id` and order status CHECK of §8.10 |
+| `booking_active_review` | V3.1 · Latest `active` flag and event `version` per primary key `(customer_id, platform_id, booking_id)`. Inactive rows prevent an older create event from restoring an archived review. |
 | `booking_status_history` | Every order status change; unique `(source_channel, source_message_id)` for PP events |
 | `idempotency_record` | HTTP-19 key, request hash, order and replayable response |
 | `partner_request` | Every PP-08, PP-10, PP-04 and PP-06b request, its attempts, last error and reply time |
