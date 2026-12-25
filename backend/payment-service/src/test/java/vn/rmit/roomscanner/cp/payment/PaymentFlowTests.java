@@ -852,7 +852,7 @@ class PaymentFlowTests {
         throw new AssertionError("the second checkout never waited for the order lock");
     }
 
-    //M2-35: a Premium purchase uses the same checkout and settlement, with its own purpose. */
+    //M2-35: a Premium purchase uses the same checkout and settlement, with its own purpose.
     @Test
     void aMembershipCheckoutIsReplayedAndItsWinnerNamesTheMembership(
             @Autowired vn.rmit.roomscanner.cp.payment.service.CheckoutService checkouts) throws Exception {

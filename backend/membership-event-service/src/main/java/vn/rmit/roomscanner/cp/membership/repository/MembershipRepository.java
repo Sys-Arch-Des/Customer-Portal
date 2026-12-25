@@ -33,11 +33,18 @@ public class MembershipRepository {
         this.db = db;
     }
 
-    // The plan, if it is on sale.
+    //The plan, if it is on sale. */
     public Optional<MembershipPlan> findPlanOnSale(String planCode) {
-        return db.sql("""
-                        SELECT plan_code, name, price_minor, currency, duration_months
-                        FROM membership_plan WHERE plan_code = ? AND is_active""")
+        return plan("SELECT * FROM membership_plan WHERE plan_code = ? AND is_active", planCode);
+    }
+
+    //The plan of an existing purchase, also after it was taken off sale. */
+    public Optional<MembershipPlan> findPlan(String planCode) {
+        return plan("SELECT * FROM membership_plan WHERE plan_code = ?", planCode);
+    }
+
+    private Optional<MembershipPlan> plan(String sql, String planCode) {
+        return db.sql(sql)
                 .param(planCode)
                 .query((rs, row) -> new MembershipPlan(rs.getString("plan_code"), rs.getString("name"),
                         rs.getLong("price_minor"), rs.getString("currency"), rs.getInt("duration_months")))
@@ -61,6 +68,13 @@ public class MembershipRepository {
     public Optional<Subscription> lock(UUID subscriptionId) {
         return db.sql("SELECT " + COLUMNS + " FROM membership_subscription WHERE subscription_id = ? FOR UPDATE")
                 .params(subscriptionId).query(MembershipRepository::row).optional();
+    }
+
+    //The customer's {@code ACTIVE} row, also when its period has ended and the expiry job has not run yet. */
+    public Optional<Subscription> lockActive(UUID customerId) {
+        return db.sql("SELECT " + COLUMNS + " FROM membership_subscription "
+                        + "WHERE customer_id = ? AND status = 'ACTIVE' FOR UPDATE")
+                .params(customerId).query(MembershipRepository::row).optional();
     }
 
     // Opens a purchase at the plan's price. {@code false} when the customer already has an open one.
