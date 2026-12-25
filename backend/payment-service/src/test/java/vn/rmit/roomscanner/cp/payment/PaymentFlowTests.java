@@ -852,6 +852,31 @@ class PaymentFlowTests {
         throw new AssertionError("the second checkout never waited for the order lock");
     }
 
+    //M2-35: a Premium purchase uses the same checkout and settlement, with its own purpose. */
+    @Test
+    void aMembershipCheckoutIsReplayedAndItsWinnerNamesTheMembership(
+            @Autowired vn.rmit.roomscanner.cp.payment.service.CheckoutService checkouts) throws Exception {
+        var request = new vn.rmit.roomscanner.cp.payment.dto.Payments.CheckoutRequest("MEMBERSHIP", order, customer,
+                "membership-" + order, "PAYPAL",
+                new vn.rmit.roomscanner.cp.payment.dto.Payments.Money(10_000L, "USD"),
+                Instant.parse("2099-01-01T00:00:00Z"));
+
+        var first = checkouts.start(request);
+        assertThat(first.paymentStatus()).isEqualTo("PAYER_ACTION_REQUIRED");
+        assertThat(checkouts.start(request)).as("a resend opens nothing new").isEqualTo(first);
+        assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isEqualTo(1);
+
+        returnFromPayPal(first.cpPaymentId().toString());
+
+        JsonNode event = tree(jdbc.queryForObject("SELECT envelope::text FROM outbox_event WHERE message_key = ?",
+                String.class, order.toString()));
+        assertThat(event.at("/payload/purpose").asText()).isEqualTo("MEMBERSHIP");
+        assertThat(event.at("/payload/purposeRefId").asText()).isEqualTo(order.toString());
+        assertThat(event.at("/payload/amount/amount").asLong()).isEqualTo(10_000);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> checkouts.start(request))
+                .hasMessage("This membership is already paid.");
+    }
+
     private String orderRef(String paymentId) {
         return jdbc.queryForObject("SELECT psp_order_reference FROM payment_transaction WHERE payment_id = ?::uuid",
                 String.class, paymentId);
