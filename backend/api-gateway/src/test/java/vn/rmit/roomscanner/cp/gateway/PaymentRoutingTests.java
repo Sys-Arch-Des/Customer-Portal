@@ -44,8 +44,9 @@ class PaymentRoutingTests {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", exchange -> {
                 String userId = exchange.getRequestHeaders().getFirst("X-User-Id");
+                String key = exchange.getRequestHeaders().getFirst("Idempotency-Key");
                 paymentCalls.add(exchange.getRequestMethod() + " " + exchange.getRequestURI() + " as "
-                        + (userId == null ? "guest" : userId));
+                        + (userId == null ? "guest" : userId) + (key == null ? "" : " key " + key));
                 byte[] body = "ok".getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, body.length);
                 exchange.getResponseBody().write(body);
@@ -100,6 +101,23 @@ class PaymentRoutingTests {
         assertThat(paymentCalls).containsExactly(
                 "GET /api/v1/payment-callbacks/paypal/return?token=ORDER-1&PayerID=BUYER as guest",
                 "POST /api/v1/payment-callbacks/paypal/webhook as guest");
+    }
+
+    @Test
+    void aNewPaymentAttemptReachesPaymentNotBookingWithTheCustomerAndKey() {
+        client.post().uri("/api/v1/bookings/o-1/payment-attempts").header("Idempotency-Key", "retry-key-1")
+                .exchange()
+                .expectStatus().isUnauthorized();
+        client.post().uri("/api/v1/bookings/o-1/payment-attempts")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + TestTokens.valid())
+                .header("Idempotency-Key", "retry-key-1")
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{\"paymentProvider\":\"PAYPAL\"}")
+                .exchange()
+                .expectStatus().isOk();
+
+        // HTTP-30 (contract §8.4): Payment's route wins over the general /api/v1/bookings/** Booking route.
+        assertThat(paymentCalls).containsExactly(
+                "POST /api/v1/bookings/o-1/payment-attempts as " + TestTokens.USER_ID + " key retry-key-1");
     }
 
     @Test

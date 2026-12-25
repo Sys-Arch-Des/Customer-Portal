@@ -159,6 +159,23 @@ public class PayPalAdapter implements PspAdapter {
     }
 
     @Override
+    public CaptureResult queryCaptureOfOrder(String orderReference, String captureReference) {
+        JsonNode capture;
+        try {
+            capture = get("/v2/payments/captures/{id}", captureReference);
+        } catch (PspRejected rejected) {
+            throw new PspUnavailable("PayPal refused to show capture: " + rejected.failure().code(), rejected);
+        }
+        // Payments v2 names the Orders v2 order a capture was taken for; anything else is not this attempt's charge.
+        String related = capture.path("supplementary_data").path("related_ids").path("order_id").asText("");
+        if (!related.equals(orderReference)) {
+            throw new PspUnavailable("PayPal shows capture " + captureReference + " under order '" + related
+                    + "', not " + orderReference, null);
+        }
+        return fromCapture(capture);
+    }
+
+    @Override
     public RefundResult refund(String captureReference, String requestId, long amountMinor, String currency) {
         ObjectNode body = json.createObjectNode();
         body.putObject("amount").put("currency_code", currency).put("value", decimal(amountMinor, currency));

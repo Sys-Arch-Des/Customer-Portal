@@ -13,6 +13,7 @@ import vn.rmit.roomscanner.cp.rating.dto.Reviews.*;
 
 @Component
 public class ReviewRules {
+    private static final int MAX_COMMENT_CODE_POINTS = 20_000;
     private static final Pattern WORD = Pattern.compile("(?U)\\S+");
     private final JdbcClient directory;
 
@@ -31,6 +32,10 @@ public class ReviewRules {
     }
 
     public void validate(String comment, List<Score> ratings) {
+        // A single unbroken word must still fit in an individual CP-03 reply.
+        if (comment != null && comment.codePointCount(0, comment.length()) > MAX_COMMENT_CODE_POINTS) {
+            throw new ReviewException(422, "VALIDATION_ERROR", "Limit the comment to 20,000 characters.");
+        }
         if (comment != null && (comment.indexOf(0) >= 0 || WORD.matcher(comment).results().limit(1001).count() > 1000)) {
             throw ReviewException.invalid();
         }

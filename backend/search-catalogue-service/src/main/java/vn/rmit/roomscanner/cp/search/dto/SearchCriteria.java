@@ -29,6 +29,11 @@ public record SearchCriteria(
         List<String> categories,
         List<String> amenities) {
 
+    /** CP contract D25 (PP v0.6.2). */
+    public static final int MAX_NIGHTS = 30;
+    /** VN and TH properties are both UTC+7, so one zone gives the property's "today" (M2-67). */
+    public static final java.time.ZoneId PROPERTY_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+
     private static final Set<String> ROOM_TYPES = Set.of("BUNK_BED", "SINGLE_TWIN_BED", "DOUBLE_BED");
     private static final Set<String> CATEGORIES = Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY");
     private static final Set<String> AMENITIES = Set.of("FREE_WIFI", "PRIVATE_BATHROOM", "AIR_CONDITIONING",
@@ -47,6 +52,13 @@ public record SearchCriteria(
     @JsonIgnore
     public boolean isDateRangeValid() {
         return checkIn == null || checkOut == null || checkOut.isAfter(checkIn);
+    }
+
+    @AssertTrue(message = "A stay can be at most 30 nights")
+    @JsonIgnore
+    public boolean isStayLengthValid() {
+        return checkIn == null || checkOut == null || !checkOut.isAfter(checkIn)
+                || java.time.temporal.ChronoUnit.DAYS.between(checkIn, checkOut) <= MAX_NIGHTS;
     }
 
     @AssertTrue(message = "rooms must be between 1 and the total number of guests")

@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { criteriaQuery, readCriteria, searchError, validStay } from '../modules/search/criteria';
+import { criteriaQuery, readCriteria, searchError, validStay, type Criteria } from '../modules/search/criteria';
 import { useRoomDetail } from '../modules/search/hooks/useCatalogue';
 import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
 import type { Quote } from '../modules/bookings/services/bookingService';
@@ -46,9 +46,17 @@ function paths(roomId: string, providerId: string | undefined, query: string, cr
 export function StayDetailsPage() {
   const { roomId = '' } = useParams();
   const { search, state } = useLocation();
-  const navigate = useNavigate();
   const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
-  const { data: room, error, retry, providerName } = useRoomDetail(roomId, criteria, state?.providerName);
+  // Check the dates before mounting the room, so a past or over-long stay never calls HTTP-17.
+  if (!validStay(criteria)) {
+    return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
+  }
+  return <StayDetailsRoom roomId={roomId} criteria={criteria} knownName={state?.providerName} />;
+}
+
+function StayDetailsRoom({ roomId, criteria, knownName }: { roomId: string; criteria: Criteria; knownName?: string }) {
+  const navigate = useNavigate();
+  const { data: room, error, retry, providerName } = useRoomDetail(roomId, criteria, knownName);
   const query = criteriaQuery(criteria).toString();
   const links = paths(roomId, room?.providerId, query, !searchError(criteria));
 
@@ -58,9 +66,6 @@ export function StayDetailsPage() {
     navigate('/booking-quotes/' + encodeURIComponent(quote.quoteId), { state: next });
   }, [navigate, providerName, query, room]);
 
-  if (!validStay(criteria)) {
-    return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
-  }
   return (
     <CatalogueLayout>
       <Link className="stay-back" to={links.roomPath}>← Back to room</Link>

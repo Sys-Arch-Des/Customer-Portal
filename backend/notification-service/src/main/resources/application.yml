@@ -68,3 +68,9 @@ management:
       enabled: false
     mail:
       enabled: false
+
+logging:
+  level:
+    # The Eureka client writes its serviceUrl, which carries the Eureka password, at INFO when Discovery is
+    # unreachable or pins an endpoint. WARN keeps its real warnings and drops those lines.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN

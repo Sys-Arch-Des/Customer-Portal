@@ -81,6 +81,11 @@ public class PaymentRepository {
                 .params(customerId, idempotencyKey).query(PaymentRepository::row).optional();
     }
 
+    public Optional<PaymentRecord> findByKey(UUID customerId, String idempotencyKey) {
+        return db.sql("SELECT " + COLUMNS + " FROM payment_transaction WHERE customer_id = ? AND idempotency_key = ?")
+                .params(customerId, idempotencyKey).query(PaymentRepository::row).optional();
+    }
+
     public Optional<PaymentRecord> lock(UUID paymentId) {
         return db.sql("SELECT " + COLUMNS + " FROM payment_transaction WHERE payment_id = ? FOR UPDATE")
                 .params(paymentId).query(PaymentRepository::row).optional();
@@ -112,6 +117,46 @@ public class PaymentRepository {
     public boolean hasWinner(PaymentPurpose purpose, UUID purposeRefId) {
         return db.sql("SELECT count(*) FROM payment_transaction WHERE purpose = ? AND purpose_ref_id = ? AND winner")
                 .params(purpose.name(), purposeRefId).query(Integer.class).single() > 0;
+    }
+
+    /** The order's attempt whose outcome is still open, if any (at most one, index {@code one_open}). */
+    public Optional<PaymentRecord> findOpen(PaymentPurpose purpose, UUID purposeRefId) {
+        return db.sql("SELECT " + COLUMNS + " FROM payment_transaction WHERE purpose = ? AND purpose_ref_id = ? "
+                        + "AND status IN ('CREATED', 'PAYER_ACTION_REQUIRED', 'PAYMENT_PENDING', "
+                        + "'UNKNOWN_REQUIRES_RECONCILIATION')")
+                .params(purpose.name(), purposeRefId).query(PaymentRepository::row).optional();
+    }
+
+    /**
+     * Attempts whose money outcome PayPal still has to confirm and that are due for another question (M2-31, D19):
+     * a pending capture, an unknown answer, or a capture request left by a worker that crashed (its lease has
+     * lapsed). An attempt never asked before is due once it has been quiet since {@code firstBefore}.
+     */
+    public List<UUID> dueForReconciliation(Instant now, Instant firstBefore, int limit) {
+        return db.sql("""
+                        SELECT payment_id FROM payment_transaction
+                        WHERE (status IN ('PAYMENT_PENDING', 'UNKNOWN_REQUIRES_RECONCILIATION')
+                               OR (status = 'PAYER_ACTION_REQUIRED' AND capture_requested_at IS NOT NULL
+                                   AND (capture_lease_until IS NULL OR capture_lease_until < now())))
+                          AND ((next_reconcile_at IS NULL AND updated_at <= ?) OR next_reconcile_at <= ?)
+                        ORDER BY coalesce(next_reconcile_at, updated_at)
+                        LIMIT ?""")
+                .params(utc(firstBefore), utc(now), limit).query(UUID.class).list();
+    }
+
+    /**
+     * PayPal's answer settled nothing: ask again after {@code backoff} doubled per earlier question, at most
+     * {@code maxBackoff}.
+     */
+    public void scheduleReconcile(UUID paymentId, java.time.Duration backoff, java.time.Duration maxBackoff) {
+        db.sql("""
+                        UPDATE payment_transaction
+                        SET next_reconcile_at = now() + least(
+                                make_interval(secs => ? * power(2, least(reconcile_attempts, 20))),
+                                make_interval(secs => ?)),
+                            reconcile_attempts = reconcile_attempts + 1
+                        WHERE payment_id = ?""")
+                .params(backoff.toMillis() / 1000.0, maxBackoff.toMillis() / 1000.0, paymentId).update();
     }
 
     /** {@code CREATED → PAYER_ACTION_REQUIRED} once PayPal has opened the order. */

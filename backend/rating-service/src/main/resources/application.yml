@@ -24,15 +24,19 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      # Machine 4 grants CP consumer groups by the rs.cp. prefix only (same change as #125).
+      # Machine 4 grants CP consumer groups under the rs.cp. prefix only.
       group-id: rs.cp.rating
       auto-offset-reset: earliest
       enable-auto-commit: false
+    listener:
+      ack-mode: record
   data:
     redis:
       # Rating cache Redis
       host: ${RATING_CACHE_REDIS_HOST:localhost}
       port: ${RATING_CACHE_REDIS_PORT:6382}
+      connect-timeout: 500ms
+      timeout: 500ms
 
 eureka:
   client:
@@ -53,3 +57,9 @@ cp:
   review-shards:
     REVIEW_SHARD_1_DSN: ${REVIEW_SHARD_1_DSN:jdbc:postgresql://localhost:5435/review_shard_1}
     REVIEW_SHARD_2_DSN: ${REVIEW_SHARD_2_DSN:jdbc:postgresql://localhost:5436/review_shard_2}
+
+logging:
+  level:
+    # The Eureka client writes its serviceUrl, which carries the Eureka password, at INFO when Discovery is
+    # unreachable or pins an endpoint. WARN keeps its real warnings and drops those lines.
+    com.netflix.discovery.shared.transport.decorator.RedirectingEurekaHttpClient: WARN
