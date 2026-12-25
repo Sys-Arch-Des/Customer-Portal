@@ -37,6 +37,16 @@ class PaymentStatusTests {
     }
 
     @Test
+    void onlyAClosedAttemptAcceptsAVerifiedLateCapture() {
+        // Contract §8.4: a real charge on an attempt CP closed is recorded, never ignored (M2-31, PR #135 P1).
+        assertThat(EnumSet.allOf(PaymentStatus.class).stream().filter(PaymentStatus::acceptsVerifiedLateCapture))
+                .containsExactlyInAnyOrder(PaymentStatus.FAILED, PaymentStatus.EXPIRED);
+        assertThat(PaymentStatus.FAILED.canMoveTo(PaymentStatus.SUCCEEDED))
+                .as("the general guard still refuses it").isFalse();
+        assertThat(PaymentStatus.EXPIRED.canMoveTo(PaymentStatus.SUCCEEDED)).isFalse();
+    }
+
+    @Test
     void anUnknownOutcomeIsNeverExpiredByTheClock() {
         assertThat(PaymentStatus.UNKNOWN_REQUIRES_RECONCILIATION.canMoveTo(PaymentStatus.EXPIRED)).isFalse();
         assertThat(PaymentStatus.PAYMENT_PENDING.canMoveTo(PaymentStatus.EXPIRED)).isFalse();

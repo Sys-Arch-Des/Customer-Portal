@@ -98,7 +98,8 @@ public class PaidBookingService {
         }
         if (order.status() != OrderStatus.PAYMENT_PENDING || order.closedAt() != null) {
             if (order.paymentId() == null || !order.paymentId().equals(event.paymentId())) {
-                // M2-31: a success after the order closed, or a second winner, is compensated there.
+                // Payment publishes one winner per order and refunds later successes itself (M2-31); a closed
+                // order never had a PayPal order. Reaching this is a defect, kept visible.
                 log.warn("Payment {} for order {} in {} is not handled by M2-30", event.paymentId(),
                         order.orderId(), order.status());
             }
