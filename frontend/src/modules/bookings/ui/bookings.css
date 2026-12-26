@@ -82,6 +82,8 @@
 .catalogue .bk-notice--warning h2 { color: var(--bk-amber); }
 .bk-notice--danger { background: var(--bk-red-bg); }
 .catalogue .bk-notice--danger h2 { color: var(--bk-red); }
+.bk-notice--success { background: #eef6ef; }
+.catalogue .bk-notice--success h2 { color: #28613d; }
 .catalogue .bk-problem { margin-bottom: 14px; padding: 12px 15px; border-radius: 6px; background: var(--bk-red-bg); color: #90352c; }
 
 .stay-aside-actions { display: grid; gap: 12px; margin-top: 12px; }

@@ -5,6 +5,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
 
 import org.springframework.stereotype.Repository;
 
@@ -15,6 +16,7 @@ import vn.rmit.roomscanner.cp.identity.domain.AccountForActivation;
 import vn.rmit.roomscanner.cp.identity.domain.CustomerProfile;
 import vn.rmit.roomscanner.cp.identity.domain.NewGoogleAccount;
 import vn.rmit.roomscanner.cp.identity.domain.ProfileChanges;
+import vn.rmit.roomscanner.cp.identity.domain.ActivatedCustomer;
 
 @Repository
 public class UserAccountRepository {
@@ -102,6 +104,24 @@ public class UserAccountRepository {
                 .param("userId", userId)
                 .update();
         return updated == 1;
+    }
+
+    //Active customers Membership has not been told about, oldest first (M2-35).
+    public List<ActivatedCustomer> findUnannounced(AccountShard shard, int limit) {
+        return shard.jdbc().sql("""
+                SELECT user_id, COALESCE(activated_at, created_at) AS activated_at FROM user_account
+                WHERE status = 'ACTIVE' AND role = 'CUSTOMER' AND activation_announced_at IS NULL
+                ORDER BY created_at LIMIT :limit
+                """)
+                .param("limit", limit)
+                .query(ActivatedCustomer.class)
+                .list();
+    }
+
+    public void markAnnounced(AccountShard shard, List<UUID> userIds) {
+        shard.jdbc().sql("UPDATE user_account SET activation_announced_at = now() WHERE user_id IN (:userIds)")
+                .param("userIds", userIds)
+                .update();
     }
 
     public boolean exists(AccountShard shard, UUID userId) {

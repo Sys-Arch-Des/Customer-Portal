@@ -65,6 +65,14 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 - Phone: `account_directory.phone_e164`.
 - Only the resolved shard is queried. An identifier with no route gets 401 after zero shard queries.
 
+## Customer events (M2-35)
+
+- `customer.activated` (`customerId`, `activatedAt`) on `rs.cp.identity.events`, keyed by the customer ID.
+- A job announces active customers without `user_account.activation_announced_at` every 5 seconds
+  (`cp.identity.announcement-interval`). It covers password and Google accounts and customers from before the event.
+- Accounts are on the shards and the outbox is in the directory database, so they cannot share one transaction. The
+  event is stored first and the account is marked afterwards. An event can repeat but is never lost.
+
 ## Google sign-in (HTTP-04, M2-21)
 
 - Authorization code flow. The SPA sends Google's `code` and the redirect URI; Identity exchanges the code with

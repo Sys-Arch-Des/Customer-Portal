@@ -1,16 +1,20 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useSession } from '../../../state/session/useSession';
+import { usePremiumBadge } from '../../membership/hooks/usePremiumBadge';
 import type { Money } from '../services/catalogueService';
 import type { Criteria } from '../criteria';
 import '../../../shared/styles/auth-fonts.css';
 import './catalogue.css';
 
-export function CatalogueLayout({ children }: { children: ReactNode }) {
+export function CatalogueLayout({ children, active }: { children: ReactNode; active?: 'membership' }) {
   const { isAuthenticated } = useSession();
   const { pathname } = useLocation();
-  const managingReviews = pathname.startsWith('/reviews/');
-  const booking = /^\/(bookings|booking-quotes|payments)(\/|$)/.test(pathname);
+  const premium = usePremiumBadge();
+  const section = active ?? (pathname.startsWith('/membership') ? 'membership'
+    : pathname.startsWith('/reviews/') ? 'reviews'
+      : /^\/(bookings|booking-quotes|payments)(\/|$)/.test(pathname) ? 'bookings' : 'search');
+  const current = (name: string) => (section === name ? 'location' : undefined);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -20,12 +24,14 @@ export function CatalogueLayout({ children }: { children: ReactNode }) {
         <div>
           <Link className="stay-brand" to="/">RoomScanner</Link>
           <nav aria-label="Main">
-            <Link to="/search" aria-current={managingReviews || booking ? undefined : "location"}>Find a stay</Link>
-            <Link to="/bookings" aria-current={booking ? "location" : undefined}>My bookings</Link>
-            <Link to="/reviews/me" aria-current={managingReviews ? "location" : undefined}>My reviews</Link>
+            <Link to="/search" aria-current={current('search')}>Find a stay</Link>
+            <Link to="/bookings" aria-current={current('bookings')}>My bookings</Link>
+            <Link to="/reviews/me" aria-current={current('reviews')}>My reviews</Link>
+            <Link to="/membership" aria-current={current('membership')}>Membership</Link>
           </nav>
           <Link className="stay-account" to={isAuthenticated ? '/logout' : '/login'}>
             {isAuthenticated ? 'Sign out' : 'Sign in'}
+            {premium && <span className="stay-premium">Premium</span>}
           </Link>
         </div>
       </header>

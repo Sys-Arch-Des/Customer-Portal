@@ -33,8 +33,13 @@ The ledger covers 22 SQL migrations and two Java migrations, including the M2-32
 | Booking | migration/V3_1__active_reviews.sql | CP 5 · `booking_active_review` stores the latest `version` and `active` flag for each `(customer_id, platform_id, booking_id)` primary key. Inactive rows guard against stale events. Apply V3.1 before V4 and V5. |
 | Payment | migration/V1__baseline.sql | CP 4 · payment_transaction and payment_operation are planned. Recheck M2-19. |
 | Membership/Event | migration/V1__baseline.sql | CP 3 and 8 · membership_plan, membership_subscription, regional_event, event_favorite, suggestion_request and member_status_view are planned. Recheck M2-35/36. |
+| Membership/Event | migration/V2__membership.sql | CP 3 · `membership_plan` and `membership_subscription`. Prices are integer minor units (`price_minor`, `amount_minor`) with a currency instead of NUMERIC. Partial unique indexes allow one PENDING and one ACTIVE row per customer. Customer and payment IDs are logical references. |
+| Membership/Event | migration/V3__purchase_attempt.sql | CP 3 · `attempt_no` and `pay_by` identify the current payment attempt of an open purchase. |
+| Membership/Event | migration/V4__membership_customer.sql | CP 3 · New table `membership_customer`, one row per customer from Identity's `customer.activated`, for CP-04. |
+| Identity | shard/V4__activation_announcement.sql | `user_account.activation_announced_at` is new. NULL marks an active customer who was not announced yet. |
 | Notification | migration/V1__baseline.sql | CP 9 · Baseline only. |
 | Notification | migration/V2__notification.sql | CP 9 and A6 · `notification_template` and `notification` follow the design. `attempt_count` and `next_attempt_at` are the email retry columns agreed in #50. The second was called `next_retry_at` there and also holds the time of the first send. `booking_status_seen` is new and keeps the latest handled reservation version per booking (contract §8.16). The FK uses (template_code, channel), so a notification always has its template's channel. Customer and source IDs are logical references. |
+| Notification | migration/V3__membership_emails.sql | CP 9 · Two email templates, `MEMBERSHIP_ACTIVATED_EMAIL` and `MEMBERSHIP_EXPIRED_EMAIL`. No new table. |
 | cp-messaging | messaging/V1__outbox_inbox.sql | A5 · Each primary service DB and each Rating shard has its own `flyway_schema_history_cp_messaging`, `outbox_event` and `inbox_message`. The outbox has a unique message ID and a partial index on unpublished rows. Each Rating shard relays its own outbox to `rs.cp.rating.events`. Booking deduplicates deliveries by `(consumer, message_id)` in its inbox. |
 
 ## Rating foreign key and upgrade
