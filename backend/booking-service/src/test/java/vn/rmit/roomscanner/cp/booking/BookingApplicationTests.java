@@ -82,7 +82,8 @@ class BookingApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndBookingCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3");
+                String.class)).containsExactly("1", "2", "3", "3.1");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_active_review", Integer.class)).isZero();
         assertThat(jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
                 + "AND table_name IN ('booking_quote', 'booking_order', 'booking_status_history', "
                 + "'idempotency_record', 'partner_request')", String.class)).hasSize(5);
@@ -96,7 +97,7 @@ class BookingApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(3);
+                .as("the service's own history holds only its own migrations").isEqualTo(4);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

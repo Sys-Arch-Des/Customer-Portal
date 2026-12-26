@@ -1,15 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import type { BookingStay } from '../../bookings/services/bookingService';
 import { HttpError } from '../../../shared/http/httpClient';
 import {
   reviewService, type MyReview, type ReviewCategory, type ReviewCategoryRating, type ReviewOption,
 } from '../services/reviewService';
-import { eligible, starGroup, togglePreset, wordCount } from './reviewRules';
+import { eligible, starGroup, togglePreset, wordCount, type ReviewStay } from './reviewRules';
 
 export const MAX_COMMENT_CODE_POINTS = 20_000;
 
 export type ReviewTarget =
-  | { stay: BookingStay; review?: never; onSaved: () => void }
+  | { stay: ReviewStay; review?: never; onSaved: () => void }
   | { review: MyReview; stay?: never; onSaved: (review: MyReview) => void };
 
 export function usePresets(category: ReviewCategory, score: number) {

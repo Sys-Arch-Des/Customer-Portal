@@ -2,8 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ReviewCardUI } from '../../../headless/review-card';
 import { reviewCardStyle } from './reviewCardStyle';
-import type { BookingStay } from '../../bookings/services/bookingService';
-import { eligible } from '../hooks/reviewRules';
+import { eligible, type ReviewStay } from '../hooks/reviewRules';
 import { useProviderReviews, useReviewStays } from '../hooks/useReviewPages';
 import { ReviewForm } from './ReviewForm';
 
@@ -19,7 +18,7 @@ function PageControls({ page, label }: {
 export function WriteReview() {
   const navigate = useNavigate();
   const page = useReviewStays();
-  const [stay, setStay] = useState<BookingStay | null>(null);
+  const [stay, setStay] = useState<ReviewStay | null>(null);
   const available = page.items.filter(item => eligible(item));
 
   if (stay) return <ReviewForm target={{ stay, onSaved: () => navigate('/reviews/me', { replace: true }) }}
@@ -37,7 +36,7 @@ export function WriteReview() {
       </header>
       <ul className="my-reviews__list">
         {available.map(item => (
-          <li key={item.bookingId} className="review-card">
+          <li key={JSON.stringify([item.platformId, item.bookingId])} className="review-card">
             <div><h2>{item.providerName}</h2><p>{item.checkIn} – {item.checkOut}</p></div>
             <button className="review-primary" onClick={() => setStay(item)}>Write a review</button>
           </li>
