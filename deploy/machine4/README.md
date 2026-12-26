@@ -101,11 +101,9 @@ admin acls --list
 ```
 
 Use `admin topics --create --if-not-exists --topic <approved-topic>` for each agreed topic.
-<<<<<<< HEAD
 CP's internal topics (`rs.cp.payment.events`, `rs.cp.booking.events`, `rs.cp.rating.events`, `rs.cp.identity.events`,
 `rs.cp.membership.events` and `rs.cp.payment.checkout.request` / `.response`) are created and granted to CP
 only by `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh`, which is safe to run again.
->>>>>>> origin/main
 Compare topics and offsets to the backup, then verify both teams' authorized operations and
 denied writes with non-business test data before recording the deployment in #32.
 
