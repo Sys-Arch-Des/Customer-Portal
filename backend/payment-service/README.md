@@ -263,7 +263,8 @@ so two operations of one payment cannot both pass.
 | `REFUND` | `POST /v2/payments/captures/{capture}/refund` with `PayPal-Request-Id: cp-<operationId>`, full or partial. A full refund moves the payment `SUCCEEDED` or `CAPTURED_HELD` (escrow, M2-41) `→ REFUND_PENDING → REFUNDED / REFUND_FAILED`; a partial one leaves its status and is tracked on the operation only. | `SUCCEEDED` with the PayPal refund ID; `FAILED` with PayPal's issue. PayPal `PENDING` stays `PENDING`; no answer is `UNKNOWN_REQUIRES_RECONCILIATION`, and the sweep repeats the same request ID. |
 | `RETURN_PAYOUT` | Needs an `ACTIVE` `provider_account` for `(platformId, providerId, PAYPAL, RETURN_SOURCE)`. Payment gets a token for that provider's own PayPal app and sends `POST /v1/payments/payouts` with `sender_batch_id = cp-<operationId>` (also `PayPal-Request-Id`), one item `recipient_type: PAYPAL_ID`, receiver = PayPal payer ID of the winning capture. The payment status does not change: this is a separate transfer, not a refund. | Item `SUCCESS`: `SUCCEEDED` with the `payout_item_id`. `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED`: `FAILED` with the item's `errors.name`. `PENDING`, `UNCLAIMED`, `ONHOLD`: `PENDING`, read again with `GET /v1/payments/payouts/{batch_id}`. No answer: `UNKNOWN_REQUIRES_RECONCILIATION`; the sweep repeats the POST with the same IDs (PayPal replays it, or refuses the reused `sender_batch_id` with a link to the first batch, which is then read). No account or a `DISABLED` one: `UNSUPPORTED` / `PROVIDER_ACCOUNT_NOT_REGISTERED`. An escrow capture (`CAPTURED_HELD`): `UNSUPPORTED` / `ESCROW_REFUND_ONLY`, because held funds go back by `REFUND` (ESCROW.md rule 4). |
 | `VOID` | Nothing: pay-now never authorizes, and an escrow authorization is captured before PP-04 (CP voids an uncaptured one itself, M2-41). | `UNSUPPORTED` / `NO_AUTHORIZATION` |
-| `RELEASE`, `PAYOUT` | Nothing until the escrow release card (D17). | `UNSUPPORTED` / `ESCROW_NOT_ENABLED` |
+| `RELEASE` | Full approved escrow capture to the active RELEASE_PAYEE via the platform PayPal app. | Poll the payout item until final. A refund guard prevents further release. |
+| `PAYOUT` | D17. The provider withdraws to their bank outside CP. | `UNSUPPORTED` / `ESCROW_NOT_ENABLED` |
 | `QUERY` | Nothing; PP resends PP-09 with the same `operationId` to read the state. | `UNSUPPORTED` / `QUERY_NOT_SUPPORTED` |
 
 The payer ID comes from `payer.payer_id` of PayPal's capture or order reply and is stored in
@@ -381,8 +382,7 @@ it instead. `PAYMENT.AUTHORIZATION.*` webhooks are only recorded; the capture ev
 
 **Held funds.** A late extra escrow capture is stored `CAPTURED_HELD` with `winner = false` and refunded once, as in
 M2-31. The rejection refund (M2-30), PP-09 `REFUND` (M2-40) and the late-success refund accept a `CAPTURED_HELD`
-winner. PP-09 `RETURN_PAYOUT` for it is `UNSUPPORTED` / `ESCROW_REFUND_ONLY`; `RELEASE` and `PAYOUT` stay
-`UNSUPPORTED` / `ESCROW_NOT_ENABLED` until the release card.
+winner. PP-09 `RETURN_PAYOUT` for it is `UNSUPPORTED` / `ESCROW_REFUND_ONLY`. See ESCROW.md for release and bank withdrawal.
 
 **Status moves added.** `PAYER_ACTION_REQUIRED`, `PAYMENT_PENDING` and `UNKNOWN_REQUIRES_RECONCILIATION` →
 `CAPTURED_HELD`; `CAPTURED_HELD → REFUND_PENDING`; `UNKNOWN_REQUIRES_RECONCILIATION → EXPIRED`, taken only after
@@ -474,3 +474,12 @@ second OAuth client for the provider app, and a Booking stub for the binding; it
 wire JSON and reads replies and CP-05 from the outbox. `EscrowFlowTests` (M2-41) runs with escrow on and the stub's
 Orders v2 authorize and Payments v2 authorization capture, void and show; `CaptureModePolicyTests` covers each
 escrow condition.
+
+### M2-48 release and refund
+
+V7 adds payment_transaction.escrow_refund_guard and payment_operation.release_payload. The latter contains
+the destination and must be protected as personal data. Never log it. A partial unique index permits one active
+or successful release per payment. The capture remains the payment of record. CP-05 reports the transfer separately.
+Reconciliation reuses the stored body and sender batch ID. After 30 days without a batch ID, reconcile manually
+against the platform merchant account before taking further action. The refund deadline derives from captured_at
+plus 180 days. A waiting refund raises an error log in the last 14 days. No new cron or secret is required.

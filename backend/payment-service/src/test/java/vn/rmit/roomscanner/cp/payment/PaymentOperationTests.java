@@ -397,6 +397,100 @@ class PaymentOperationTests {
         singleResult(operation);
     }
 
+    @Test
+    void neverReleaseToAnUnregisteredProvider() throws Exception {
+        String payment = held();
+        jdbc.update("UPDATE provider_account SET status='DISABLED' WHERE pp_provider_id=?", provider);
+        assertThat(resultData(release(payment)).path("status").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void expiredRefundWindowBlocksNewSubmissions() throws Exception {
+        String payment = held();
+        jdbc.update("UPDATE payment_transaction SET captured_at=now()-interval '181 days' WHERE payment_id=?::uuid", payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(resultData(refund).path("failureCode").asText()).isEqualTo("REFUND_WINDOW_EXPIRED");
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isZero();
+    }
+
+    @Test
+    void refundCancelsUnclaimedItemAndWaitsForReturn() throws Exception {
+        String payment = held();
+        PAYPAL.payout = "UNCLAIMED";
+        String id = release(payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        sweepUntilFinal(id);
+        assertThat(resultData(id).path("status").asText()).isEqualTo("FAILED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts-item/")).isOne();
+        sweepUntilFinal(refund);
+        assertThat(paymentStatus(payment)).isEqualTo("REFUNDED");
+    }
+
+    private String held() throws Exception {
+        String payment = winner(4500);
+        jdbc.update("UPDATE payment_transaction SET status='CAPTURED_HELD', capture_mode='ESCROW', captured_at=now() "
+                + "WHERE payment_id=?::uuid", payment);
+        BOOKING.bind(order, booking, payment, provider, 4500);
+        BOOKING.bindings.computeIfPresent(order + "|" + booking, (k, v) -> v.replace("CANCELLED_BY_PROVIDER", "APPROVED"));
+        jdbc.update("""
+                INSERT INTO provider_account (platform_code, pp_provider_id, gateway, purpose, status,
+                        receiver, receiver_type, masked_reference)
+                VALUES (?, ?, 'PAYPAL', 'RELEASE_PAYEE', 'ACTIVE', 'desk@hotel.example', 'EMAIL', 'mple')
+                """, PLATFORM, provider);
+        return payment;
+    }
+
+    private String release(String payment) throws Exception {
+        String id = "release-" + UUID.randomUUID();
+        var message = command(id, "RELEASE", payment, 4500);
+        message.payload().put("reasonCode", "PROVIDER_APPROVED");
+        message.payload().remove("sourceAccountOwner");
+        listener.onMessage(codec.encode(message));
+        return id;
+    }
+
+    @Test
+    void releasePaysOnlyRegisteredReceiverOnceThenSupportsFullRefund() throws Exception {
+        String payment = held();
+        String id = release(payment);
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("RELEASE_NOT_ALLOWED");
+        sweepUntilFinal(id);
+        assertThat(resultData(id).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(resultData(release(payment)).path("status").asText()).isEqualTo("FAILED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isOne();
+        var call = PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts")).findFirst().orElseThrow();
+        var body = json.readTree(call.body());
+        assertThat(body.at("/sender_batch_header/sender_batch_id").asText()).isEqualTo("rs-release-" + id);
+        assertThat(body.at("/items/0/sender_item_id").asText()).isEqualTo(id);
+        assertThat(body.at("/items/0/receiver").asText()).isEqualTo("desk@hotel.example");
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(resultData(refund).path("status").asText()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void aRefundPreventsAnySubsequentRelease() throws Exception {
+        String payment = held();
+        listener.onMessage(codec.encode(command("refund-" + UUID.randomUUID(), "REFUND", payment, 4500)));
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("RELEASE_SUPERSEDED_BY_REFUND");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void refundWaitsForSubmittedRelease() throws Exception {
+        String payment = held();
+        String id = release(payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(results(refund)).isEmpty();
+        sweepUntilFinal(id);
+        sweepUntilFinal(refund);
+        assertThat(paymentStatus(payment)).isEqualTo("REFUNDED");
+    }
+
     // ------------------------------------------------------------------ RETURN_PAYOUT
 
     @Test
