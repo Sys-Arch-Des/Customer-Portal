@@ -7,7 +7,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
-//{@code membership_customer}: the customers Identity has activated. */
+//{@code membership_customer}: the customers Identity has activated.
 @Repository
 public class CustomerRepository {
     private final JdbcClient db;

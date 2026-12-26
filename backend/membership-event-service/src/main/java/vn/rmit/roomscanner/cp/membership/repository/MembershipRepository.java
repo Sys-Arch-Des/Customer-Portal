@@ -19,7 +19,7 @@ import vn.rmit.roomscanner.cp.membership.domain.SubscriptionStatus;
 //{@code membership_plan} and {@code membership_subscription}. Callers hold a transaction when they lock or write.
 @Repository
 public class MembershipRepository {
-    //An open purchase and its latest payment attempt. {@code attemptNo} 0 means none was started. */
+    //An open purchase and its latest payment attempt. {@code attemptNo} 0 means none was started.
     public record Attempt(UUID subscriptionId, UUID customerId, long amountMinor, String currency, int attemptNo,
                           Instant payBy) {
     }
@@ -34,12 +34,12 @@ public class MembershipRepository {
         this.db = db;
     }
 
-    //The plan, if it is on sale. */
+    //The plan, if it is on sale.
     public Optional<MembershipPlan> findPlanOnSale(String planCode) {
         return plan("SELECT * FROM membership_plan WHERE plan_code = ? AND is_active", planCode);
     }
 
-    //The plan of an existing purchase, also after it was taken off sale. */
+    //The plan of an existing purchase, also after it was taken off sale.
     public Optional<MembershipPlan> findPlan(String planCode) {
         return plan("SELECT * FROM membership_plan WHERE plan_code = ?", planCode);
     }
@@ -71,14 +71,14 @@ public class MembershipRepository {
                 .params(subscriptionId).query(MembershipRepository::row).optional();
     }
 
-    //The customer's {@code ACTIVE} row, also when its period has ended and the expiry job has not run yet. */
+    //The customer's {@code ACTIVE} row, also when its period has ended and the expiry job has not run yet.
     public Optional<Subscription> lockActive(UUID customerId) {
         return db.sql("SELECT " + COLUMNS + " FROM membership_subscription "
                         + "WHERE customer_id = ? AND status = 'ACTIVE' FOR UPDATE")
                 .params(customerId).query(MembershipRepository::row).optional();
     }
 
-    //Active subscriptions whose period has ended. Another instance's sweep skips the rows locked here. */
+    //Active subscriptions whose period has ended. Another instance's sweep skips the rows locked here.
     public List<Subscription> lockEnded(Instant now, int limit) {
         return db.sql("SELECT " + COLUMNS + " FROM membership_subscription "
                         + "WHERE status = 'ACTIVE' AND period_end <= ? ORDER BY period_end LIMIT ? "
@@ -115,7 +115,7 @@ public class MembershipRepository {
                 .params(utc(now), subscriptionId, utc(now)).update() == 1;
     }
 
-    //Locks the customer's open purchase, so two requests never start two attempts. */
+    //Locks the customer's open purchase, so two requests never start two attempts.
     public Optional<Attempt> lockAttempt(UUID customerId) {
         return db.sql("""
                         SELECT subscription_id, customer_id, amount_minor, currency, attempt_no, pay_by
@@ -128,7 +128,7 @@ public class MembershipRepository {
                 .optional();
     }
 
-    //Starts the next attempt of a purchase locked by {@link #lockAttempt}. */
+    //Starts the next attempt of a purchase locked by {@link #lockAttempt}.
     public Attempt nextAttempt(Attempt current, Instant payBy) {
         db.sql("""
                         UPDATE membership_subscription SET attempt_no = ?, pay_by = ?, updated_at = now()

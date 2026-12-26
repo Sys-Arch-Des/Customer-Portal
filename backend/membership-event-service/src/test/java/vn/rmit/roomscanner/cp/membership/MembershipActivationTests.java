@@ -21,7 +21,7 @@ import vn.rmit.roomscanner.cp.membership.service.MembershipService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 
-//payment.attempt.succeeded through the listener, the inbox and the real database. */
+//payment.attempt.succeeded through the listener, the inbox and the real database.
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 public class MembershipActivationTests extends MembershipTestDatabase{
     @Autowired

@@ -42,7 +42,7 @@ public class ExpiryService {
                 memberships.lockEnded(now, BATCH).forEach(ended -> expire(ended, now)));
     }
 
-    //Runs inside the caller's transaction. Does nothing if the year has not ended or was expired before. */
+    //Runs inside the caller's transaction. Does nothing if the year has not ended or was expired before.
     void expire(Subscription ended, Instant now) {
         if (memberships.expire(ended.subscriptionId(), now)) {
             events.expired(ended, now);

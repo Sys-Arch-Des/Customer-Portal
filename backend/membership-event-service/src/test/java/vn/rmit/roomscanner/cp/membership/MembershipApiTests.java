@@ -21,7 +21,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import vn.rmit.roomscanner.cp.membership.domain.MembershipPlan;
 import vn.rmit.roomscanner.cp.membership.repository.MembershipRepository;
 
-//HTTP-09 through the controller, the error envelope and the real database. */
+//HTTP-09 through the controller, the error envelope and the real database.
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 class MembershipApiTests extends MembershipTestDatabase {

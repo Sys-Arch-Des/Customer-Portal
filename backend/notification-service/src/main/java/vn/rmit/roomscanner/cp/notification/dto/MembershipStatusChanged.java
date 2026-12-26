@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 
 
-//Payload of {@code membership.status.changed}, limited to the fields Notification uses. */
+//Payload of {@code membership.status.changed}, limited to the fields Notification uses.
 public record MembershipStatusChanged(UUID subscriptionId, UUID customerId, String status, Instant periodStart,
                                       Instant periodEnd, Money amount) {
     //{@code amount} is in minor units.

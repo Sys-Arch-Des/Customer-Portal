@@ -22,7 +22,7 @@ import vn.rmit.roomscanner.cp.membership.service.MembershipService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 
-//CP-SUB-S02: the end of a paid year, and the events that make Notification send the Premium emails. */
+//CP-SUB-S02: the end of a paid year, and the events that make Notification send the Premium emails.
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
         "cp.membership.expiry-sweep=1h"})
 public class MembershipExpiryTests extends MembershipTestDatabase{

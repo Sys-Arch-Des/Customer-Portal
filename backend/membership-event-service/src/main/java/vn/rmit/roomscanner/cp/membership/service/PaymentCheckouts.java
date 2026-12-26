@@ -5,19 +5,19 @@ import java.util.UUID;
 
 import vn.rmit.roomscanner.cp.membership.dto.Memberships.Money;
 
-//Payment Service as the purchase flow sees it. */
+//Payment Service as the purchase flow sees it.
 public interface PaymentCheckouts{
-    //Payload of {@code payment.checkout.request}. The same {@code attemptKey} and fields return the same checkout. */
+    //Payload of {@code payment.checkout.request}. The same {@code attemptKey} and fields return the same checkout.
     record CheckoutRequest(String purpose, UUID purposeRefId, UUID customerId, String attemptKey,
                            String paymentProvider, Money amount, Instant payBy) {
     }
 
-    //Data of {@code payment.checkout.response}. */
+    //Data of {@code payment.checkout.response}.
     record Checkout(UUID cpPaymentId, String paymentProvider, String paymentStatus, String checkoutUrl,
                     Instant expiresAt) {
     }
 
-    //Payment's definitive answer that this attempt has no checkout. */
+    //Payment's definitive answer that this attempt has no checkout.
     class CheckoutRefused extends RuntimeException {
 
         private final String code;

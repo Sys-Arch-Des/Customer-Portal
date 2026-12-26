@@ -35,7 +35,7 @@ import vn.rmit.roomscanner.cp.membership.service.PaymentCheckouts.Checkout;
 import vn.rmit.roomscanner.cp.membership.service.PaymentCheckouts.CheckoutRefused;
 import vn.rmit.roomscanner.cp.membership.service.PaymentCheckouts.CheckoutRequest;
 
-//HTTP-10 with the real database; Payment is played by a mock. */
+//HTTP-10 with the real database; Payment is played by a mock.
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 class MembershipPurchaseTests extends MembershipTestDatabase {
