@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
 /** PayPal REST client, clock and the expiry sweep. */
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties(PaymentProperties.class)
+@EnableConfigurationProperties({PaymentProperties.class, ReconciliationProperties.class})
 public class PaymentConfig {
 
     @Bean

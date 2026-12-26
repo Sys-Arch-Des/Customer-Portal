@@ -82,8 +82,8 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-internal=(rs.cp.payment.events rs.cp.booking.events rs.cp.identity.events
-  rs.cp.payment.checkout.request rs.cp.payment.checkout.response)
+internal=(rs.cp.payment.events rs.cp.booking.events rs.cp.rating.events rs.cp.identity.events
+  rs.cp.membership.events rs.cp.payment.checkout.request rs.cp.payment.checkout.response)
 for topic in "${internal[@]}"; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
@@ -92,6 +92,8 @@ for topic in "${internal[@]}"; do
   echo "PASS: cp:$topic"
 done
 [[ $(read_one cp rs.cp.booking.events) == cp ]]
+[[ $(read_one cp rs.cp.rating.events) == cp ]]
+echo 'PASS: CP reads its internal review events'
 echo 'PASS: CP reads its internal booking events'
 # CP services must use rs.cp.* consumer groups (Booking rs.cp.booking, Rating rs.cp.rating); a bare group is denied.
 result=$(timeout 40 ./kafka-console-consumer.sh --bootstrap-server machine4:9094 \

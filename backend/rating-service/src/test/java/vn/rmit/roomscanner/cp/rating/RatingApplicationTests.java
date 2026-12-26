@@ -8,8 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
@@ -36,8 +38,10 @@ import org.testcontainers.utility.MountableFile;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.RetryPolicy;
+import vn.rmit.roomscanner.cp.messaging.autoconfigure.CpKafkaClients;
 import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
@@ -53,7 +57,7 @@ import vn.rmit.roomscanner.cp.rating.repository.V4__BackfillLocatorProviders;
 @Testcontainers
 @DirtiesContext
 @AutoConfigureMockMvc
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=true",
         "spring.kafka.listener.auto-startup=false"})
 class RatingApplicationTests {
 
@@ -117,6 +121,37 @@ class RatingApplicationTests {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper mapper;
     @Autowired private ReviewShards shards;
+    @Autowired private EnvelopeCodec codec;
+
+    @Test
+    void bothShardRelaysPublishReviewChangesToBooking() throws Exception {
+        var kafka = context.getBean(CpKafkaClients.class);
+        try (var events = kafka.consumerFactory().createConsumer("test-booking", "reviews-", "1")) {
+            events.subscribe(List.of("rs.cp.rating.events"));
+            String first = createOn("relay-first", "relay-owner", 1);
+            String second = createOn("relay-second", "relay-owner", 2);
+            mvc.perform(as("relay-owner", delete("/api/v1/reviews/" + first))).andExpect(status().isNoContent());
+
+            // Other tests share the broker. Match only our reviews and tolerate at-least-once delivery.
+            var bookings = Map.of(first, "relay-first", second, "relay-second");
+            var received = new java.util.HashSet<String>();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
+            while (received.size() < 3 && System.nanoTime() < deadline) {
+                for (var record : events.poll(Duration.ofMillis(250))) {
+                    var event = codec.decode(record.value());
+                    String booking = bookings.get(event.correlationId());
+                    if (booking == null) continue;
+                    assertThat(record.key()).isEqualTo(booking);
+                    assertThat(event.payload().path("bookingId").asText()).isEqualTo(booking);
+                    assertThat(event.payload().path("reviewId").asText()).isEqualTo(event.correlationId());
+                    assertThat(event.payload().path("version").asLong()).isPositive();
+                    received.add(booking + ":" + event.type());
+                }
+            }
+            assertThat(received).containsExactlyInAnyOrder("relay-first:review.created",
+                    "relay-first:review.archived", "relay-second:review.created");
+        }
+    }
 
     @Test
     void ratingRepliesUseOneShardEvictCachedPagesAndSurviveFailover() throws Exception {
@@ -265,9 +300,16 @@ class RatingApplicationTests {
                 VALUES ('rev-1-old', 'partner', 'hotel', 'Hotel', 'former', 'stay', 2, 3, '[]', '2026-01-01T00:00Z'),
                        ('rev-1-live', 'partner', 'hotel', 'Hotel', 'current', 'stay', 3, 5, '[]', null)
                 """);
+        Flyway.configure().dataSource(source).schemas("legacy")
+                .table("flyway_schema_history_cp_messaging").locations("classpath:db/messaging")
+                .baselineOnMigrate(true).baselineVersion("0").load().migrate();
         Flyway.configure().dataSource(source).schemas("legacy").locations("classpath:db/shard")
                 .javaMigrations(new V3__BackfillReviewLocator(JdbcClient.create(jdbc), 1),
                         new V4__BackfillLocatorProviders(JdbcClient.create(jdbc), 1)).load().migrate();
+        assertThat(legacy.queryForList("""
+                SELECT envelope->'payload'->>'customerId' FROM legacy.outbox_event
+                WHERE topic = 'rs.cp.rating.events' AND message_type = 'review.created'
+                """, String.class)).containsExactly("current");
         assertThat(legacy.queryForList("SELECT review_id FROM legacy.review_record", String.class))
                 .containsExactly("rev-1-live");
         assertThat(legacy.queryForList("""
@@ -323,6 +365,22 @@ class RatingApplicationTests {
         assertThat(archived).containsAllEntriesOf(original).containsKey("archived_at");
         assertThat(archived.get("archived_at")).isNotNull();
         assertThat(shards.forCustomer("archiver")).isEmpty();
+        // Failed archive rolled back, successful archive queued exactly once on the original shard.
+        var events = db.sql("""
+                SELECT envelope::text FROM outbox_event WHERE topic = 'rs.cp.rating.events'
+                    AND envelope->>'correlationId' = ? ORDER BY id
+                """).param(id).query(String.class).list();
+        assertThat(events).hasSize(2);
+        var created = codec.decode(events.getFirst());
+        var archivedEvent = codec.decode(events.getLast());
+        assertThat(created.type()).isEqualTo("review.created");
+        assertThat(created.payload().path("reviewId").asText()).isEqualTo(id);
+        assertThat(java.time.Instant.parse(created.payload().path("occurredAt").asText())).isEqualTo(created.timestamp());
+        assertThat(created.payload().path("customerId").asText()).isEqualTo("archiver");
+        assertThat(created.payload().path("bookingId").asText()).isEqualTo(original.get("source_booking_id"));
+        assertThat(archivedEvent.type()).isEqualTo("review.archived");
+        assertThat(archivedEvent.payload().path("version").asLong())
+                .isGreaterThan(created.payload().path("version").asLong());
         mvc.perform(as("archiver", get(MINE))).andExpect(jsonPath("$.data.items").isEmpty());
         mvc.perform(get(PROVIDER).param("platformId", "archive")).andExpect(jsonPath("$.data.items").isEmpty());
     }

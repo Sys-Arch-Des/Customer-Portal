@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
@@ -123,6 +124,7 @@ class PaidBookingFlowTests {
                 KAFKA.getBootstrapServers()))) {
             admin.createTopics(List.of(new NewTopic(REQUESTS, 3, (short) 1), new NewTopic(REPLIES, 3, (short) 1),
                             new NewTopic(OUTCOMES, 3, (short) 1), new NewTopic(PAYMENT_EVENTS, 3, (short) 1),
+                            new NewTopic("rs.cp.rating.events", 3, (short) 1),
                             new NewTopic("rs.cp.booking.events", 3, (short) 1)))
                     .all().get(30, TimeUnit.SECONDS);
         }
@@ -195,6 +197,83 @@ class PaidBookingFlowTests {
     }
 
     // ---------------------------------------------------------------- PP-04 accepted, then CP-01
+
+    @Test
+    void unreadablePropertyZonePreservesThePageAndCursor() throws Exception {
+        Order older = paidOrder();
+        pay(older);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(older)), "older stay accepted");
+        Order recent = paidOrder(older.customer());
+        pay(recent);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(recent)), "recent stay accepted");
+        jdbc.update("UPDATE booking_order SET pp_property_time_zone = 'Vietnam' WHERE booking_id = ?::uuid", recent.id());
+
+        String path = "/api/v1/bookings";
+        JsonNode together = data(perform(get(path).headers(as(older.customer()))));
+        assertThat(together.path("items")).hasSize(2);
+        JsonNode first = data(perform(get(path).headers(as(older.customer())).param("limit", "1")));
+        assertThat(first.at("/items/0/orderId").asText()).isEqualTo(recent.id());
+        assertThat(first.path("nextCursor").asText()).isEqualTo(recent.id());
+        JsonNode next = data(perform(get(path).headers(as(older.customer())).param("cursor", recent.id())));
+        assertThat(next.at("/items/0/orderId").asText()).isEqualTo(older.id());
+    }
+
+    @Test
+    void listOwnBookingsChecksActiveReviewsAndPaginatesWithoutLeakingAnotherCustomer() throws Exception {
+        String path = "/api/v1/bookings";
+        Order order = paidOrder();
+        String owner = order.customer();
+        assertThat(perform(get(path)).getStatus()).isEqualTo(401);
+        assertThat(perform(get(path).header("X-User-Id", owner).header("X-User-Role", "ADMIN")).getStatus())
+                .isEqualTo(403);
+        assertThat(perform(get(path).headers(as(owner)).param("limit", "51")).getStatus()).isEqualTo(400);
+        assertThat(perform(get(path).headers(as(owner)).param("cursor", "invalid")).getStatus()).isEqualTo(400);
+        assertThat(data(perform(get(path).headers(as(owner)))).path("items")).isEmpty(); // unpaid
+        pay(order);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+        outcome(order, 2, "APPROVED", "ELIGIBLE");
+        waitUntil(() -> "APPROVED".equals(reservationStatus(order)), "CP-01 applied");
+        jdbc.update("UPDATE booking_order SET pp_review_eligible_from = now() WHERE booking_id = ?::uuid", order.id());
+        String other = UUID.randomUUID().toString();
+        assertThat(data(perform(get(path).headers(as(other)).param("customerId", owner))).path("items")).isEmpty();
+
+        JsonNode first = data(perform(get(path).headers(as(owner)))).at("/items/0");
+        assertThat(first.path("group").asText()).isEqualTo("NOT_REVIEWED");
+        assertThat(first.path("bookingId").asText()).isEqualTo("res-" + order.id());
+        assertThat(first.path("bookingStatus").asText()).isEqualTo("CONFIRMED");
+        String booking = "res-" + order.id();
+        reviewEvent(booking, other, "platform-14", 1, "review.created");
+        reviewEvent(booking, owner, "other", 1, "review.created");
+        reviewEvent(booking, owner, "platform-14", 2, "review.archived");
+        reviewEvent(booking, owner, "platform-14", 1, "review.created");
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isEqualTo("NOT_REVIEWED");
+
+        reviewEvent(booking, owner, "platform-14", 3, "review.created");
+        reviewEvent(booking, owner, "platform-14", 3, "review.created");
+        reviewEvent(booking, owner, "platform-14", 2, "review.archived");
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isIn("PENDING_AND_ACTIVE", "PAST");
+        reviewEvent(booking, owner, "platform-14", 4, "review.archived");
+        assertThat(data(perform(get(path).headers(as(owner)))).at("/items/0/group").asText())
+                .isEqualTo("NOT_REVIEWED");
+
+        outcome(order, 3, "CANCELLED_BY_PROVIDER", "NOT_ELIGIBLE");
+        waitUntil(() -> "CANCELLED_BY_PROVIDER".equals(reservationStatus(order)), "CP-01 cancellation");
+        Order rejected = paidOrder(owner);
+        jdbc.update("UPDATE booking_order SET status = 'COMPENSATED', paid_at = now() WHERE booking_id = ?::uuid",
+                rejected.id());
+        JsonNode page = data(perform(get(path).headers(as(owner)).param("limit", "1")));
+        assertThat(page.path("items")).hasSize(1);
+        assertThat(page.at("/items/0/bookingStatus").asText()).isEqualTo("REJECTED");
+        assertThat(page.at("/items/0/bookingId").isNull()).isTrue();
+        String cursor = page.path("nextCursor").asText();
+        JsonNode next = data(perform(get(path).headers(as(owner)).param("cursor", cursor)));
+        assertThat(next.at("/items/0/bookingStatus").asText()).isEqualTo("CANCELLED");
+        assertThat(next.at("/items/0/group").asText()).isEqualTo("PAST");
+        assertThat(next.path("nextCursor").isNull()).isTrue();
+        assertThat(data(perform(get(path).headers(as(other)).param("cursor", cursor))).path("items")).isEmpty();
+    }
 
     @Test
     void theWinnerSendsOnePp04AndCp01DrivesTheStatusEvents() throws Exception {
@@ -464,7 +543,10 @@ class PaidBookingFlowTests {
 
     /** HTTP-18 then HTTP-19, as the SPA does; the order waits for Payment's winner event. */
     private Order paidOrder() throws Exception {
-        String customer = UUID.randomUUID().toString();
+        return paidOrder(UUID.randomUUID().toString());
+    }
+
+    private Order paidOrder(String customer) throws Exception {
         JsonNode quote = data(perform(post("/api/v1/booking-quotes").headers(as(customer))
                 .contentType(MediaType.APPLICATION_JSON).content("""
                         {"roomId":"room-%s","checkIn":"2027-01-18","checkOut":"2027-01-20","quantity":1,"adults":2}
@@ -492,6 +574,19 @@ class PaidBookingFlowTests {
     }
 
     /** CP-01 {@code booking.outcome.changed}. */
+    private void reviewEvent(String booking, String owner, String platform, int version, String type) throws Exception {
+        String reviewId = version < 3 ? "rev-1-original" : "rev-1-recreated";
+        var change = Map.of("bookingId", booking, "customerId", owner, "platformId", platform, "version", version,
+                "reviewId", reviewId, "occurredAt", java.time.Instant.now().toString());
+        var event = KafkaEnvelope.event(type, reviewId, change);
+        kafka.send("rs.cp.rating.events", booking, codec.encode(event)).get(10, TimeUnit.SECONDS);
+        // Wait for the inbox commit even when a stale version must leave the projection unchanged.
+        waitUntil(() -> jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM inbox_message
+                    WHERE consumer = 'booking-service.review-events' AND message_id = ?)
+                """, Boolean.class, event.messageId()), "review event consumed");
+    }
+
     private void outcome(Order order, long version, String status, String eligibility) throws Exception {
         ObjectNode payload = json.createObjectNode().put("bookingId", "res-" + order.id()).put("orderId", order.id())
                 .put("customerId", order.customer()).put("platformId", "platform-14").put("providerId", "p-1")

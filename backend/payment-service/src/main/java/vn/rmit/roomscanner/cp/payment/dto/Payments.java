@@ -59,6 +59,15 @@ public final class Payments {
                          String failureCode) {
     }
 
+    /** HTTP-30 body. Optional: the order's provider is used when it is missing (PayPal only, D4). */
+    public record AttemptRequest(String paymentProvider) {
+    }
+
+    /** HTTP-30 reply, the HTTP-19 shape (contract §8.4) with the new attempt's {@code cpPaymentId}. */
+    public record AttemptStarted(UUID orderId, UUID cpPaymentId, String quoteId, String paymentProvider,
+                                 String orderStatus, String paymentStatus, String checkoutUrl, Instant expiresAt) {
+    }
+
     public record Envelope<T>(T data) {
     }
 
