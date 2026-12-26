@@ -1,21 +1,17 @@
 package vn.rmit.roomscanner.cp.payment.booking;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 
-/**
- * Reads a customer's stored PP-08 quote from Booking ({@code GET /internal/v1/booking-quotes/{quoteId}}), so
- * HTTP-28 prices the quote the customer is paying for and never trusts an amount from the browser.
- */
+/** CP-only Kafka booking.quote request/reply. */
 @Component
 public class BookingQuotes {
 
@@ -29,10 +25,12 @@ public class BookingQuotes {
         }
     }
 
-    private final RestClient booking;
+    private final InternalCalls calls;
+    private final EnvelopeCodec codec;
 
-    public BookingQuotes(@Qualifier("bookingRestClient") RestClient booking) {
-        this.booking = booking;
+    public BookingQuotes(InternalCalls calls, EnvelopeCodec codec) {
+        this.calls = calls;
+        this.codec = codec;
     }
 
     /**
@@ -42,14 +40,12 @@ public class BookingQuotes {
     public QuoteAmount find(String quoteId, UUID customerId) {
         QuoteAmount quote;
         try {
-            quote = booking.get().uri("/internal/v1/booking-quotes/{quoteId}?customerId={customerId}", quoteId,
-                    customerId).retrieve().body(QuoteAmount.class);
-        } catch (RestClientResponseException response) {
-            if (response.getStatusCode().value() == 404) {
-                throw new PaymentException(HttpStatus.NOT_FOUND, "QUOTE_NOT_FOUND", "We couldn't find this quote.");
-            }
+            quote = calls.call(InternalCalls.QUOTE, quoteId.toString(), Map.of("quoteId", quoteId, "customerId", customerId))
+                    .read(codec, QuoteAmount.class);
+        } catch (InternalCalls.Refusal e) {
+            if (e.status == 404) throw new PaymentException(HttpStatus.NOT_FOUND, "QUOTE_NOT_FOUND", "We couldn't find this quote.");
             throw unavailable();
-        } catch (RestClientException unreachable) {
+        } catch (RuntimeException invalid) {
             throw unavailable();
         }
         if (quote == null || quote.totalAmount() == null || quote.totalAmount().amount() == null

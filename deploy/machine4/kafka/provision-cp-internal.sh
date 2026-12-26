@@ -6,10 +6,18 @@
 set -euo pipefail
 cd /opt/kafka/bin
 admin=(--bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties)
-for topic in rs.cp.payment.events rs.cp.booking.events; do
+topics=(rs.cp.{payment,booking,rating,identity,membership}.events)
+for operation in identity.contact booking.quote booking.order booking.binding payment.checkout payment.refund; do
+  topics+=("rs.cp.$operation.request" "rs.cp.$operation.response")
+done
+
+# One ACL call for all literal resources. No prefix grant on rs.cp.*.
+args=()
+for topic in "${topics[@]}"; do
   ./kafka-topics.sh "${admin[@]}" --create --if-not-exists --topic "$topic" --partitions 3 \
     --replication-factor 1 --config retention.ms=259200000 --config retention.bytes=1073741824
-  ./kafka-acls.sh "${admin[@]}" --add --allow-principal User:cp --operation Write --operation Read \
-    --operation Describe --topic "$topic"
+  args+=(--topic "$topic")
 done
-./kafka-acls.sh "${admin[@]}" --list --topic rs.cp.payment.events --topic rs.cp.booking.events
+./kafka-acls.sh "${admin[@]}" --add --allow-principal User:cp --operation Write --operation Read \
+  --operation Describe "${args[@]}"
+./kafka-acls.sh "${admin[@]}" --list "${args[@]}" --resource-pattern-type match

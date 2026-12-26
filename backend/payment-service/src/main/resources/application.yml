@@ -27,6 +27,9 @@ spring:
       enable-auto-commit: false
 
 cp:
+  messaging:
+    reply-topics: [rs.cp.booking.order.response, rs.cp.booking.quote.response, rs.cp.booking.binding.response]
+    reply-consumer-group: rs.cp.payment.replies.${INSTANCE:${random.uuid}}
   payment:
     # The PayPal return handler redirects the browser to <frontend>/payments/<paymentId> (page: M2-42).
     frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:5173}
@@ -50,9 +53,6 @@ cp:
     escrow:
       enabled: ${ESCROW_ENABLED:false}
       max-days-to-check-in: 150
-    # HTTP-28 for a booking reads the stored quote from Booking (Eureka).
-    booking:
-      base-url: ${BOOKING_SERVICE_URL:http://booking-service}
     # Provider account registry (contract §8.8, M2-40). Secrets live in files under secrets-dir, never in payment_db.
     provider-accounts:
       secrets-dir: ${PROVIDER_ACCOUNT_SECRETS_DIR:}

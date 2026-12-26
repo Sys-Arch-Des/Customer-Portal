@@ -96,7 +96,6 @@ class CaptureModePolicyTests {
                 Map.of("paypal", paypal),
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
-                new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
                 new PaymentProperties.Price(10_000, "USD"), new PaymentProperties.Escrow(enabled, 150));
         ProviderAccountRepository accounts = new ProviderAccountRepository(null) {
             @Override

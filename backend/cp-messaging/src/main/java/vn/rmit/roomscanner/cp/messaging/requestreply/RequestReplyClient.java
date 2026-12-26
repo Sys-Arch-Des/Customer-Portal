@@ -121,6 +121,11 @@ public final class RequestReplyClient implements AutoCloseable {
         KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
                 codec.toTree(payload));
         Attempt<T> request = new Attempt<>(operation, key, correlator.register(correlationId, operation.replyType()));
+        request.outcome.whenComplete((value, failure) -> {
+            if (request.outcome.isCancelled() && correlator.forget(correlationId, request.reply)) {
+                request.reply.cancel(false);
+            }
+        });
         request.reply.whenComplete((envelope, failure) -> {
             if (failure != null) {
                 request.settle(new RequestOutcome.Unknown<>(correlationId, request.attemptsSent.get()));

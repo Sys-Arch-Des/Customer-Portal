@@ -3,9 +3,7 @@ package vn.rmit.roomscanner.cp.payment.config;
 import java.net.http.HttpClient;
 import java.time.Clock;
 
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.cloud.client.loadbalancer.DeferringLoadBalancerInterceptor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
@@ -31,20 +29,5 @@ public class PaymentConfig {
                 HttpClient.newBuilder().connectTimeout(paypal.connectTimeout()).build());
         requests.setReadTimeout(paypal.readTimeout());
         return builder.baseUrl(paypal.baseUrl().toString()).requestFactory(requests).build();
-    }
-
-    /** Booking's internal quote read (HTTP-28 for a booking). {@code http://booking-service} resolves through Eureka. */
-    @Bean
-    RestClient bookingRestClient(PaymentProperties properties, RestClient.Builder builder,
-                                 ObjectProvider<DeferringLoadBalancerInterceptor> loadBalancer) {
-        PaymentProperties.Booking booking = properties.booking();
-        JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
-                HttpClient.newBuilder().connectTimeout(booking.timeout()).build());
-        requests.setReadTimeout(booking.timeout());
-        builder.baseUrl(booking.baseUrl().toString()).requestFactory(requests);
-        if (booking.loadBalanced()) {
-            builder.requestInterceptor(loadBalancer.getObject());
-        }
-        return builder.build();
     }
 }

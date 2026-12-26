@@ -49,8 +49,7 @@ and listed by HTTP-14. The confirmation email is sent in the background.
 
 ## Confirmation email
 
-- The address is read from Identity when the email is sent (`GET /internal/v1/customers/{customerId}/contact`,
-  through Eureka). It is never stored here.
+- The address is read from Identity when the email is sent (Kafka `rs.cp.identity.contact.request`). It is never stored here.
 - A temporary failure of Identity or the mail provider is retried after 10 seconds, 1 minute and 5 minutes. Then the
   row becomes `FAILED` with a `failure_reason`. An unknown customer or a refused request fails at once.
 - A failed email never changes the booking or the in-app notification.
@@ -90,7 +89,6 @@ notifications of that kind.
 | `SMTP_HOST`, `SMTP_PORT` | `localhost`, `1025` | Mailpit |
 | `RESEND_API_KEY` | empty | required with `resend`; the service refuses to start without it |
 | `MAIL_FROM` | `onboarding@resend.dev` | sender |
-| `IDENTITY_SERVICE_URL` | `http://identity-service` | customer email |
 
 ## Limits
 
