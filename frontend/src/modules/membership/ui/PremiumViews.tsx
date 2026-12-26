@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { checkoutRedirect } from '../../bookings/hooks/useQuoteHold';
+import { openPayPal } from '../../bookings/hooks/useQuoteHold';
 import { Action, ActionLink, Details, Notice } from '../../bookings/ui/BookingParts';
 import { money } from '../../bookings/ui/format';
 import type { PaymentOutcome } from '../hooks/usePremiumPayment';
@@ -88,7 +88,7 @@ export function ContinueToPayPal({ checkoutUrl }: { checkoutUrl: string }) {
     <>
       <Intro title="Continue to PayPal">Review the membership purchase in PayPal and return here.</Intro>
       <Notice title="Annual Premium purchase" actions={<>
-        <Action primary onPress={() => checkoutRedirect.open(checkoutUrl)}>Open PayPal</Action>
+        <Action primary onPress={() => openPayPal(checkoutUrl)}>Open PayPal</Action>
         <ActionLink to="/membership">Back to membership</ActionLink>
       </>}>PayPal will show the final payment details before you confirm.</Notice>
     </>

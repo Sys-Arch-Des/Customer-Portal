@@ -21,7 +21,7 @@ export function paymentOutcome({ status, failureCode, checkoutUrl }: Payment): P
  * Premium is active: a verified payment activates Premium a moment later, through an event.
  */
 export function usePremiumPayment(paymentId: string) {
-  const [result, setResult] = useState<{ payment: Payment; membership: Membership } | null>(null);
+  const [result, setResult] = useState<{ payment: Payment; membership: Membership | null } | null>(null);
   const [error, setError] = useState<'missing' | 'failed' | null>(null);
   const [checking, setChecking] = useState(false);
   const request = useRef<AbortController | null>(null);
@@ -33,14 +33,13 @@ export function usePremiumPayment(paymentId: string) {
     const { signal } = (request.current = new AbortController());
     setChecking(true);
     try {
-      const [payment, membership] = await Promise.all([
-        membershipService.payment(paymentId, signal), membershipService.current(signal),
-      ]);
+      const payment = await membershipService.payment(paymentId, signal);
+      const membership = payment.businessType === 'MEMBERSHIP' ? await membershipService.current(signal) : null;
       if (signal.aborted) return;
-      rememberMembership(membership);
+      if (membership) rememberMembership(membership);
       setResult({ payment, membership });
       setError(null);
-      const waiting = payment.businessType === 'MEMBERSHIP' && membership.membership !== 'PREMIUM'
+      const waiting = membership?.membership === 'STANDARD'
         && ['pending', 'unpaid'].includes(paymentOutcome(payment));
       if (waiting && polls < MAX_POLLS) timer.current = setTimeout(() => void check(polls + 1), POLL_MS);
     } catch (cause) {

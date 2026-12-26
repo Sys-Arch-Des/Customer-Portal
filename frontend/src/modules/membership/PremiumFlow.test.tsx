@@ -163,8 +163,8 @@ it('lets the customer finish a payment that PayPal still waits for', async () =>
 });
 
 it('does not guess when the payment is unknown, unreachable or for a booking', async () => {
-  routes['GET /api/v1/payments/unknown'] = () => failure(404, 'PAYMENT_NOT_FOUND');
-  await open('/payments/unknown');
+  routes['GET /api/v1/payments/gone'] = () => failure(404, 'PAYMENT_NOT_FOUND');
+  await open('/payments/gone');
   expect(text()).toContain('We couldn’t find this payment');
 
   await act(async () => root.render(null));
@@ -172,7 +172,10 @@ it('does not guess when the payment is unknown, unreachable or for a booking', a
   await open('/payments/pay-1');
   expect(document.querySelector('[role=alert]')?.textContent).toContain('We couldn’t check your payment.');
 
-  routes['GET /api/v1/payments/pay-1'] = payment('SUCCEEDED', { businessType: 'BOOKING' });
+  routes['GET /api/v1/payments/pay-1'] = payment('SUCCEEDED', { businessType: 'BOOKING',
+    businessId: 'o-1', gatewayAmount: price });
   await press('Try again');
+  await wait();
+  expect(text()).toContain('Payment status'); // the booking page of M2-42
   expect(text()).not.toContain('Premium');
 });

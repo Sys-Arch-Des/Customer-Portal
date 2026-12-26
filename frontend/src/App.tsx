@@ -5,7 +5,7 @@ import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
 import { ProfilePage } from './pages/ProfilePage';
-import { QuoteHoldPage, StayDetailsPage } from './pages/BookingPages';
+import { QuoteHoldPage, StayDetailsPage, MyBookingsPage, BookingStatusPage } from './pages/BookingPages';
 import { BuyPremiumPage, MembershipPage, PaymentPage } from './pages/MembershipPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
@@ -44,13 +44,15 @@ export function App() {
             <Route path="/profile" element={<ProfilePage />} />
             <Route path="/membership" element={<MembershipPage />} />
             <Route path="/membership/buy" element={<BuyPremiumPage />} />
-            <Route path="/payments/:paymentId" element={<PaymentPage />} />
           </Route>
           <Route element={<RequireBookingSession />}>
             <Route path="/rooms/:roomId/book" element={<StayDetailsPage />} />
           </Route>
           <Route element={<RequireSession />}>
             <Route path="/booking-quotes/:quoteId" element={<QuoteHoldPage />} />
+            <Route path="/bookings" element={<MyBookingsPage />} />
+            <Route path="/bookings/:orderId" element={<BookingStatusPage />} />
+            <Route path="/payments/:paymentId" element={<PaymentPage />} />
           </Route>
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/activate" element={<ActivatePage />} />

@@ -7,12 +7,13 @@ import type { Criteria } from '../criteria';
 import '../../../shared/styles/auth-fonts.css';
 import './catalogue.css';
 
-export function CatalogueLayout({ children }: { children: ReactNode }) {
+export function CatalogueLayout({ children, active }: { children: ReactNode; active?: 'membership' }) {
   const { isAuthenticated } = useSession();
   const { pathname } = useLocation();
   const premium = usePremiumBadge();
-  const section = /^\/(membership|payments)/.test(pathname) ? 'membership'
-    : pathname.startsWith('/reviews/') ? 'reviews' : 'search';
+  const section = active ?? (pathname.startsWith('/membership') ? 'membership'
+    : pathname.startsWith('/reviews/') ? 'reviews'
+      : /^\/(bookings|booking-quotes|payments)(\/|$)/.test(pathname) ? 'bookings' : 'search');
   const current = (name: string) => (section === name ? 'location' : undefined);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -24,6 +25,7 @@ export function CatalogueLayout({ children }: { children: ReactNode }) {
           <Link className="stay-brand" to="/">RoomScanner</Link>
           <nav aria-label="Main">
             <Link to="/search" aria-current={current('search')}>Find a stay</Link>
+            <Link to="/bookings" aria-current={current('bookings')}>My bookings</Link>
             <Link to="/reviews/me" aria-current={current('reviews')}>My reviews</Link>
             <Link to="/membership" aria-current={current('membership')}>Membership</Link>
           </nav>

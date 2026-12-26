@@ -6,7 +6,7 @@ import {
   ActivePremium, BuyPremium, CheckingPayment, ContinueToPayPal, PaymentNotCompleted, PremiumOffer,
 } from '../modules/membership/ui/PremiumViews';
 import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
-import { NotFoundPage } from './NotFoundPage';
+import { BookingStatusPage } from './BookingPages';
 
 // `/membership`: the Premium offer, or the active membership (HTTP-09).
 export function MembershipPage() {
@@ -35,16 +35,16 @@ export function BuyPremiumPage() {
   );
 }
 
-// `/payments/:paymentId`: where Payment sends the browser after PayPal. Booking payments are added by M2-42.
+// `/payments/:paymentId`: where Payment sends the browser after PayPal, for a booking (M2-42) or for Premium.
 export function PaymentPage() {
   const { paymentId = '' } = useParams();
-  return <PremiumPayment key={paymentId} paymentId={paymentId} />;
+  return paymentId === 'unknown' ? <BookingStatusPage /> : <PremiumPayment key={paymentId} paymentId={paymentId} />;
 }
 
 function PremiumPayment({ paymentId }: { paymentId: string }) {
   const { result, error, checking, check } = usePremiumPayment(paymentId);
-  if (result && result.payment.businessType !== 'MEMBERSHIP') return <NotFoundPage />;
-  return <CatalogueLayout>{content()}</CatalogueLayout>;
+  if (result && !result.membership) return <BookingStatusPage />;
+  return <CatalogueLayout active={result ? 'membership' : undefined}>{content()}</CatalogueLayout>;
 
   function content() {
     if (error === 'missing') {
@@ -56,7 +56,7 @@ function PremiumPayment({ paymentId }: { paymentId: string }) {
       );
     }
     if (error) return <Problem error="We couldn’t check your payment." retry={() => void check()} />;
-    if (!result) return <p role="status">Checking your payment…</p>;
+    if (!result?.membership) return <p role="status">Checking your payment…</p>;
     const { payment, membership } = result;
     if (membership.membership === 'PREMIUM') return <ActivePremium membership={membership} />;
     const outcome = paymentOutcome(payment);

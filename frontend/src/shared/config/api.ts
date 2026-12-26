@@ -26,8 +26,10 @@ export const API = {
     mine: '/api/v1/memberships/me',
     purchases: '/api/v1/memberships/purchases',
   },
-  payment: (paymentId: string) => `/api/v1/payments/${encodeURIComponent(paymentId)}`,
   bookings: '/api/v1/bookings',
+  booking: (orderId: string) => '/api/v1/bookings/' + encodeURIComponent(orderId),
+  paymentProviders: '/api/v1/payments/providers',
+  payment: (id: string) => '/api/v1/payments/' + encodeURIComponent(id),
   bookingQuotes: '/api/v1/booking-quotes',
   bookingQuoteRelease: (quoteId: string) => `/api/v1/booking-quotes/${encodeURIComponent(quoteId)}/release`,
   reviews: {
