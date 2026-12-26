@@ -34,6 +34,7 @@
 .stay-header a[aria-current] { display: grid; height: 100%; align-items: center; color: var(--ink); font-weight: 600; border-bottom: 2px solid var(--accent); }
 .stay-brand { padding-right: 16px; border-right: 1px solid var(--line); font-size: 19px; font-weight: 600; }
 .stay-account { margin-left: auto; padding: 10px 16px; border: 1px solid var(--line); border-radius: 6px; background: #fafaf5; }
+.stay-premium { margin-left: 9px; padding: 3px 7px; border: 1px solid #cac052; border-radius: 5px; background: #f4f0ca; color: #554b10; font: 600 10px/14px Inter, sans-serif; }
 .stay-back { display: inline-block; font-size: 14px; margin-bottom: 14px; }
 .stay-intro { margin-bottom: 26px; }
 .stay-intro > span, .stay-columns aside > span { text-transform: uppercase; color: var(--muted); font-size: 13px; font-weight: 500; }

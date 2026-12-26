@@ -22,6 +22,11 @@ export const API = {
     rooms: (id: string) => `/api/v1/providers/${encodeURIComponent(id)}/rooms`,
     room: (id: string) => `/api/v1/rooms/${encodeURIComponent(id)}`,
   },
+  membership: {
+    mine: '/api/v1/memberships/me',
+    purchases: '/api/v1/memberships/purchases',
+  },
+  payment: (paymentId: string) => `/api/v1/payments/${encodeURIComponent(paymentId)}`,
   bookings: '/api/v1/bookings',
   bookingQuotes: '/api/v1/booking-quotes',
   bookingQuoteRelease: (quoteId: string) => `/api/v1/booking-quotes/${encodeURIComponent(quoteId)}/release`,

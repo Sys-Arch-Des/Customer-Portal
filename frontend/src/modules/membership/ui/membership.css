@@ -1,0 +1,23 @@
+/* Premium screens. Sizes and colours follow the M2-10 "Premium membership" frames. */
+.premium-list { display: grid; gap: 17px; }
+.catalogue .premium-list > h2 { margin: 0 0 -5px; font: 600 19px/24px Inter, sans-serif; }
+.premium-list ul { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
+.premium-list li { padding: 14px 0 15px; border-top: 1px solid var(--bk-rule); }
+.catalogue .premium-list h3 { font: 600 18px/23px Inter, sans-serif; }
+.premium-list li p { margin-top: 5px; font-size: 14px; line-height: 19px; }
+.premium-option { display: flex; justify-content: space-between; gap: 16px; }
+.premium-option strong { font: 600 15px/23px Inter, sans-serif; }
+.premium-selected { display: block; margin: 20px 0 12px; font: 600 13px/18px Inter, sans-serif; }
+.premium-selected::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: #28613d;
+}
+
+@media (max-width: 580px) {
+  .premium-list .bk-button--primary, .bk-details > .bk-button { width: 100%; }
+}

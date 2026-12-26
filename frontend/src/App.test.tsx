@@ -43,7 +43,7 @@ it('restores the session before the first My Reviews request on a direct reload'
   expect(request).not.toHaveBeenCalled();
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(request.mock.calls.map(([url]) => url)).toEqual([
-    '/api/v1/auth/refresh', '/api/v1/customers/me', '/api/v1/reviews/me',
+        '/api/v1/auth/refresh', '/api/v1/customers/me', '/api/v1/reviews/me', '/api/v1/memberships/me',
   ]);
   expect(request.mock.calls[2][1]?.headers).toMatchObject({ Authorization: 'Bearer fixture-restored' });
   expect(document.querySelector('[role="alert"]')).toBeNull();
