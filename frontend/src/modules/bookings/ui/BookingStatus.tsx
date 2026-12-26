@@ -38,7 +38,8 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
   const returned = order?.customerReturnStatus ?? payment?.customerReturnStatus;
   const headline = payment && (payment.status !== 'PAYER_ACTION_REQUIRED' || view.canResume)
     ? headlines[payment.status] : undefined;
-  const title = 'orderId' in target ? 'Booking details' : headline ?? 'We’re checking your payment';
+  const paymentTitle = view.holdExpired ? 'Your room hold expired' : headline ?? 'We’re checking your payment';
+  const title = 'orderId' in target ? 'Booking details' : paymentTitle;
   return <>
     <header className="stay-intro bk-intro">
       <span>{'paymentId' in target ? 'Payment status' : 'My bookings'}</span>
@@ -55,7 +56,10 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
           ['Cancellation', statusLabel(cancellation, order ? 'No request recorded' : 'Unavailable')],
         ]} />
         {(!order || !payment) && <p role="alert">Some details are unavailable. Check status again.</p>}
-        {payment && !headline && <Notice title="Wait for verification" tone="warning">
+        {view.holdExpired ? <Notice title="Check availability again" tone="warning"
+          actions={<ActionLink to="/search" primary>Get a new quote</ActionLink>}>
+          The payment window has closed. Search again for current room prices.
+        </Notice> : payment && !headline && <Notice title="Wait for verification" tone="warning">
           Avoid making another payment while we check this attempt.
         </Notice>}
         {cancellation === 'REQUESTED' && !order?.reservationStatus?.startsWith('CANCELLED') &&

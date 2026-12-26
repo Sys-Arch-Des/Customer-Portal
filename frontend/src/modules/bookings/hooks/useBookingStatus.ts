@@ -1,21 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
-import { checkoutService, type Order, type Payment } from '../services/checkoutService';
+import { checkoutService, type Order } from '../services/checkoutService';
 import { useBookingUpdates } from './useBookingUpdates';
 import { openPayPal } from './useQuoteHold';
 
 export type StatusTarget = { paymentId: string } | { orderId: string };
 
+async function orderPayment(order: Order, signal: AbortSignal) {
+  if (!order.paymentId) return null;
+  const payment = await checkoutService.payment(order.paymentId, signal).catch(() => null);
+  return payment?.businessId === order.orderId ? payment : null;
+}
+
 async function readStatus(target: StatusTarget, signal: AbortSignal) {
-  let order: Order | null;
-  let payment: Payment | null;
-  if ('paymentId' in target) {
-    payment = await checkoutService.payment(target.paymentId, signal);
-    order = await checkoutService.order(payment.businessId, signal).catch(() => null);
-  } else {
-    order = await checkoutService.order(target.orderId, signal);
-    payment = order.paymentId ? await checkoutService.payment(order.paymentId, signal).catch(() => null) : null;
-    if (payment?.businessId !== order.orderId) payment = null;
+  if ('orderId' in target) {
+    const order = await checkoutService.order(target.orderId, signal);
+    return { order, payment: await orderPayment(order, signal) };
+  }
+  const payment = await checkoutService.payment(target.paymentId, signal);
+  const order = await checkoutService.order(payment.businessId, signal).catch(() => null);
+  // Booking links the first attempt while pending, then records the verified winner.
+  if (order && order.orderStatus !== 'PAYMENT_PENDING' && order.paymentId !== payment.paymentId) {
+    return { order, payment: await orderPayment(order, signal) };
   }
   return { order, payment };
 }
@@ -40,9 +46,19 @@ export function useBookingStatus(target: StatusTarget) {
   const canCancel = order?.orderStatus === 'BOOKING_ACCEPTED' && !!order.bookingId &&
     ['APPROVED', 'PENDING'].includes(order.reservationStatus ?? '') && !cancellation;
   const unpaid = order?.orderStatus === 'PAYMENT_PENDING' && payment?.provider === 'PAYPAL';
-  const canRetry = unpaid && ['FAILED', 'EXPIRED'].includes(payment.status);
-  const canResume = unpaid && payment.status === 'PAYER_ACTION_REQUIRED' && !!payment.checkoutUrl &&
-    (!payment.expiresAt || Date.parse(payment.expiresAt) > Date.now());
+  const retryable = unpaid && ['FAILED', 'EXPIRED'].includes(payment.status);
+  const resumable = unpaid && payment.status === 'PAYER_ACTION_REQUIRED' && !!payment.checkoutUrl;
+  const deadline = Date.parse(payment?.expiresAt ?? '');
+  const [holdEnded, setHoldEnded] = useState(false);
+  const holdExpired = (retryable || resumable) && (holdEnded || deadline <= Date.now());
+  const canRetry = retryable && !holdExpired && Number.isFinite(deadline);
+  const canResume = resumable && !holdExpired && Number.isFinite(deadline);
+
+  useEffect(() => {
+    if (!canRetry && !canResume) return;
+    const timer = setTimeout(() => setHoldEnded(true), Math.max(0, deadline - Date.now()));
+    return () => clearTimeout(timer);
+  }, [canRetry, canResume, deadline]);
 
   // A capture can settle before the first reservation push, or without one if it fails.
   const awaitingPayment = !!payment && (['CREATED', 'PAYMENT_PENDING', 'REFUND_PENDING'].includes(payment.status)
@@ -65,6 +81,11 @@ export function useBookingStatus(target: StatusTarget) {
 
   async function pay() {
     if (busy || !payment || !order || (!canRetry && !canResume)) return;
+    // A background tab can delay the expiry timer until after the next click.
+    if (Date.now() >= deadline) {
+      setHoldEnded(true);
+      return;
+    }
     setBusy(true);
     setProblem('');
     try {
@@ -72,12 +93,17 @@ export function useBookingStatus(target: StatusTarget) {
       else {
         const attempt = await checkoutService.retry(order.orderId, keyFor('retry.' + payment.paymentId));
         if (attempt.orderId !== order.orderId || attempt.paymentProvider !== 'PAYPAL') throw new Error();
+        const retryDeadline = Date.parse(attempt.expiresAt);
+        if (!Number.isFinite(retryDeadline)) throw new Error('Invalid payment deadline');
+        if (Date.now() >= Math.min(deadline, retryDeadline)) {
+          setHoldEnded(true);
+          return;
+        }
         openPayPal(attempt.checkoutUrl);
       }
     } catch (error) {
-      setProblem(error instanceof HttpError && error.error.code === 'QUOTE_EXPIRED'
-        ? 'Your room hold expired. Find a stay to request a new quote.'
-        : 'Couldn’t open PayPal. Check the payment status before trying again.');
+      if (error instanceof HttpError && error.error.code === 'QUOTE_EXPIRED') setHoldEnded(true);
+      else setProblem('Couldn’t open PayPal. Check the payment status before trying again.');
     } finally {
       setBusy(false);
     }
@@ -100,5 +126,5 @@ export function useBookingStatus(target: StatusTarget) {
     }
   }
 
-  return { ...view, order, payment, problem, busy, canResume, canRetry, canCancel, cancellation, pay, cancel };
+  return { ...view, order, payment, problem, busy, canResume, canRetry, holdExpired, canCancel, cancellation, pay, cancel };
 }

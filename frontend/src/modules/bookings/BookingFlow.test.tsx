@@ -285,6 +285,103 @@ it('ignores PSP query claims, blocks a second payment and re-reads verified stat
   expect(text()).toContain('Return paymentNot reported');
 });
 
+it('shows the verified winner when a guest reopens an old failed PayPal return', async () => {
+  liveView();
+  routes['GET /api/v1/payments/old'] = () => result({ ...payment, paymentId: 'old', status: 'FAILED',
+    failureMessage: 'Old card declined' });
+  await open('/payments/old');
+  expect(text()).toContain('ReservationApproved');
+  expect(text()).toContain('Payment received');
+  expect(text()).toContain('PaymentSucceeded');
+  expect(text()).not.toContain('Old card declined');
+  expect(byText('button', 'Try PayPal again')).toBeNull();
+});
+
+it('does not display an unrelated winner or fall back to the failed attempt', async () => {
+  liveView();
+  routes['GET /api/v1/payments/old'] = () => result({ ...payment, paymentId: 'old', status: 'FAILED' });
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, businessId: 'another-order' });
+  await open('/payments/old');
+  expect(text()).toContain('PaymentUnavailable');
+  expect(text()).not.toContain('Your payment failed');
+  expect(text()).not.toContain('Payment received');
+});
+
+function pendingAttempt(status: string, expiresAt: string) {
+  liveView();
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING',
+    bookingId: null, reservationStatus: null });
+  routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry', status, expiresAt,
+    checkoutUrl: status === 'PAYER_ACTION_REQUIRED' ? 'https://www.sandbox.paypal.com/checkoutnow?token=T' : null });
+}
+
+it('keeps the return attempt while the pending order still links to the first payment', async () => {
+  pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());
+  await open('/payments/retry');
+  expect(byText('button', 'Open PayPal')).not.toBeNull();
+  expect(calls('GET', '/api/v1/payments/pay-1')).toHaveLength(0);
+});
+
+it('offers a new quote instead of retrying an expired hold', async () => {
+  pendingAttempt('EXPIRED', new Date(Date.now() - 1000).toISOString());
+  await open('/payments/retry');
+  expect(byText('button', 'Try PayPal again')).toBeNull();
+  expect(byText('a', 'Get a new quote')?.getAttribute('href')).toBe('/search');
+});
+
+it.each([['FAILED', 'Try PayPal again'], ['PAYER_ACTION_REQUIRED', 'Open PayPal']])(
+  'rechecks the deadline on click even if the expiry timer has not fired (%s)', async (status, action) => {
+    const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
+    const deadline = inTenMinutes();
+    pendingAttempt(status, deadline);
+    await open('/payments/retry');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse(deadline));
+    await click(byText('button', action));
+    expect(calls('POST', '/api/v1/bookings/o-1/payment-attempts')).toHaveLength(0);
+    expect(redirect).not.toHaveBeenCalled();
+    expect(byText('a', 'Get a new quote')).not.toBeNull();
+  });
+
+it('removes retry automatically when the hold runs out on an open page', async () => {
+  const live = liveView();
+  await open('/payments/pay-1');
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const expiresAt = new Date(Date.now() + 1000).toISOString();
+    routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING',
+      bookingId: null, reservationStatus: null });
+    routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', expiresAt });
+    await live.push();
+    expect(byText('button', 'Try PayPal again')).not.toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    expect(byText('button', 'Try PayPal again')).toBeNull();
+    expect(byText('a', 'Get a new quote')).not.toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('does not redirect to a checkout that expired before HTTP-30 returned', async () => {
+  const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['POST /api/v1/bookings/o-1/payment-attempts'] = () => result({ orderId: 'o-1',
+    paymentProvider: 'PAYPAL', expiresAt: new Date(Date.now() - 1000).toISOString(),
+    checkoutUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=retry' }, 202);
+  await open('/payments/retry');
+  await click(byText('button', 'Try PayPal again'));
+  expect(redirect).not.toHaveBeenCalled();
+  expect(byText('a', 'Get a new quote')).not.toBeNull();
+});
+
+it('stops offering a retry when HTTP-30 reports that the hold expired', async () => {
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['POST /api/v1/bookings/o-1/payment-attempts'] = () => failure(409, 'QUOTE_EXPIRED');
+  await open('/payments/retry');
+  await click(byText('button', 'Try PayPal again'));
+  expect(byText('button', 'Try PayPal again')).toBeNull();
+  expect(byText('a', 'Get a new quote')).not.toBeNull();
+});
+
 it('requires confirmation, sends the PP booking ID, and distinguishes a request from return completion', async () => {
   const live = liveView();
   const path = '/api/v1/bookings/b-1/cancellation';
@@ -349,7 +446,8 @@ it('reuses the same attempt key after an ambiguous retry and rejects a non-PayPa
   liveView();
   const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
   expect(() => openPayPal('https://www.paypal.com.evil.invalid/')).toThrow();
-  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', failureMessage: 'Card declined' });
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', failureMessage: 'Card declined',
+    expiresAt: inTenMinutes() });
   routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING', reservationStatus: null });
   const path = '/api/v1/bookings/o-1/payment-attempts';
   routes['POST ' + path] = () => failure(503, 'TEMPORARILY_UNAVAILABLE');
@@ -357,7 +455,7 @@ it('reuses the same attempt key after an ambiguous retry and rejects a non-PayPa
   expect(text()).toContain('Card declined');
   await click(byText('button', 'Try PayPal again'));
   expect(redirect).not.toHaveBeenCalled();
-  routes['POST ' + path] = () => result({ orderId: 'o-1', paymentProvider: 'PAYPAL',
+  routes['POST ' + path] = () => result({ orderId: 'o-1', paymentProvider: 'PAYPAL', expiresAt: inTenMinutes(),
     checkoutUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=retry' }, 202);
   await click(byText('button', 'Try PayPal again'));
   const keys = calls('POST', path).map(([, init]) => new Headers(init?.headers).get('Idempotency-Key'));
