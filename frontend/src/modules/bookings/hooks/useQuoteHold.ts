@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { bookingService, type Quote } from '../services/bookingService';
+import { checkoutService, type ProviderList } from '../services/checkoutService';
+
+export function openPayPal(url: string) {
+  const target = new URL(url);
+  if (!['https://www.paypal.com', 'https://www.sandbox.paypal.com'].includes(target.origin)
+      || target.username || target.password) throw new Error('Invalid PayPal destination');
+  checkoutRedirect.open(url);
+}
 
 /** Browser navigation to the payment provider. Kept separate so tests can observe it. */
 export const checkoutRedirect = {
@@ -29,6 +37,42 @@ export function useQuoteHold(quote: Quote | null) {
   const [expired, setExpired] = useState(() => (quote ? isOver(quote) : false));
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [providers, setProviders] = useState<ProviderList>();
+  const [released, setReleased] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const paypal = providers?.items.some(item => item.provider === 'PAYPAL' && item.available);
+
+  useEffect(() => {
+    if (!choosing || !quote || expired) return;
+    const request = new AbortController();
+    setProblem(null);
+    checkoutService.providers(quote.quoteId, request.signal).then(result => {
+      if (!Array.isArray(result?.items)) throw new Error();
+      if (!request.signal.aborted) setProviders(result);
+    }).catch(cause => {
+      if (request.signal.aborted) return;
+      setChoosing(false);
+      if (cause instanceof HttpError && cause.error.code === 'QUOTE_EXPIRED') setExpired(true);
+      else setProblem('We couldn’t load payment options. Try again.');
+    });
+    return () => request.abort();
+  }, [choosing, quote, expired]);
+
+  async function release() {
+    if (!quote || starting || expired) return;
+    setStarting(true);
+    setProblem(null);
+    try {
+      const result = await checkoutService.release(quote.quoteId);
+      if (result.holdStatus === 'EXPIRED') setExpired(true);
+      else if (['RELEASE_REQUESTED', 'RELEASED'].includes(result.holdStatus)) setReleased(true);
+      else setProblem('The room hold has already been used. Check My bookings.');
+    } catch {
+      setProblem('We couldn’t confirm the release. Check your connection and try again.');
+    } finally {
+      setStarting(false);
+    }
+  }
 
   useEffect(() => {
     if (!quote || expired) return;
@@ -38,12 +82,12 @@ export function useQuoteHold(quote: Quote | null) {
   }, [quote, expired]);
 
   const checkout = useCallback(async () => {
-    if (!quote || starting || expired) return;
+    if (!quote || starting || expired || !paypal || isOver(quote)) return;
     setStarting(true);
     setProblem(null);
     try {
       const order = await bookingService.createOrder(quote, checkoutKey(quote.quoteId));
-      checkoutRedirect.open(order.checkoutUrl);
+      openPayPal(order.checkoutUrl);
     } catch (cause) {
       if (cause instanceof HttpError && cause.error.code === 'QUOTE_EXPIRED') {
         setExpired(true);
@@ -59,7 +103,8 @@ export function useQuoteHold(quote: Quote | null) {
     } finally {
       setStarting(false);
     }
-  }, [expired, quote, starting]);
+  }, [expired, quote, starting, paypal]);
 
-  return { expired, problem, starting, checkout };
+  return { expired, problem, starting, checkout, providers, paypal, released, release,
+    choose: () => setChoosing(true), choosing };
 }

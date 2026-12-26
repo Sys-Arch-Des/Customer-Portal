@@ -40,6 +40,10 @@ export function party(adults: number, children: number) {
   ].filter(Boolean).join(' · ');
 }
 
+export function statusLabel(status?: string | null, fallback = 'Not reported') {
+  return status ? status[0] + status.slice(1).replaceAll('_', ' ').toLowerCase() : fallback;
+}
+
 export function roomCount(rooms: number) {
   return rooms + (rooms === 1 ? ' room' : ' rooms');
 }
