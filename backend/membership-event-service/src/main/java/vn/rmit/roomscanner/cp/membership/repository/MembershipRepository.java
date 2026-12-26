@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.List;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -75,6 +76,14 @@ public class MembershipRepository {
         return db.sql("SELECT " + COLUMNS + " FROM membership_subscription "
                         + "WHERE customer_id = ? AND status = 'ACTIVE' FOR UPDATE")
                 .params(customerId).query(MembershipRepository::row).optional();
+    }
+
+    //Active subscriptions whose period has ended. Another instance's sweep skips the rows locked here. */
+    public List<Subscription> lockEnded(Instant now, int limit) {
+        return db.sql("SELECT " + COLUMNS + " FROM membership_subscription "
+                        + "WHERE status = 'ACTIVE' AND period_end <= ? ORDER BY period_end LIMIT ? "
+                        + "FOR UPDATE SKIP LOCKED")
+                .params(utc(now), limit).query(MembershipRepository::row).list();
     }
 
     // Opens a purchase at the plan's price. {@code false} when the customer already has an open one.

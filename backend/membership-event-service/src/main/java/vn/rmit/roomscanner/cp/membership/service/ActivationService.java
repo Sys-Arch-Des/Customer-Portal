@@ -12,12 +12,14 @@ import vn.rmit.roomscanner.cp.membership.domain.MembershipPlan;
 import vn.rmit.roomscanner.cp.membership.domain.Subscription;
 import vn.rmit.roomscanner.cp.membership.domain.SubscriptionStatus;
 import vn.rmit.roomscanner.cp.membership.dto.Memberships.Money;
+import vn.rmit.roomscanner.cp.membership.messaging.MembershipEvents;
 import vn.rmit.roomscanner.cp.membership.repository.MembershipRepository;
 
-//Grants Premium, and only for a payment that Payment verified with PayPal (CP-SUB-S01). */
+// Grants Premium, and only for a payment that Payment verified with PayPal (CP-SUB-S01).
 @Service
 public class ActivationService {
-    //The fields of {@code payment.attempt.succeeded} that Membership uses. */
+
+    // The fields of {@code payment.attempt.succeeded} that Membership uses.
     public record PaymentSucceeded(UUID paymentId, String purpose, UUID purposeRefId, UUID customerId, Money amount,
                                    Instant paidAt) {
     }
@@ -25,10 +27,15 @@ public class ActivationService {
     private static final Logger log = LoggerFactory.getLogger(ActivationService.class);
 
     private final MembershipRepository memberships;
+    private final ExpiryService expiry;
+    private final MembershipEvents events;
     private final Clock clock;
 
-    public ActivationService(MembershipRepository memberships, Clock clock) {
+    public ActivationService(MembershipRepository memberships, ExpiryService expiry, MembershipEvents events,
+                             Clock clock) {
         this.memberships = memberships;
+        this.expiry = expiry;
+        this.events = events;
         this.clock = clock;
     }
 
@@ -59,8 +66,10 @@ public class ActivationService {
         Instant start = payment.paidAt() == null || payment.paidAt().isAfter(now) ? now : payment.paidAt();
         MembershipPlan plan = memberships.findPlan(purchase.planCode()).orElseThrow();
         // A year that has ended but was not swept yet would block the new one.
-        memberships.lockActive(purchase.customerId()).ifPresent(old -> memberships.expire(old.subscriptionId(), now));
-        memberships.activate(purchase.subscriptionId(), payment.paymentId(), start, plan.periodEnd(start));
-        log.info("Membership purchase {} is active until {}", purchase.subscriptionId(), plan.periodEnd(start));
+        memberships.lockActive(purchase.customerId()).ifPresent(old -> expiry.expire(old, now));
+        Instant end = plan.periodEnd(start);
+        memberships.activate(purchase.subscriptionId(), payment.paymentId(), start, end);
+        events.activated(purchase, start, end, now);
+        log.info("Membership purchase {} is active until {}", purchase.subscriptionId(), end);
     }
 }
