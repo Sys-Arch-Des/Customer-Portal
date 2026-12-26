@@ -103,6 +103,8 @@ fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
 denied pp rs.cp.booking.events TopicAuthorizationException
 denied pp rs.cp.payment.events TopicAuthorizationException
+denied pp rs.cp.rating.events TopicAuthorizationException
+[[ $(read_one cp rs.cp.rating.events) == cp ]]
 denied pp rs.cp.identity.contact.response TopicAuthorizationException
 denied pp rs.cp.payment.refund.request TopicAuthorizationException
 [[ $(read_one cp rs.cp.booking.binding.response) == cp ]]

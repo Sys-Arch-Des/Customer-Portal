@@ -2,7 +2,8 @@
 # Run inside the broker after provision.sh (M2-30). Creates CP's internal event topics and lets only CP use them:
 #   rs.cp.payment.events  Payment → Booking, Membership   payment.attempt.succeeded
 #   rs.cp.booking.events  Booking → Notification, Rating  booking.status.changed, booking.review.eligibility.changed
-# PP gets no grant on either topic, so PP reads and writes are denied. Safe to run again.
+#   rs.cp.rating.events   Rating → Booking                review.created, review.archived
+# Identity and Membership events and six request/reply pairs are also CP only.
 set -euo pipefail
 cd /opt/kafka/bin
 admin=(--bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties)
