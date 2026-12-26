@@ -24,7 +24,6 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  *                         timeouts together, so a lease only lapses after its holder crashed
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
- * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
  * @param escrow           when a booking checkout authorizes and captures into escrow instead of paying now (M2-41)
  * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
  *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
@@ -38,7 +37,6 @@ public record PaymentProperties(
         @DefaultValue("30s") Duration captureLease,
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
-        @DefaultValue Booking booking,
         @DefaultValue Price premiumPrice,
         @DefaultValue Escrow escrow) {
 
@@ -56,17 +54,6 @@ public record PaymentProperties(
 
     /** An amount in minor units and its ISO 4217 currency. */
     public record Price(@DefaultValue("10000") long amount, @DefaultValue("USD") String currency) {
-    }
-
-    /**
-     * @param baseUrl      Booking base URL; {@code http://booking-service} resolves through Eureka
-     * @param loadBalanced resolve {@code baseUrl} through the discovery client (off in tests with a local stub)
-     * @param timeout      connect and read timeout for one call
-     */
-    public record Booking(
-            @DefaultValue("http://booking-service") URI baseUrl,
-            @DefaultValue("true") boolean loadBalanced,
-            @DefaultValue("2s") Duration timeout) {
     }
 
     public PaymentProperties {

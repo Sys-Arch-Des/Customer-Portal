@@ -32,7 +32,7 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.NewPayment;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
 
 /**
- * Opens a booking checkout for Booking ({@code POST /internal/v1/booking-payments}): pay-now, or escrow when
+ * Opens a booking checkout for Booking ({@code rs.cp.payment.checkout.request}): pay-now, or escrow when
  * {@link CaptureModePolicy} allows it (M2-41). The caller's {@code attemptKey} is the idempotency key: the same key
  * and body always return the same attempt, mode and PayPal order, also after a timeout on either side.
  *

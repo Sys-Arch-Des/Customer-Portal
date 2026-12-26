@@ -105,3 +105,30 @@ handlers must still be idempotent on the business ID, as the contract requires.
 | `outbox.send-timeout` | `10s` | Broker acknowledgement per row. |
 
 Published outbox rows and old inbox rows are kept for now. A retention job is part of the deployment hardening.
+
+## CP internal calls (M2-70)
+
+For each operation below the two topics are `rs.cp.<operation>.request` and
+`rs.cp.<operation>.response`. Types omit the `rs.cp.` prefix. Use the shared
+envelope and match the correlation ID. A successful transport carries
+`data: {status, body}`. A domain refusal carries the original error in
+`data.body.error`. Never put customer contact data in application logs.
+
+| Operation | Caller → responder | Caller wait | Replay rule |
+| --- | --- | --- | --- |
+| identity.contact | Booking, Notification → Identity | 2 s | Read by customer ID |
+| booking.quote | Payment → Booking | 2 s | Check owner |
+| booking.order | Payment → Booking | 2 s | Check owner and hold |
+| booking.binding | Payment → Booking | 2 s | Match accepted order and reservation |
+| payment.checkout | Booking → Payment | 5 s | Keep attemptKey |
+| payment.refund | Booking → Payment | 5 s | Keep operationId |
+
+A timeout cancels the local wait only. A responder may already have committed.
+Reconcile or retry with the original business key. A new correlation ID alone
+does not protect a financial operation from duplication.
+
+Provision the CP-only topics before deploying. Drain traffic and switch all
+four services together. Roll back the same set together if any peer is missing.
+For #59, route membership and booking requests through one Payment dispatcher
+before enabling both. Two handlers sharing the checkout group can take each
+other's messages. This branch implements booking checkout only.

@@ -82,7 +82,8 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-for topic in rs.cp.payment.events rs.cp.booking.events; do
+for topic in rs.cp.{payment,booking,rating,identity,membership}.events \
+    rs.cp.{identity.contact,booking.quote,booking.order,booking.binding,payment.checkout,payment.refund}.{request,response}; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
     exit 1
@@ -102,6 +103,11 @@ fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
 denied pp rs.cp.booking.events TopicAuthorizationException
 denied pp rs.cp.payment.events TopicAuthorizationException
+denied pp rs.cp.rating.events TopicAuthorizationException
+[[ $(read_one cp rs.cp.rating.events) == cp ]]
+denied pp rs.cp.identity.contact.response TopicAuthorizationException
+denied pp rs.cp.payment.refund.request TopicAuthorizationException
+[[ $(read_one cp rs.cp.booking.binding.response) == cp ]]
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException
 denied cp rs.cp.rating.request TopicAuthorizationException

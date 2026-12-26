@@ -8,10 +8,10 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | POST `/booking-quotes` | HTTP-18, PP-08 | Quote and hold the rooms. `200` with PP's price and `expiresAt`. |
 | POST `/booking-quotes/{quoteId}/release` | HTTP-31, PP-10 | The customer abandons a held quote before checkout. `202`. |
 | POST `/bookings` | HTTP-19 | Create the order and start the PayPal checkout (pay-now, or escrow when Payment chooses it, M2-41). Needs `Idempotency-Key`. `202`. |
-| GET `/internal/v1/booking-quotes/{quoteId}?customerId=` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
+| Kafka `rs.cp.booking.quote.request` | HTTP-28 (Payment only) | Stored quote total, currency, `holdStatus` and `expiresAt` for Payment. `404` for another customer. Not routed by the Gateway. |
 | POST `/bookings/{bookingId}/cancellation` | HTTP-22, PP-05 | Ask PP to cancel an accepted booking (PP's `bookingId`). Needs `Idempotency-Key`. `202` with `cancellationStatus: REQUESTED` (M2-40). |
-| GET `/internal/v1/booking-orders/{orderId}/binding?bookingId=` | PP-09 binding (Payment only, M2-40) | The accepted booking a PP-09 must match. `404 BINDING_NOT_FOUND` otherwise. Not routed by the Gateway. |
-| GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt; since M2-41 also `platformCode`, `providerId` and `checkIn` (additive). `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
+| Kafka `rs.cp.booking.binding.request` | PP-09 binding (Payment only, M2-40) | The accepted booking a PP-09 must match. `404 BINDING_NOT_FOUND` otherwise. Not routed by the Gateway. |
+| Kafka `rs.cp.booking.order.request` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt; since M2-41 also `platformCode`, `providerId` and `checkIn` (additive). `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
 
 ## HTTP-18 · quote and hold
 
@@ -72,8 +72,7 @@ reopens it.
 
 ### Internal call to Payment Service (implemented in M2-19)
 
-`POST {cp.booking.payment.base-url}/internal/v1/booking-payments` (Eureka `payment-service`, never routed by the
-Gateway):
+Kafka `rs.cp.payment.checkout.request` (request/reply):
 
 ```json
 { "orderId": "…", "customerId": "…", "attemptKey": "booking-<orderId>-attempt-1", "purpose": "BOOKING",
@@ -113,7 +112,7 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
    (`partner_request` CREATE_BOOKING, `PENDING`). A second event for the order changes nothing. Payment publishes one winner per order and refunds any later
    success itself (M2-31), and a closed order never had a PayPal order, so neither reaches Booking.
 2. **Submission.** The submitter reads the customer's current email from Identity
-   (`GET /internal/v1/customers/{id}/contact`, outside any lock; an outage waits `identity-retry`), then sends
+   (Kafka `rs.cp.identity.contact.request`, outside any lock; an outage waits `identity-retry`), then sends
    `booking.create.request` through the outbox keyed by `orderId` with `idempotencyKey booking-<orderId>-v1`.
    `customerName` is `null` (CP collects no name; PP v0.6 §4.5 allows it), `baseAmount` is the quoted total.
    `paymentStatus` is Payment's status of the winner (contract §8.5 R7): `SUCCEEDED` for pay-now, `CAPTURED_HELD`
@@ -136,7 +135,7 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
    - `booking.status.changed` (§8.16) when the customer-facing status becomes `CONFIRMED` (PP `APPROVED`) or
      `CANCELLED` (`CANCELLED_BY_*`); no contact data;
    - `booking.review.eligibility.changed` for every applied snapshot, which Rating stores in `review_eligibility`.
-6. **One refund.** `refund-<orderId>-v1` to Payment `POST /internal/v1/booking-payments/{paymentId}/refunds`, full
+6. **One refund.** `refund-<orderId>-v1` to Payment Kafka `rs.cp.payment.refund.request`, full
    captured amount. `PENDING` or no answer retries with the same operation and backoff; `SUCCEEDED` →
    `COMPENSATED`, `FAILED` → `COMPENSATION_FAILED` with Payment's `failureCode`.
 
@@ -192,7 +191,7 @@ This covers customer and provider cancellations. Still no contact data.
 
 ## Internal binding for Payment (M2-40)
 
-`GET /internal/v1/booking-orders/{orderId}/binding?bookingId={bookingId}` (Eureka only). Payment checks every PP-09
+Kafka `rs.cp.booking.binding.request` (CP only). Payment checks every PP-09
 against it before any PSP call (contract §8.8, R4).
 
 ```json
@@ -249,13 +248,11 @@ compensation, because an unknown PP-04 outcome is never refunded.
 | `spring.kafka.consumer.group-id` | `rs.cp.booking` | Machine 4 grants CP groups by the `rs.cp.` prefix |
 | `cp.messaging.reply-consumer-group` | `rs.cp.booking.replies.<INSTANCE>` | One group per instance for PP-08 replies |
 | `cp.booking.platform-id` | `platform-14` | `CP_PLATFORM_ID` |
-| `cp.booking.payment.base-url` | `http://payment-service` | `PAYMENT_SERVICE_URL`; resolved through Eureka |
 | `cp.booking.release.resend-after` / `max-attempts` | `5s` / `4` | PP-10 resend policy |
 | `cp.booking.submission.resend-after` / `max-attempts` | `5s` / `4` | PP-04 and PP-06b resend policy (D1) |
 | `cp.booking.submission.reconcile-backoff` / `reconcile-max` | `10s` / `5m` | PP-06b rounds, doubling |
 | `cp.booking.submission.identity-retry` | `10s` | Wait after Identity gave no email |
 | `cp.booking.compensation.backoff` / `max-backoff` / `lease` | `10s` / `5m` / `1m` | Refund retries |
-| `cp.booking.identity.base-url` | `http://identity-service` | Resolved through Eureka |
 | `cp.booking.cancellation.resend-after` / `max-attempts` | `5s` / `4` | PP-05 D1 resends |
 | `cp.booking.cancellation.backoff` / `max-backoff` | `30s` / `10m` | Later PP-05 rounds, doubling |
 

@@ -4,10 +4,8 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.stereotype.Component;
 
 import vn.rmit.roomscanner.cp.booking.domain.BookingException;
 import vn.rmit.roomscanner.cp.booking.domain.OrderStatus;
@@ -15,15 +13,11 @@ import vn.rmit.roomscanner.cp.booking.dto.Bookings.Money;
 import vn.rmit.roomscanner.cp.booking.repository.OrderRepository;
 import vn.rmit.roomscanner.cp.booking.repository.PaidOrderRepository;
 import vn.rmit.roomscanner.cp.booking.repository.QuoteRepository;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
+import vn.rmit.roomscanner.cp.messaging.InternalResponder;
 
-/**
- * Service-to-service reads for Payment: the order for HTTP-30 (M2-31) and the accepted booking a PP-09 must match
- * (M2-40, contract §8.8 R4). For HTTP-30, Payment starts a new attempt only for an open, unpaid
- * order whose PP hold is still {@code HELD} (contract §8.4, D5a), and prices it from here, never from the browser.
- * Reached through Eureka only; the Gateway has no {@code /internal/**} route.
- */
-@RestController
-public class InternalOrderController {
+@Component
+public class InternalOrderHandler {
 
     /**
      * {@code status} is the CP order status; {@code closed} is true when Payment refused the first checkout and
@@ -49,7 +43,10 @@ public class InternalOrderController {
     private final QuoteRepository quotes;
     private final PaidOrderRepository paidOrders;
 
-    public InternalOrderController(OrderRepository orders, QuoteRepository quotes, PaidOrderRepository paidOrders) {
+    private final InternalResponder rpc;
+
+    public InternalOrderHandler(InternalResponder rpc, OrderRepository orders, QuoteRepository quotes, PaidOrderRepository paidOrders) {
+        this.rpc = rpc;
         this.orders = orders;
         this.quotes = quotes;
         this.paidOrders = paidOrders;
@@ -59,8 +56,7 @@ public class InternalOrderController {
      * {@code 200} only when PP accepted the order as reservation {@code bookingId}; otherwise
      * {@code 404 BINDING_NOT_FOUND} (unknown order, not accepted, another booking, or no parameter).
      */
-    @GetMapping("/internal/v1/booking-orders/{orderId}/binding")
-    public Binding binding(@PathVariable String orderId, @RequestParam(required = false) String bookingId) {
+    public Binding binding(String orderId, String bookingId) {
         UUID id;
         try {
             id = UUID.fromString(orderId);
@@ -71,7 +67,7 @@ public class InternalOrderController {
                 .filter(found -> found.status() == OrderStatus.BOOKING_ACCEPTED)
                 .filter(found -> found.reservationId() != null && found.reservationId().equals(bookingId))
                 .filter(found -> found.paymentId() != null)
-                .orElseThrow(InternalOrderController::bindingNotFound);
+                .orElseThrow(InternalOrderHandler::bindingNotFound);
         return new Binding(order.orderId(), order.reservationId(), order.customerId(), order.platformCode(),
                 order.providerId(), order.paymentId(), order.paymentProvider(),
                 new Money(order.totalMinor(), order.currency()), order.reservationStatus(), order.status().name());
@@ -83,8 +79,7 @@ public class InternalOrderController {
     }
 
     /** {@code 404 ORDER_NOT_FOUND} for an unknown order or another customer's order. */
-    @GetMapping("/internal/v1/booking-orders/{orderId}")
-    public OrderPayment order(@PathVariable UUID orderId, @RequestParam UUID customerId) {
+    public OrderPayment order(UUID orderId, UUID customerId) {
         OrderRepository.OrderRecord order = orders.find(orderId)
                 .filter(found -> found.customerId().equals(customerId))
                 .orElseThrow(() -> new BookingException(HttpStatus.NOT_FOUND, "ORDER_NOT_FOUND",
@@ -93,5 +88,29 @@ public class InternalOrderController {
         return new OrderPayment(order.orderId(), order.quoteId(), order.status().name(), order.closed(), holdStatus,
                 order.quoteExpiresAt(), new Money(order.totalMinor(), order.currency()), order.paymentProvider(),
                 order.platformCode(), order.providerId(), order.checkIn());
+    }
+
+    @KafkaListener(topics = "rs.cp.booking.order.request", groupId = "rs.cp.booking.internal",
+            autoStartup = "${cp.internal.enabled:true}")
+    public void onOrder(String raw) {
+        rpc.handle(raw, InternalCalls.ORDER, body -> {
+            try {
+                return rpc.ok(order(UUID.fromString(body.path("orderId").asText()), UUID.fromString(body.path("customerId").asText())));
+            } catch (BookingException e) {
+                return rpc.error(e.status().value(), e.code(), e.getMessage());
+            }
+        });
+    }
+
+    @KafkaListener(topics = "rs.cp.booking.binding.request", groupId = "rs.cp.booking.internal",
+            autoStartup = "${cp.internal.enabled:true}")
+    public void onBinding(String raw) {
+        rpc.handle(raw, InternalCalls.BINDING, body -> {
+            try {
+                return rpc.ok(binding(body.path("orderId").asText(), body.path("bookingId").asText()));
+            } catch (BookingException e) {
+                return rpc.error(e.status().value(), e.code(), e.getMessage());
+            }
+        });
     }
 }

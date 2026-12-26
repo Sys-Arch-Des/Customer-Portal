@@ -67,6 +67,17 @@ public class CpMessagingAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
+    vn.rmit.roomscanner.cp.messaging.InternalCalls internalCalls(RequestReplyClient client) {
+        return vn.rmit.roomscanner.cp.messaging.InternalCalls.kafka(client);
+    }
+
+    @Bean
+    vn.rmit.roomscanner.cp.messaging.InternalResponder internalResponder(EnvelopeCodec codec, EnvelopeSender sender) {
+        return new vn.rmit.roomscanner.cp.messaging.InternalResponder(codec, sender);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
     ReplyListener cpReplyListener(CpKafkaClients kafka, ReplyCorrelator correlator, CpMessagingProperties properties,
                                   @Value("${spring.application.name:cp-service}") String applicationName,
                                   @Value("${INSTANCE:}") String instance) {

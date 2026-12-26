@@ -1,22 +1,18 @@
 package vn.rmit.roomscanner.cp.payment.booking;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.payment.booking.BookingQuotes.Money;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 
-/**
- * Reads a customer's order from Booking ({@code GET /internal/v1/booking-orders/{orderId}}) for HTTP-30, so a new
- * attempt is priced from the stored order and only opened while the order is unpaid and its hold is held.
- */
+/** CP-only Kafka booking.order request/reply. */
 @Component
 public class BookingOrders {
 
@@ -30,10 +26,12 @@ public class BookingOrders {
                                String providerId, java.time.LocalDate checkIn) {
     }
 
-    private final RestClient booking;
+    private final InternalCalls calls;
+    private final EnvelopeCodec codec;
 
-    public BookingOrders(@Qualifier("bookingRestClient") RestClient booking) {
-        this.booking = booking;
+    public BookingOrders(InternalCalls calls, EnvelopeCodec codec) {
+        this.calls = calls;
+        this.codec = codec;
     }
 
     /**
@@ -43,14 +41,12 @@ public class BookingOrders {
     public OrderPayment find(UUID orderId, UUID customerId) {
         OrderPayment order;
         try {
-            order = booking.get().uri("/internal/v1/booking-orders/{orderId}?customerId={customerId}", orderId,
-                    customerId).retrieve().body(OrderPayment.class);
-        } catch (RestClientResponseException response) {
-            if (response.getStatusCode().value() == 404) {
-                throw notFound();
-            }
+            order = calls.call(InternalCalls.ORDER, orderId.toString(), Map.of("orderId", orderId, "customerId", customerId))
+                    .read(codec, OrderPayment.class);
+        } catch (InternalCalls.Refusal e) {
+            if (e.status == 404) throw notFound();
             throw unavailable();
-        } catch (RestClientException unreachable) {
+        } catch (RuntimeException invalid) {
             throw unavailable();
         }
         if (order == null || !orderId.equals(order.orderId()) || order.status() == null || order.quoteId() == null
