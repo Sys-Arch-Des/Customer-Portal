@@ -104,6 +104,11 @@ public interface PspAdapter {
     /** Reads a payout batch created by {@link #payout} ({@code GET /v1/payments/payouts/{batchId}}). */
     PayoutResult queryPayout(SourceCredentials source, String batchReference);
 
+    interface MerchantPayouts {
+        String releaseBody(String operation, String type, String receiver, long amount, String currency);
+        PayoutResult release(String operation, String body, String batch, boolean cancelling);
+    }
+
     /** A provider's PSP app credentials, read from CP's secret store. Never logged. */
     record SourceCredentials(String clientId, String clientSecret) {
         @Override

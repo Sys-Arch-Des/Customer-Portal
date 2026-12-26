@@ -187,7 +187,9 @@ public class PaymentOperationService {
         }
         OperationRecord operation = stored.get();
         if (inserted) {
-            String unsupported = unsupportedWithoutPsp(operation.operation());
+            String unsupported = "RELEASE".equals(operation.operation())
+                    && !payments.find(operation.cpPaymentId()).map(PaymentRecord::escrow).orElse(false)
+                    ? ESCROW_NOT_ENABLED : unsupportedWithoutPsp(operation.operation());
             if (unsupported != null) {
                 finish(operation, Status.UNSUPPORTED, null, unsupported);
                 operation = operations.find(operation.operationId()).orElseThrow();
@@ -213,7 +215,7 @@ public class PaymentOperationService {
     private static String unsupportedWithoutPsp(String operation) {
         return switch (operation) {
             case "VOID" -> NO_AUTHORIZATION;                // pay-now captures at once; nothing is authorized
-            case "RELEASE", "PAYOUT" -> ESCROW_NOT_ENABLED;  // escrow is M2-49; bank PAYOUT is UNSUPPORTED (D17)
+            case "PAYOUT" -> ESCROW_NOT_ENABLED;  // D17: no withdrawal to a bank
             case "QUERY" -> QUERY_NOT_SUPPORTED;            // PP resends PP-09 with the same operationId instead
             default -> null;
         };
@@ -370,15 +372,70 @@ public class PaymentOperationService {
                         operation.operationId(), mismatch);
                 return Outcome.finish(Status.FAILED, null, BINDING_MISMATCH);
             }
+            if ("RELEASE".equals(operation.operation())) {
+                if (operations.guarded(operation.cpPaymentId())) {
+                    return Outcome.finish(Status.FAILED, null, "RELEASE_SUPERSEDED_BY_REFUND");
+                }
+                var binding = answer.binding();
+                if ("PENDING".equals(binding.reservationStatus())) return Outcome.open(Status.PENDING);
+                if (!"PROVIDER_APPROVED".equals(operation.reasonCode())
+                        || !"APPROVED".equals(binding.reservationStatus())
+                        || binding.totalAmount() == null || !operation.currency().equals(binding.totalAmount().currency())
+                        || !Long.valueOf(operation.amountMinor()).equals(binding.totalAmount().amount())) {
+                    return Outcome.finish(Status.FAILED, null, BINDING_MISMATCH);
+                }
+            }
             platformId = answer.binding().platformId();
             String bound = platformId;
             transaction.executeWithoutResult(status -> operations.recordBinding(operation.operationId(), bound));
         }
         return switch (operation.operation()) {
+            case "RELEASE" -> release(operation, platformId);
             case "REFUND" -> refund(operation);
             case "RETURN_PAYOUT" -> returnPayout(operation, platformId);
             default -> Outcome.finish(Status.UNSUPPORTED, null, unsupportedWithoutPsp(operation.operation()));
         };
+    }
+
+    private Outcome release(OperationRecord op, String platform) {
+        if (!(registry.adapter(op.paymentProvider()) instanceof PspAdapter.MerchantPayouts merchant)) {
+            return Outcome.finish(Status.UNSUPPORTED, null, CAPABILITY_NOT_ENABLED);
+        }
+        String id = op.operationId();
+        if (op.pspRequestedAt() == null) {
+            Outcome stop = transaction.execute(tx -> {
+                Check check = check(op, Capability.PAYOUT);
+                if (check.stop() != null && !ALREADY_RETURNED.equals(check.stop().failureCode())) return check.stop();
+                PaymentRecord paid = payments.find(op.cpPaymentId()).orElseThrow();
+                if (operations.guarded(paid.paymentId())) {
+                    return Outcome.finish(Status.FAILED, null, "RELEASE_SUPERSEDED_BY_REFUND");
+                }
+                if (check.stop() != null) return check.stop();
+                if (!paid.escrow() || paid.status() != PaymentStatus.CAPTURED_HELD
+                        || captured(paid) != op.amountMinor() || operations.hasRelease(paid.paymentId(), true)) {
+                    return Outcome.finish(Status.FAILED, null, "RELEASE_NOT_ALLOWED");
+                }
+                if (operations.refundQueued(op)) return Outcome.open(Status.PENDING);
+                var key = new Key(platform, op.providerId(), op.paymentProvider(), Purpose.RELEASE_PAYEE);
+                var payee = accounts.find(key).filter(a -> a.status() == ProviderAccountRepository.Status.ACTIVE);
+                if (payee.isEmpty()) return Outcome.finish(Status.UNSUPPORTED, null, PROVIDER_ACCOUNT_NOT_REGISTERED);
+                operations.freezeRelease(id, paid.paymentId(), merchant.releaseBody(id, payee.get().receiverType(),
+                        payee.get().receiver(), op.amountMinor(), op.currency()));
+                return null;
+            });
+            if (stop != null) return stop;
+        }
+        boolean repeat = op.pspRequestedAt() != null && op.pspBatchReference() == null;
+        if (repeat && !clock.instant().isBefore(op.pspRequestedAt().plus(java.time.Duration.ofDays(30)))) {
+            log.error("Manual reconciliation required for release {}", id);
+            return Outcome.open(Status.UNKNOWN_REQUIRES_RECONCILIATION);
+        }
+        try {
+            return payoutOutcome(op, repeat, merchant.release(id, operations.releasePayload(id),
+                    op.pspBatchReference(), operations.guarded(op.cpPaymentId())));
+        } catch (PspUnavailable unavailable) {
+            return Outcome.open(Status.UNKNOWN_REQUIRES_RECONCILIATION);
+        }
     }
 
     private static String mismatch(OperationRecord operation, Binding binding) {
@@ -405,6 +462,7 @@ public class PaymentOperationService {
      * checks the capability, amount and that nothing was returned yet; after it, the same request is only repeated.
      */
     private Check check(OperationRecord operation, Capability capability) {
+        boolean releasing = "RELEASE".equals(operation.operation());
         payments.lockOrder(PaymentPurpose.BOOKING, operation.orderId());
         PaymentRecord payment = payments.lock(operation.cpPaymentId()).orElse(null);
         if (payment == null || payment.purpose() != PaymentPurpose.BOOKING
@@ -419,7 +477,7 @@ public class PaymentOperationService {
         if (operation.pspRequestedAt() != null) {
             return new Check(null, payment, null);
         }
-        if (!registry.supports(operation.paymentProvider(), capability)) {
+        if (!releasing && !registry.supports(operation.paymentProvider(), capability)) {
             return Check.stop(Outcome.finish(Status.UNSUPPORTED, null, CAPABILITY_NOT_ENABLED));
         }
         long captured = payment.gatewayAmountMinor() == null ? payment.amountMinor() : payment.gatewayAmountMinor();
@@ -430,7 +488,7 @@ public class PaymentOperationService {
         if (operation.amountMinor() <= 0 || operation.amountMinor() > captured) {
             return Check.stop(Outcome.finish(Status.FAILED, null, AMOUNT_EXCEEDS_CAPTURE));
         }
-        if (payment.escrow() && capability != Capability.REFUND) {
+        if (payment.escrow() && capability == Capability.RETURN_PAYOUT) {
             // Escrow funds stay in the platform account until released: they go back by REFUND of the capture,
             // never by a payout from the provider's account (ESCROW.md rule 4, M2-41). This also holds after a
             // refused refund (REFUND_FAILED), because the funds are still held.
@@ -464,6 +522,23 @@ public class PaymentOperationService {
         Check check = transaction.execute(status -> {
             Check checked = check(operation, Capability.REFUND);
             if (checked.stop() == null && operation.pspRequestedAt() == null) {
+                PaymentRecord paid = checked.payment();
+                if (paid.escrow()) {
+                    if (operation.amountMinor() != captured(paid)) {
+                        return Check.stop(Outcome.finish(Status.FAILED, null, "FULL_REFUND_REQUIRED"));
+                    }
+                    operations.guardRefund(paid.paymentId());
+                    Instant deadline = paid.capturedAt().plus(java.time.Duration.ofDays(180));
+                    if (!clock.instant().isBefore(deadline)) {
+                        return Check.stop(Outcome.finish(Status.FAILED, null, "REFUND_WINDOW_EXPIRED"));
+                    }
+                    if (operations.hasRelease(paid.paymentId(), false)) {
+                        if (!clock.instant().isBefore(deadline.minus(java.time.Duration.ofDays(14)))) {
+                            log.error("Escrow refund {} blocked by release near deadline {}", operation.operationId(), deadline);
+                        }
+                        return Check.stop(Outcome.open(Status.PENDING));
+                    }
+                }
                 operations.markRequested(operation.operationId(), checked.payment().paymentId());
                 if (operation.amountMinor() == captured(checked.payment())) {
                     refunds.markRefundPending(checked.payment().paymentId());
@@ -577,6 +652,10 @@ public class PaymentOperationService {
                     unavailable.getMessage());
             return Outcome.open(Status.UNKNOWN_REQUIRES_RECONCILIATION);
         }
+        return payoutOutcome(operation, repeated, result);
+    }
+
+    private Outcome payoutOutcome(OperationRecord operation, boolean repeated, PayoutResult result) {
         if (repeated && result.batchReference() == null
                 && (result.kind() == PayoutResult.Kind.FAILED || result.kind() == PayoutResult.Kind.NOT_PERMITTED)) {
             // D19: the first POST may have created a paid batch that this refusal does not show. Stay open: the sweep

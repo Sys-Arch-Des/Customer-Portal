@@ -167,6 +167,42 @@ public class OperationRepository {
                 .params(paymentId, operationId).query(Integer.class).single() > 0;
     }
 
+    // Serialized by the same order and payment locks used for refunds.
+    public void guardRefund(UUID id) {
+        db.sql("UPDATE payment_transaction SET escrow_refund_guard = true WHERE payment_id = ?")
+                .param(id).update();
+    }
+
+    public boolean refundQueued(OperationRecord op) {
+        return db.sql("""
+                SELECT EXISTS (SELECT 1 FROM payment_operation WHERE cp_payment_id = ? AND operation = 'REFUND'
+                    AND order_id = ? AND booking_id = ? AND status IN ('PENDING','UNKNOWN_REQUIRES_RECONCILIATION'))
+                """).params(op.cpPaymentId(), op.orderId(), op.bookingId()).query(Boolean.class).single();
+    }
+
+    public boolean guarded(UUID id) {
+        return db.sql("SELECT escrow_refund_guard FROM payment_transaction WHERE payment_id = ?")
+                .param(id).query(Boolean.class).single();
+    }
+
+    public boolean hasRelease(UUID id, boolean includePaid) {
+        return db.sql("""
+                SELECT EXISTS (SELECT 1 FROM payment_operation WHERE payment_id = ? AND operation = 'RELEASE'
+                  AND (status IN ('PENDING','UNKNOWN_REQUIRES_RECONCILIATION') OR (? AND status = 'SUCCEEDED')))
+                """).params(id, includePaid).query(Boolean.class).single();
+    }
+
+    public void freezeRelease(String id, UUID payment, String body) {
+        markRequested(id, payment);
+        db.sql("UPDATE payment_operation SET release_payload = ? WHERE operation_id = ?")
+                .params(body, id).update();
+    }
+
+    public String releasePayload(String id) {
+        return db.sql("SELECT release_payload FROM payment_operation WHERE operation_id = ?")
+                .param(id).query(String.class).single();
+    }
+
     /** Open operations due for another try, oldest first; a new one is due once it has been quiet for a moment. */
     public List<String> due(Instant firstBefore, int limit) {
         return db.sql("""
