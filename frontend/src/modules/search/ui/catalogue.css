@@ -127,6 +127,18 @@
 .stay-gallery button, .stay-problem button, .catalogue .stay-more { text-decoration: underline; background: transparent; border: 0; padding: 10px 0; }
 .catalogue .stay-problem { background: #fcf0ed; color: #90352c; padding: 12px; margin-top: 16px; }
 
+@media (max-width: 860px) {
+  .stay-header { font-size: 13px; white-space: nowrap; }
+  .stay-header > div, .stay-header nav { gap: 11px; }
+  .stay-brand { padding-right: 11px; font-size: 16px; }
+  .stay-account { padding: 9px 10px; }
+}
+@media (max-width: 640px) {
+  .stay-header { font-size: 12px; }
+  .stay-header > div, .stay-header nav { gap: 8px; }
+  .stay-brand { padding-right: 8px; font-size: 15px; }
+  .stay-premium { margin-left: 5px; padding-inline: 4px; }
+}
 @media (max-width: 990px) {
   .stay-fields { grid-template-columns: 1fr 1fr 1fr 1fr; }
   .stay-guests { grid-column: span 3; }
