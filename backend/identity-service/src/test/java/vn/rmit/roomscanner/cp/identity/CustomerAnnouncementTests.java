@@ -16,8 +16,7 @@ import vn.rmit.roomscanner.cp.identity.repository.AccountShardRegistry;
 import vn.rmit.roomscanner.cp.identity.repository.UserAccountRepository;
 
 //M2-35: customer.activated reaches the outbox for customers of both shards, and only once they are active.
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
-        "cp.identity.announcement-interval=1h"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 @AutoConfigureMockMvc
 class CustomerAnnouncementTests extends LoginTestSupport {
     @Autowired
