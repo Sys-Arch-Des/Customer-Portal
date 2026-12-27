@@ -91,6 +91,8 @@ for topic in rs.cp.{payment,booking,rating,identity,membership}.events \
   echo "PASS: cp:$topic"
 done
 [[ $(read_one cp rs.cp.booking.events) == cp ]]
+[[ $(read_one cp rs.cp.rating.events) == cp ]]
+echo 'PASS: CP reads its internal review events'
 echo 'PASS: CP reads its internal booking events'
 # CP services must use rs.cp.* consumer groups (Booking rs.cp.booking, Rating rs.cp.rating); a bare group is denied.
 result=$(timeout 40 ./kafka-console-consumer.sh --bootstrap-server machine4:9094 \
@@ -101,6 +103,7 @@ if [[ $result != *GroupAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
+denied pp rs.cp.rating.events TopicAuthorizationException
 denied pp rs.cp.booking.events TopicAuthorizationException
 denied pp rs.cp.payment.events TopicAuthorizationException
 denied pp rs.cp.rating.events TopicAuthorizationException

@@ -48,6 +48,9 @@ class SearchCatalogueServiceTests {
             LocalDate.parse("2027-01-10"), LocalDate.parse("2027-01-12"), 2, null, null,
             "example", List.of("DOUBLE_BED"), null, List.of("FREE_WIFI"));
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    // 5 Jan 2027, 12:00 in VN, so the 10–12 Jan stays below stay in the future
+    private static final java.time.Clock TODAY_5_JAN = java.time.Clock.fixed(
+            java.time.Instant.parse("2027-01-05T05:00:00Z"), java.time.ZoneOffset.UTC);
 
     @Test
     void pp01UsesTheContractPayloadAndPreservesOpaqueCursorAndLimit() throws Exception {
@@ -141,7 +144,7 @@ class SearchCatalogueServiceTests {
     void http15ThroughHttp17ReturnTheContractDataEnvelope() throws Exception {
         Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)));
         try {
-            MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service()))
+            MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service(), TODAY_5_JAN))
                     .setControllerAdvice(new SearchApiExceptionHandler()).build();
 
             MvcResult search = perform(mvc, org.springframework.test.web.servlet.request.MockMvcRequestBuilders
@@ -196,6 +199,38 @@ class SearchCatalogueServiceTests {
         }
     }
 
+    @Test
+    void pastCheckInIsRejectedOnHttp15To17BeforeSendingKafkaRequests() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            MockMvc mvc = catalogueMvc(harness);
+            assertErrorCode(perform(mvc, get("/api/v1/providers").param("country", "VN").param("city", "hcmc")
+                    .param("checkIn", "2027-01-04").param("checkOut", "2027-01-06").param("adults", "2")),
+                    422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, get("/api/v1/providers/p-1/rooms").param("country", "VN").param("city", "hcmc")
+                    .param("checkIn", "2027-01-04").param("checkOut", "2027-01-06")), 422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, get("/api/v1/rooms/r-3").param("checkIn", "2027-01-04")
+                    .param("checkOut", "2027-01-06")), 422, "VALIDATION_ERROR");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    void stayOver30NightsIsRejectedOnHttp15To17AndThirtyNightsIsAllowed() throws Exception {
+        try (Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)))) {
+            MockMvc mvc = catalogueMvc(harness);
+            assertErrorCode(perform(mvc, get("/api/v1/providers").param("country", "VN").param("city", "hcmc")
+                    .param("checkIn", "2027-01-10").param("checkOut", "2027-02-10").param("adults", "2")),
+                    422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, get("/api/v1/providers/p-1/rooms").param("country", "VN").param("city", "hcmc")
+                    .param("checkIn", "2027-01-10").param("checkOut", "2027-02-10")), 422, "VALIDATION_ERROR");
+            assertErrorCode(perform(mvc, get("/api/v1/rooms/r-3").param("checkIn", "2027-01-10")
+                    .param("checkOut", "2027-02-10")), 422, "VALIDATION_ERROR");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+        assertThat(new SearchCriteria("VN", "hcmc", LocalDate.parse("2027-01-10"), LocalDate.parse("2027-02-09"),
+                2, null, null, null, null, null, null).isStayLengthValid()).isTrue();
+    }
+
     @ParameterizedTest
     @CsvSource({
         "roomTypes, QUEEN_BED",
@@ -240,7 +275,7 @@ class SearchCatalogueServiceTests {
         Harness harness = newHarness(new RetryPolicy(0, Duration.ofSeconds(1)));
         harness.responder().errorFor("PP-01");
         try {
-            MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service()))
+            MockMvc mvc = MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service(), TODAY_5_JAN))
                     .setControllerAdvice(new SearchApiExceptionHandler()).build();
             MvcResult response = perform(mvc, org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                     .get("/api/v1/providers").param("country", "VN").param("city", "hcmc")
@@ -261,7 +296,7 @@ class SearchCatalogueServiceTests {
         Harness harness = newHarness(new RetryPolicy(0, Duration.ofMillis(30)));
         harness.responder().noReplyFor("PP-01");
         try {
-            SearchCatalogueController controller = new SearchCatalogueController(harness.service());
+            SearchCatalogueController controller = new SearchCatalogueController(harness.service(), TODAY_5_JAN);
             var response = controller.searchProviders(CRITERIA, null, 10).toCompletableFuture()
                     .get(2, TimeUnit.SECONDS);
 
@@ -309,7 +344,7 @@ class SearchCatalogueServiceTests {
     }
 
     private static MockMvc catalogueMvc(Harness harness) {
-        return MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service()))
+        return MockMvcBuilders.standaloneSetup(new SearchCatalogueController(harness.service(), TODAY_5_JAN))
                 .setControllerAdvice(new SearchApiExceptionHandler()).build();
     }
 

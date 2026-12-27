@@ -17,22 +17,21 @@
 
 ## Booking integration boundary
 
-HTTP-20 defines the group rules but its response DTO is pending M2-30.
-The isolated adapter in `modules/bookings/services/bookingService.ts` assumes
-`data.items` and `data.nextCursor`. Each stay uses `bookingId`, `platformId`,
-`providerId`, `providerName`, `checkIn`, `checkOut`, `group`, `reservationStatus`,
-`reviewEligibilityStatus` and an offset-aware `reviewEligibleFrom`.
-Confirm these fields with Booking before integrated acceptance. No client fixture
-is used at runtime. Only NOT_REVIEWED stays with eligible evidence and an
-APPROVED or COMPLETED reservation can open the form. Rating revalidates the
-stay on write. A rejected stay can be refreshed from the picker.
+The picker reads [HTTP-20](../../../../backend/booking-service/README.md#http-20-list-own-bookings)
+through `modules/bookings/services/bookingService.ts`. It follows `data.nextCursor`
+across mixed groups. **Load more stays** remains available even if a page contains
+no eligible stays. A rejected order has a null booking ID and cannot open the form.
 
-HTTP-20 does not yet specify a group filter. Until Booking confirms support
-in #54, the picker reads cursor pages and checks eligibility on each stay.
-A page containing only active or past bookings can therefore require another
-**Load more stays** action. If Booking supports `group=NOT_REVIEWED`, send it
-on the first and all subsequent cursor requests, retain the eligibility checks,
-and verify pagination with a customer who has a long booking history.
+The form requires a `NOT_REVIEWED` stay, an approved or completed reservation,
+current eligible evidence and a reached eligibility instant. HTTP-25 receives
+the PP booking ID as `sourceBookingId` and the platform in the query. Rating
+rechecks the stay and enforces one active review.
+
+For an integrated check, use an eligible completed stay. Publish a review with
+two presets and check it in My Reviews and on the provider page. The stay should
+move to Past. Edit the text, reload both lists and check the change. Archive
+with confirmation. Both lists should lose the review and the stay should
+reappear under **Write a review** if it remains eligible.
 
 Run `npm test -- src/modules/reviews src/modules/search/SearchFlow.test.tsx`
 from `frontend` for the HTTP boundary tests using synthetic responses.
