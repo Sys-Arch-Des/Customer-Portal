@@ -3,6 +3,8 @@ package vn.rmit.roomscanner.cp.payment.psp;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
@@ -419,6 +421,17 @@ public class PayPalAdapter implements PspAdapter, PspAdapter.MerchantPayouts {
         return result;
     }
 
+    // PayPal allows 63 characters per item. Keep the full business ID in the ledger and batch.
+    private static String payoutItemId(String id) {
+        if (id.length() <= 63) return id;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+            return "rs-" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
     private String payoutBody(String requestId, String itemId, String type, String receiverPayerId,
                               long amountMinor, String currency, String note, String subject) {
         ObjectNode body = json.createObjectNode();
@@ -430,7 +443,7 @@ public class PayPalAdapter implements PspAdapter, PspAdapter.MerchantPayouts {
                 .put("recipient_type", type)
                 .put("receiver", receiverPayerId)
                 .put("note", note)
-                .put("sender_item_id", itemId);
+                .put("sender_item_id", payoutItemId(itemId));
         item.putObject("amount").put("currency", currency).put("value", decimal(amountMinor, currency));
         return body.toString();
     }

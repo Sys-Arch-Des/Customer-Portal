@@ -23,6 +23,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -450,6 +452,31 @@ class PaymentOperationTests {
         message.payload().remove("sourceAccountOwner");
         listener.onMessage(codec.encode(message));
         return id;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {63, 64, 120})
+    void releaseKeepsBoundedItemAndFrozenPayloadOnRetry(int length) throws Exception {
+        String payment = held();
+        String id = "r".repeat(length);
+        var payload = command(id, "RELEASE", payment, 4500).payload();
+        payload.put("idempotencyKey", "release-" + payment);
+        var message = KafkaEnvelope.request("payment.operation.request", payload);
+        message.payload().put("reasonCode", "PROVIDER_APPROVED");
+        message.payload().remove("sourceAccountOwner");
+        PAYPAL.payout = "TIMEOUT";
+        listener.onMessage(codec.encode(message));
+        PAYPAL.payout = "SUCCESS";
+        sweepUntilFinal(id);
+        var posts = PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts")).toList();
+        assertThat(posts).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(posts).extracting(PayPalStub.Call::body).containsOnly(posts.getFirst().body());
+        var body = json.readTree(posts.getFirst().body());
+        String item = body.at("/items/0/sender_item_id").asText();
+        assertThat(item.length()).isBetween(1, 63);
+        if (length == 63) assertThat(item).isEqualTo(id);
+        assertThat(body.at("/sender_batch_header/sender_batch_id").asText()).isEqualTo("rs-release-" + id);
+        assertThat(resultData(id).path("operationId").asText()).isEqualTo(id);
     }
 
     @Test
