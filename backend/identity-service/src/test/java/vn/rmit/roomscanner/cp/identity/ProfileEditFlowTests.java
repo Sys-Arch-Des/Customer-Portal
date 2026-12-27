@@ -141,6 +141,56 @@ class ProfileEditFlowTests extends LoginTestSupport {
         updateMe(null, body("+84912345678", "VN", "2000-06-15")).andExpect(status().isUnauthorized());
     }
 
+    // ---------- display name (M2-68) ----------
+
+    @Test
+    void displayNameIsEmptyAfterRegistrationThenSavedKeptAndRemoved() throws Exception {
+        Account account = activated("VN");
+        String access = accessToken(account);
+        me(access).andExpect(jsonPath("$.data.displayName").value(nullValue()));
+
+        updateMe(access, bodyWithName(account.phone(), "VN", "  Nguyễn Văn An  "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("Nguyễn Văn An"));
+
+        // A request without the field keeps the name
+        updateMe(access, body(account.phone(), "VN", "2000-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("Nguyễn Văn An"));
+
+        updateMe(access, bodyWithName(account.phone(), "VN", " ")).andExpect(status().isOk());
+        me(access).andExpect(jsonPath("$.data.displayName").value(nullValue()));
+    }
+
+    @Test
+    void displayNameMovesWithTheAccountToTheOtherShard() throws Exception {
+        Account account = activated("VN");
+        String access = accessToken(account);
+        updateMe(access, bodyWithName(account.phone(), "VN", "An Nguyen")).andExpect(status().isOk());
+
+        updateMe(access, body(account.phone(), "TH", "2000-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("An Nguyen"));
+        updateMe(access, bodyWithName(account.phone(), "VN", "Binh Tran"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.displayName").value("Binh Tran"));
+        assertThat(shardVn.queryForObject("SELECT display_name FROM user_account WHERE email = ?", String.class,
+                account.email())).isEqualTo("Binh Tran");
+    }
+
+    @Test
+    void displayNameHasAtMost100CharactersAndNoControlCharacters() throws Exception {
+        Account account = activated("VN");
+        String access = accessToken(account);
+
+        updateMe(access, bodyWithName(account.phone(), "VN", "a".repeat(100))).andExpect(status().isOk());
+        for (String name : new String[] {"a".repeat(101), "An\\nNguyen"}) {
+            updateMe(access, bodyWithName(account.phone(), "VN", name))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.fieldErrors[0].field").value("displayName"));
+        }
+    }
+
     // ---------- shard move (CP-PROFILE-U02) ----------
 
     @Test
@@ -399,6 +449,12 @@ class ProfileEditFlowTests extends LoginTestSupport {
         return """
                 {"phone": "%s", "countryOfResidence": "%s", "birthday": "%s"}
                 """.formatted(phone, country, birthday);
+    }
+
+    private static String bodyWithName(String phone, String country, String name) {
+        return """
+                {"phone": "%s", "countryOfResidence": "%s", "birthday": "2000-06-15", "displayName": "%s"}
+                """.formatted(phone, country, name);
     }
 
     private static String newPhone(String country) {

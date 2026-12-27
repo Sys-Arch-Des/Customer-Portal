@@ -14,7 +14,7 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 | HTTP-05 | `POST /api/v1/auth/refresh` | rotates the refresh token |
 | HTTP-06 | `POST /api/v1/auth/logout` | 204; body refresh token, optional `Authorization` |
 | HTTP-07 | `GET /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>` |
-| HTTP-07 | `PATCH /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>`; body `phone`, `countryOfResidence`, `birthday`, optional  `passportNumber` |
+| HTTP-07 | `PATCH /api/v1/customers/me` | requires `Authorization: Bearer <access JWE>`; body `phone`, `countryOfResidence`, `birthday`, optional `displayName` and `passportNumber`. Leaving one out keeps the saved value, `""` removes it |
 | HTTP-08 | `POST /api/v1/customers/me/avatar/upload-signature` | requires `Authorization`; returns signed Cloudinary upload parameters |
 | HTTP-08 | `PUT /api/v1/customers/me/avatar` | requires `Authorization`; body `publicId`, `version`, `format`, `signature` from Cloudinary's response |
 | §8.16 | `GET /internal/v1/customers/{customerId}/contact` | service to service only, no Gateway route; returns `{"email": "..."}` for Notification; 404 `CUSTOMER_NOT_FOUND` |
