@@ -60,13 +60,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
-import vn.rmit.roomscanner.cp.messaging.InternalCalls;
-import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.KafkaOperations;
 import vn.rmit.roomscanner.cp.messaging.ReplyError;
 import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
+import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 
 /**
  * M2-30 end to end inside Booking: Payment's winner event → PP-04 → decision, PP-06b reconciliation, CP-01 snapshots,
@@ -150,6 +150,8 @@ class PaidBookingFlowTests {
     KafkaTemplate<String, String> kafka;
     @Autowired
     EnvelopeCodec codec;
+    @Autowired
+    RequestReplyClient internalClient;
     @Autowired
     org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
 
@@ -281,9 +283,6 @@ class PaidBookingFlowTests {
         assertThat(next.path("nextCursor").isNull()).isTrue();
         assertThat(data(perform(get(path).headers(as(other)).param("cursor", cursor))).path("items")).isEmpty();
     }
-
-    @Autowired
-    RequestReplyClient internalClient;
 
     @Test
     void paymentReadsQuoteOrderAndBindingOverKafkaWithOwnershipChecks() throws Exception {
