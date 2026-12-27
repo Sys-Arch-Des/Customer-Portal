@@ -11,6 +11,7 @@ import vn.rmit.roomscanner.cp.payment.dto.Payments.BookingPaymentRequest;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Checkout;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Refund;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.RefundRequest;
+import vn.rmit.roomscanner.cp.payment.service.CheckoutService;
 
 /**
  * Service-to-service routes. Booking reaches them through Eureka inside the CP network; the Gateway has no route
@@ -19,14 +20,17 @@ import vn.rmit.roomscanner.cp.payment.dto.Payments.RefundRequest;
 @RestController
 public class InternalPaymentController {
     private final InternalPaymentHandler handler;
-    public InternalPaymentController(InternalPaymentHandler handler) {
+    private final CheckoutService checkouts;
+
+    public InternalPaymentController(InternalPaymentHandler handler, CheckoutService checkouts) {
         this.handler = handler;
+        this.checkouts = checkouts;
     }
 
     /** First pay-now attempt of a booking order. {@code 201}, also when the same {@code attemptKey} is replayed. */
     @PostMapping("/internal/v1/booking-payments")
     public ResponseEntity<Checkout> bookingPayment(@RequestBody(required = false) BookingPaymentRequest request) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(handler.bookingPayment(request));
+        return ResponseEntity.status(HttpStatus.CREATED).body(checkouts.startBookingPayment(request));
     }
 
     /**

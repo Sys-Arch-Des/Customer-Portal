@@ -62,10 +62,17 @@ FROM notification
 WHERE channel = 'EMAIL' AND status = 'FAILED';
 ```
 
+## Premium emails (M2-35)
+
+- Topic `rs.cp.membership.events`, type `membership.status.changed`, consumer group `rs.cp.notification`.
+- `ACTIVE` sends `MEMBERSHIP_ACTIVATED_EMAIL` and `EXPIRED` sends `MEMBERSHIP_EXPIRED_EMAIL`. Both use the address
+  lookup and retries above.
+
 ## Data
 
 `V2__notification.sql` creates `notification_template`, `notification` and `booking_status_seen`.
-`V3__return_notifications.sql` (M2-40) adds the three return templates (no schema change). Their wording:
+`V3__membership_emails.sql` (M2-35) adds the two Premium email templates.
+`V4__return_notifications.sql` (M2-40) adds the three return templates (no schema change). Their wording:
 
 | Template | Title | Message |
 | --- | --- | --- |

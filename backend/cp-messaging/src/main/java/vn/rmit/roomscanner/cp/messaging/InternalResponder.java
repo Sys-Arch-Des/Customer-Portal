@@ -30,6 +30,10 @@ public record InternalResponder(EnvelopeCodec codec, EnvelopeSender sender) {
         } catch (EnvelopeCodec.InvalidEnvelopeException malformed) {
             return;
         }
+        handle(request, op, action);
+    }
+
+    public void handle(KafkaEnvelope<JsonNode> request, KafkaOperation op, Function<JsonNode, InternalCalls.Result> action) {
         if (!op.requestType().equals(request.type())) return;
         if (op == InternalCalls.CHECKOUT
                 && !request.timestamp().isAfter(Instant.now().minusSeconds(InternalCalls.PAYMENT_WAIT_SECONDS))) {

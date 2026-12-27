@@ -102,7 +102,8 @@ admin acls --list
 
 Use `admin topics --create --if-not-exists --topic <approved-topic>` for each agreed topic.
 Run `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh` for the five CP-only event topics
-and six internal request/reply pairs. Events keep 72 hours of retention. The script also updates existing
+and six internal request/reply pairs. Booking and Membership share `rs.cp.payment.checkout.request` and
+`rs.cp.payment.checkout.response`. Events keep 72 hours of retention. The script also updates existing
 internal request/reply topics to 15 minutes of retention with 5-minute segment rolls, limiting how long
 contact addresses and checkout URLs remain on the broker. Segment cleanup is asynchronous. Coordinate
 the first run because older records can be deleted. Shared CP/PP topics are unaffected.

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Run inside the broker after provision.sh (M2-30). Creates CP's internal event topics and lets only CP use them:
+# Run inside the broker after provision.sh (M2-30, M2-35). Creates CP's internal topics and lets only CP use them:
 #   rs.cp.payment.events  Payment → Booking, Membership   payment.attempt.succeeded
 #   rs.cp.booking.events  Booking → Notification, Rating  booking.status.changed, booking.review.eligibility.changed
 #   rs.cp.rating.events   Rating → Booking                review.created, review.archived
-# Identity and Membership events and six request/reply pairs are also CP only.
+#   rs.cp.identity.events Identity → Membership           customer.activated
+#   rs.cp.membership.events  Membership → Notification    membership.status.changed
+#   rs.cp.payment.checkout.request / .response            Membership, Booking ↔ Payment   payment.checkout.*
 set -euo pipefail
 cd /opt/kafka/bin
 admin=(--bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties)

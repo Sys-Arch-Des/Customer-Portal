@@ -39,7 +39,10 @@ import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.BookingPaymentRequest;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Checkout;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.CheckoutRequest;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.Money;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Refund;
+import vn.rmit.roomscanner.cp.payment.messaging.CheckoutRequestListener;
 import vn.rmit.roomscanner.cp.payment.service.CheckoutService;
 import vn.rmit.roomscanner.cp.payment.service.RefundService;
 
@@ -80,7 +83,8 @@ class InternalPaymentKafkaTests {
             var rpc = new InternalResponder(codec, (topic, key, message) ->
                     kafka.send(topic, key, codec.encode(message)).thenApply(sent -> null));
             context.register(Replies.class);
-            context.registerBean(InternalPaymentHandler.class, () -> new InternalPaymentHandler(rpc, checkout, refund));
+            context.registerBean(InternalPaymentHandler.class, () -> new InternalPaymentHandler(rpc, refund));
+            context.registerBean(CheckoutRequestListener.class, () -> new CheckoutRequestListener(rpc, checkout));
             context.refresh();
             var replies = context.getBean(Replies.class);
             var entered = new CountDownLatch(1);
@@ -107,14 +111,23 @@ class InternalPaymentKafkaTests {
             }
             verify(refund, times(2)).refund(eq(id), argThat(r -> "op".equals(r.operationId())));
 
+            var membership = new CheckoutRequest("MEMBERSHIP", UUID.randomUUID(), UUID.randomUUID(),
+                    "membership-1", "PAYPAL", new Money(10_000L, "USD"), Instant.parse("2099-01-01T00:00:00Z"));
+            when(checkout.start(membership)).thenReturn(new Checkout(id, "PAYPAL", "PAYER_ACTION_REQUIRED",
+                    "https://example.test", membership.payBy()));
             var stale = new KafkaEnvelope<>("old", "expired", pay.requestType(), Instant.now().minusSeconds(10),
-                    1, Map.of("attemptKey", "expired"));
+                    1, Map.of("purpose", "BOOKING", "attemptKey", "expired"));
             kafka.send(pay.requestTopic(), 0, "expired", codec.encode(stale));
             try {
                 send(kafka, "slow", 0);
                 assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
                 send(kafka, "fast", 1);
                 assertThat(reply(replies, "fast", 200, 4).path("cpPaymentId").asText()).isEqualTo(id.toString());
+                kafka.send(pay.requestTopic(), 2, membership.purposeRefId().toString(),
+                        codec.encode(KafkaEnvelope.request(pay.requestType(), "premium", membership)));
+                var premium = codec.decode(replies.received.poll(4, TimeUnit.SECONDS));
+                assertThat(premium.correlationId()).isEqualTo("premium");
+                assertThat(premium.payload().at("/data/cpPaymentId").asText()).isEqualTo(id.toString());
             } finally {
                 release.countDown();
             }
@@ -122,13 +135,18 @@ class InternalPaymentKafkaTests {
             send(kafka, "invalid", 2);
             reply(replies, "invalid", 400, 5);
             verify(checkout, times(3)).startBookingPayment(any());
+            verify(checkout).start(membership);
+            verify(checkout).startBookingPayment(argThat(r -> "fast".equals(r.attemptKey())
+                    && "platform-14".equals(r.platformCode()) && "property-1".equals(r.providerId())
+                    && "2027-01-20".equals(r.checkIn().toString())));
         }
     }
 
     private void send(KafkaTemplate<String, String> kafka, String key, int partition) {
         var op = InternalCalls.CHECKOUT;
         kafka.send(op.requestTopic(), partition, key, codec.encode(KafkaEnvelope.request(op.requestType(), key,
-                Map.of("orderId", UUID.randomUUID(), "attemptKey", key))));
+                Map.of("purpose", "BOOKING", "orderId", UUID.randomUUID(), "attemptKey", key,
+                        "platformCode", "platform-14", "providerId", "property-1", "checkIn", "2027-01-20"))));
     }
 
     private JsonNode reply(Replies replies, String key, int status, int seconds) throws InterruptedException {

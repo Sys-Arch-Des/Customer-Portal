@@ -88,8 +88,9 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-for topic in rs.cp.{payment,booking,rating,identity,membership}.events \
-    rs.cp.{identity.contact,booking.quote,booking.order,booking.binding,payment.checkout,payment.refund}.{request,response}; do
+internal=(rs.cp.{payment,booking,rating,identity,membership}.events
+  rs.cp.{identity.contact,booking.quote,booking.order,booking.binding,payment.checkout,payment.refund}.{request,response})
+for topic in "${internal[@]}"; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
     exit 1
@@ -109,10 +110,9 @@ if [[ $result != *GroupAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
-denied pp rs.cp.booking.events TopicAuthorizationException
-denied pp rs.cp.payment.events TopicAuthorizationException
-denied pp rs.cp.rating.events TopicAuthorizationException
-denied pp rs.cp.identity.contact.response TopicAuthorizationException
+for topic in "${internal[@]}"; do
+  denied pp "$topic" TopicAuthorizationException
+done
 [[ $(read_one cp rs.cp.identity.contact.response) == cp ]]
 result=$(read_one pp rs.cp.identity.contact.response 2>&1) || true
 if [[ $result != *TopicAuthorizationException* ]]; then
@@ -120,7 +120,6 @@ if [[ $result != *TopicAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: PP cannot read customer contact replies'
-denied pp rs.cp.payment.refund.request TopicAuthorizationException
 [[ $(read_one cp rs.cp.booking.binding.response) == cp ]]
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException

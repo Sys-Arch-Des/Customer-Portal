@@ -19,7 +19,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md); M2-41 i
 | Kafka → `rs.pp.payment.command.result` | CP-05 | PP | `payment.operation.result`, one per `operationId` (M2-40). |
 
 The `payment-callbacks` routes are public on the Gateway (no customer token). The SPA page at `/payments/:paymentId`
-belongs to M2-42; it reads HTTP-29 and shows `failureMessage`.
+shows a booking payment (M2-42) or a Premium payment (M2-35), based on the `businessType` of HTTP-29.
 
 ## Adapter registry (HTTP-28)
 
@@ -114,6 +114,16 @@ unchanged as PP-04 `paymentStatus` (contract §8.5 R7).
 The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
 together with the Booking consumer in M2-30. A second verified success for an order is recorded with
 `LATE_SUCCESS_REQUIRES_COMPENSATION`, never becomes the winner and is refunded once (M2-31, below).
+
+### Checkout over Kafka (M2-35, M2-70)
+
+One Payment listener handles both purposes on the same topics. `BOOKING` passes `orderId` and stay details
+for escrow, and expects `data.status` and `data.body` so Booking can distinguish a refusal from an unknown
+outcome. `MEMBERSHIP` is pay-now only and expects the checkout in `data` or a refusal in `error`.
+
+Membership sends `payment.checkout.request` on `rs.cp.payment.checkout.request` with `purpose`, `purposeRefId`,
+`customerId`, `attemptKey`, `paymentProvider`, `amount` and `payBy`. The reply is `payment.checkout.response` on
+`rs.cp.payment.checkout.response`. The same `attemptKey` and fields return the same attempt.
 
 ### Refund after a definitive PP rejection (M2-30)
 
