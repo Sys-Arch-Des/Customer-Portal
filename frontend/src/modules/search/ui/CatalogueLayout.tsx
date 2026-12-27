@@ -10,8 +10,10 @@ import './catalogue.css';
 export function CatalogueLayout({ children, active }: { children: ReactNode; active?: 'membership' }) {
   const { isAuthenticated } = useSession();
   const { pathname } = useLocation();
-  const premium = usePremiumBadge();
+  const admin = pathname.startsWith('/admin/');
+  const premium = usePremiumBadge(!admin); // an admin has no membership to read
   const section = active ?? (pathname.startsWith('/membership') ? 'membership'
+    : pathname.startsWith('/events') || admin ? 'events'
     : pathname.startsWith('/reviews/') ? 'reviews'
       : /^\/(bookings|booking-quotes|payments)(\/|$)/.test(pathname) ? 'bookings' : 'search');
   const current = (name: string) => (section === name ? 'location' : undefined);
@@ -24,10 +26,13 @@ export function CatalogueLayout({ children, active }: { children: ReactNode; act
         <div>
           <Link className="stay-brand" to="/">RoomScanner</Link>
           <nav aria-label="Main">
-            <Link to="/search" aria-current={current('search')}>Find a stay</Link>
-            <Link to="/bookings" aria-current={current('bookings')}>My bookings</Link>
-            <Link to="/reviews/me" aria-current={current('reviews')}>My reviews</Link>
-            <Link to="/membership" aria-current={current('membership')}>Membership</Link>
+            {admin ? <Link to="/admin/events" aria-current={current('events')}>Regional events</Link> : <>
+              <Link to="/search" aria-current={current('search')}>Find a stay</Link>
+              <Link to="/bookings" aria-current={current('bookings')}>My bookings</Link>
+              <Link to="/reviews/me" aria-current={current('reviews')}>My reviews</Link>
+              <Link to="/membership" aria-current={current('membership')}>Membership</Link>
+              <Link to="/events" aria-current={current('events')}>Events</Link>
+            </>}
           </nav>
           <Link className="stay-account" to={isAuthenticated ? '/logout' : '/login'}>
             {isAuthenticated ? 'Sign out' : 'Sign in'}
