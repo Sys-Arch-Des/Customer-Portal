@@ -145,15 +145,18 @@ export function PaymentNotCompleted({ outcome }: { outcome: keyof typeof UNPAID 
   );
 }
 
-//"Your Premium membership". The event links of the design arrive with the events pages (M2-44). */
+//"Your Premium membership", with the events and offers that come with it.
 export function ActivePremium({ membership }: { membership: Membership }) {
   return (
     <>
       <Intro title="Your Premium membership">Premium access is active.</Intro>
       <div className="bk-single bk-single--wide">
-        <Notice title="Member room offers" tone="success"
-          actions={<ActionLink to="/search" primary>Find a stay</ActionLink>}>
-          See eligible prices from participating properties.
+        <Notice title="Explore regional events" tone="success" actions={<>
+          <ActionLink to="/events" primary>Browse events</ActionLink>
+          <ActionLink to="/events/favourites">View favourites</ActionLink>
+          <ActionLink to="/search">Member room offers</ActionLink>
+        </>}>
+          Save events in Vietnam or the United States and plan a stay around them.
         </Notice>
         <Details title="Membership details" rows={[
           ['Plan', 'Premium annual'],
