@@ -119,7 +119,8 @@ export function EditProfile({ profile, form }: {
         <h2>Edit contact details</h2>
         <div className="pf-fields">
           <div className="pf-name">
-            <TextField {...field('displayName')} label="Name (optional)" maxLength={NAME_MAX_LENGTH} autoComplete="name" />
+            <TextField {...field('displayName')} label="Name (optional)" autoComplete="name"
+              maxLength={NAME_MAX_LENGTH} />
           </div>
           <TextField {...field('phone')} label="Phone" type="tel" autoComplete="tel" />
           <Field id="countryOfResidence" label="Country of residence" error={errors.countryOfResidence}>

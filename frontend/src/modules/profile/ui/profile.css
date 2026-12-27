@@ -1,5 +1,11 @@
 /* Profile. Sizes follow the "Profile & notifications" frames (profile, profile-edit, avatar, avatar-error). */
-.catalogue .pf-saved { margin: -9px 0 17px; padding: 12px 15px; border-radius: 6px; background: #eef6ef; color: #28613d; }
+.catalogue .pf-saved {
+  margin: -9px 0 17px;
+  padding: 12px 15px;
+  border-radius: 6px;
+  background: #eef6ef;
+  color: #28613d;
+}
 .pf-edit { padding-top: 6px; }
 .pf-aside { display: grid; gap: 17px; justify-items: start; }
 
