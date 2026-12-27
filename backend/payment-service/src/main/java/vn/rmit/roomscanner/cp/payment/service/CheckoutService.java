@@ -20,6 +20,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.BookingPaymentRequest;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Checkout;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.CheckoutRequest;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.CheckoutCommand;
@@ -30,10 +31,9 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.NewPayment;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
 
-/**
- * Opens a pay-now checkout for Booking ({@code POST /internal/v1/booking-payments}). The caller's
- * {@code attemptKey} is the idempotency key: the same key and body always return the same attempt and the same
- * PayPal order, also after a timeout on either side.
+/*Opens a pay-now checkout for Booking ({@code POST /internal/v1/booking-payments}) and, over Kafka, for a
+ * membership. The caller's {@code attemptKey} is the idempotency key: the same key and body always return the same
+ * attempt and the same PayPal order, also after a timeout on either side.
  */
 @Service
 public class CheckoutService {
@@ -59,42 +59,67 @@ public class CheckoutService {
         this.clock = clock;
     }
 
+    // The first or a repeated attempt for any purpose, as other CP services ask for it over Kafka (BE-U02).
+    public Checkout start(CheckoutRequest request) {
+        if (request.purpose() == null) {
+            throw PaymentException.invalid("purpose", "Required.");
+        }
+        PaymentPurpose purpose;
+        try {
+            purpose = PaymentPurpose.valueOf(request.purpose());
+        } catch (IllegalArgumentException unknown) {
+            throw PaymentException.invalid("purpose", "Use BOOKING or MEMBERSHIP.");
+        }
+        return start(purpose, new BookingPaymentRequest(request.purposeRefId(), request.customerId(),
+                request.attemptKey(), request.purpose(), request.paymentProvider(), request.amount(),
+                request.payBy()));
+    }
+
     public Checkout startBookingPayment(BookingPaymentRequest request) {
-        validate(request);
+        return start(PaymentPurpose.BOOKING, request);
+    }
+
+    // {@code request.orderId()} is the purchase ID when {@code purpose} is MEMBERSHIP.
+    private Checkout start(PaymentPurpose purpose, BookingPaymentRequest request) {
+        validate(purpose, request);
         String provider = request.paymentProvider().toUpperCase(Locale.ROOT);
         long amount = request.amount().amount();
         String currency = request.amount().currency();
-        PspAdapter adapter = registry.select(provider, PaymentPurpose.BOOKING, currency, amount, Capability.PAY_NOW);
+        PspAdapter adapter = registry.select(provider, purpose, currency, amount, Capability.PAY_NOW);
         if (!request.payBy().isAfter(clock.instant())) {
-            throw new PaymentException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
-                    "The room hold has ended. Request a new quote.");
+            throw purpose == PaymentPurpose.BOOKING
+                    ? new PaymentException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
+                            "The room hold has ended. Request a new quote.")
+                    : new PaymentException(HttpStatus.CONFLICT, "CHECKOUT_EXPIRED",
+                            "This checkout has expired. Start again.");
         }
-        String hash = RequestHash.of("BOOKING_PAYMENT", "orderId", request.orderId(), "customerId",
+        String hash = RequestHash.of(purpose.name() + "_PAYMENT", "orderId", request.orderId(), "customerId",
                 request.customerId(), "provider", provider, "amount", amount, "currency", currency, "payBy",
                 request.payBy());
 
-        PaymentRecord attempt = transaction.execute(status -> claim(request, provider, hash));
+        PaymentRecord attempt = transaction.execute(status -> claim(purpose, request, provider, hash));
         if (attempt.status() == PaymentStatus.CREATED) {
             attempt = open(adapter, attempt);
         }
         return reply(attempt);
     }
 
-    private PaymentRecord claim(BookingPaymentRequest request, String provider, String hash) {
+    private PaymentRecord claim(PaymentPurpose purpose, BookingPaymentRequest request, String provider,
+                                String hash) {
         // Held until commit: a winner recorded by SettlementService is either visible here or waits for this claim,
         // and then finds this attempt open, so a paid order never gets a second checkout.
-        payments.lockOrder(PaymentPurpose.BOOKING, request.orderId());
+        payments.lockOrder(purpose, request.orderId());
         boolean known = payments.lockByKey(request.customerId(), request.attemptKey()).isPresent();
-        if (!known && payments.hasWinner(PaymentPurpose.BOOKING, request.orderId())) {
-            throw alreadyPaid();
+        if (!known && payments.hasWinner(purpose, request.orderId())) {
+            throw alreadyPaid(purpose);
         }
-        payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), PaymentPurpose.BOOKING,
+        payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), purpose,
                 request.orderId(), request.amount().amount(), request.amount().currency(), provider,
                 request.attemptKey(), hash, request.payBy()));
         PaymentRecord attempt = payments.lockByKey(request.customerId(), request.attemptKey())
                 // Nothing inserted and no row for this key: the order already has an open attempt.
                 .orElseThrow(() -> new PaymentException(HttpStatus.CONFLICT, "PAYMENT_ATTEMPT_IN_PROGRESS",
-                        "A payment for this booking is still open. Finish or wait for it first."));
+                        "A payment for this " + noun(purpose) + " is still open. Finish or wait for it first."));
         if (!attempt.requestHash().equals(hash)) {
             throw new PaymentException(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
                     "This attempt key was already used for a different payment.");
@@ -102,7 +127,7 @@ public class CheckoutService {
         return attempt;
     }
 
-    /** Creates the PayPal order outside any transaction, then records it. A retry reuses PayPal's first answer. */
+    // Creates the PayPal order outside any transaction, then records it. A retry reuses PayPal's first answer.
     private PaymentRecord open(PspAdapter adapter, PaymentRecord attempt) {
         CheckoutCommand command = new CheckoutCommand(attempt.paymentId(), attempt.purpose(), attempt.purposeRefId(),
                 attempt.amountMinor(), attempt.currency(), callback(RETURN_PATH), callback(CANCEL_PATH));
@@ -131,7 +156,7 @@ public class CheckoutService {
         return switch (attempt.status()) {
             case PAYER_ACTION_REQUIRED, PAYMENT_PENDING -> new Checkout(attempt.paymentId(), attempt.gateway(),
                     attempt.status().name(), attempt.checkoutUrl(), attempt.payBy());
-            case SUCCEEDED, CAPTURED_HELD -> throw alreadyPaid();
+            case SUCCEEDED, CAPTURED_HELD -> throw alreadyPaid(attempt.purpose());
             // PayPal refused to open the order: a definitive refusal that Booking stores and replays.
             case FAILED, EXPIRED -> throw attempt.checkoutUrl() == null && attempt.status() == PaymentStatus.FAILED
                     ? new PaymentException(HttpStatus.UNPROCESSABLE_ENTITY, "PAYMENT_PROVIDER_REJECTED",
@@ -140,7 +165,8 @@ public class CheckoutService {
                             attempt.failureMessage() == null ? "This payment attempt is closed."
                                     : attempt.failureMessage());
             default -> throw new PaymentException(HttpStatus.CONFLICT, "PAYMENT_ATTEMPT_IN_PROGRESS",
-                    "A payment for this booking is still open. Finish or wait for it first.");
+                    "A payment for this " + noun(attempt.purpose())
+                            + " is still open. Finish or wait for it first.");
         };
     }
 
@@ -148,12 +174,16 @@ public class CheckoutService {
         return UriComponentsBuilder.fromUri(properties.callbackBaseUrl()).path(path).build().toUri();
     }
 
-    private static PaymentException alreadyPaid() {
+    private static PaymentException alreadyPaid(PaymentPurpose purpose) {
         return new PaymentException(HttpStatus.CONFLICT, "PAYMENT_ALREADY_SUCCEEDED",
-                "This booking is already paid.");
+                "This " + noun(purpose) + " is already paid.");
     }
 
-    private static void validate(BookingPaymentRequest request) {
+    private static String noun(PaymentPurpose purpose) {
+        return purpose == PaymentPurpose.BOOKING ? "booking" : "membership";
+    }
+
+    private static void validate(PaymentPurpose purpose, BookingPaymentRequest request) {
         if (request == null) {
             throw PaymentException.invalid("body", "Send a JSON body with the documented fields.");
         }
@@ -166,8 +196,8 @@ public class CheckoutService {
         if (request.attemptKey() == null || !KEY.matcher(request.attemptKey()).matches()) {
             throw PaymentException.invalid("attemptKey", "8–120 letters, digits, '.', '_', ':' or '-'.");
         }
-        if (!PaymentPurpose.BOOKING.name().equals(request.purpose())) {
-            throw PaymentException.invalid("purpose", "This endpoint accepts BOOKING only.");
+        if (!purpose.name().equals(request.purpose())) {
+            throw PaymentException.invalid("purpose", "This endpoint accepts " + purpose + " only.");
         }
         if (request.paymentProvider() == null || request.paymentProvider().isBlank()) {
             throw PaymentException.invalid("paymentProvider", "Required.");

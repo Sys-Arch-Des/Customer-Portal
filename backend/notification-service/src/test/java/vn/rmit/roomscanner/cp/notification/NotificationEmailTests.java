@@ -29,6 +29,9 @@ import com.sun.net.httpserver.HttpServer;
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 import vn.rmit.roomscanner.cp.notification.service.EmailDelivery;
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
+import vn.rmit.roomscanner.cp.notification.messaging.MembershipStatusListener;
 
 /** M2-34: one confirmation email per booking, retried on temporary errors. A local server plays Resend and Identity. */
 @SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
@@ -157,6 +160,44 @@ class NotificationEmailTests extends NotificationTestDatabase {
 
         assertThat(emailOf(booking)).containsEntry("status", "FAILED")
                 .containsEntry("failure_reason", "Booking cancelled");
+    }
+
+    //M2-35: Membership's events through the listener, the database and the mail provider.
+    @Test
+    void premiumSendsOneEmailWhenItStartsAndOneWhenItEnds(@Autowired MembershipStatusListener membership) {
+        UUID customer = UUID.randomUUID();
+        UUID subscription = UUID.randomUUID();
+        String activated = membershipEvent(subscription, customer, "ACTIVE");
+
+        membership.onMessage(activated);
+        membership.onMessage(activated);                                              // redelivery, same messageId
+        membership.onMessage(membershipEvent(subscription, customer, "ACTIVE"));      // new messageId, same change
+        membership.onMessage(membershipEvent(subscription, customer, "EXPIRED"));
+        delivery.sendDue();
+
+        assertThat(requestsTo(customer + "@example.com")).extracting(Request::text).satisfiesExactlyInAnyOrder(
+                text -> assertThat(text).contains("is active", "2026-12-26", "2027-12-26", "100.00 USD"),
+                text -> assertThat(text).contains("ended on 2027-12-26"));
+    }
+
+    @Test
+    void unusableMembershipEventsAreSkipped(@Autowired MembershipStatusListener membership) {
+        UUID customer = UUID.randomUUID();
+
+        membership.onMessage("not json");
+        membership.onMessage(membershipEvent(UUID.randomUUID(), customer, "PAUSED"));
+        membership.onMessage(new EnvelopeCodec().encode(KafkaEnvelope.event("membership.status.changed", "c-1",
+                Map.of("customerId", customer, "status", "ACTIVE"))));
+
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM notification WHERE customer_id = ?", Integer.class,
+                customer)).isZero();
+    }
+
+    private static String membershipEvent(UUID subscription, UUID customer, String status) {
+        return new EnvelopeCodec().encode(KafkaEnvelope.event("membership.status.changed", subscription.toString(),
+                Map.of("subscriptionId", subscription, "customerId", customer, "status", status,
+                        "periodStart", "2026-12-26T03:00:00Z", "periodEnd", "2027-12-26T03:00:00Z",
+                        "amount", Map.of("amount", 10_000, "currency", "USD"))));
     }
 
     private Map<String, Object> emailOf(BookingDetails booking) {
