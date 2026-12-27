@@ -32,6 +32,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -60,6 +62,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
+import vn.rmit.roomscanner.cp.booking.service.CompensationService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.KafkaOperations;
@@ -135,6 +138,8 @@ class PaidBookingFlowTests {
         STUBS.server.stop(0);
     }
 
+    @Autowired
+    CompensationService compensation;
     @Autowired
     MockMvc mvc;
     @Autowired
@@ -447,6 +452,41 @@ class PaidBookingFlowTests {
     }
 
     // ---------------------------------------------------------------- rejection → one refund
+
+    @ParameterizedTest
+    @ValueSource(strings = {"booking.create.request", "booking.lookup.request"})
+    void captureAlreadyUsedRequiresManualReconciliation(String decisionSource) throws Exception {
+        Order order = paidOrder();
+        decide = request -> request.type().equals(decisionSource)
+                ? ReplyPayload.ok(json.createObjectNode().put("orderId", order.id()).put("orderDecision", "REJECTED")
+                        .putNull("bookingId").set("error", json.createObjectNode().put("code", "CAPTURE_ALREADY_USED")))
+                : null;
+        pay(order);
+        waitUntil(() -> "BOOKING_REJECTED".equals(status(order)), "capture ownership review");
+        assertThat(requests(order, decisionSource)).isNotEmpty();
+        assertThat(history(order)).doesNotContain("COMPENSATION_PENDING");
+        assertThat(jdbc.queryForMap("""
+                SELECT rejection_code, compensation_operation_id, compensation_next_at, reconcile_next_at
+                FROM booking_order WHERE booking_id = ?::uuid
+                """, order.id())).containsEntry("rejection_code", "CAPTURE_ALREADY_USED")
+                .containsEntry("compensation_operation_id", null).containsEntry("compensation_next_at", null)
+                .containsEntry("reconcile_next_at", null);
+        assertThat(STUBS.refunds).isEmpty();
+    }
+
+    @Test
+    void aCaptureConflictQueuedByAnOlderWorkerIsNotClaimed() throws Exception {
+        Order order = paidOrder();
+        jdbc.update("""
+                UPDATE booking_order SET status = 'COMPENSATION_PENDING', rejection_code = 'CAPTURE_ALREADY_USED',
+                    compensation_operation_id = ?, compensation_next_at = now() - interval '1 minute'
+                WHERE booking_id = ?::uuid
+                """, "refund-" + order.id() + "-v1", order.id());
+        compensation.compensateDue();
+        assertThat(jdbc.queryForObject("SELECT compensation_attempts FROM booking_order WHERE booking_id = ?::uuid",
+                Integer.class, order.id())).isZero();
+        assertThat(STUBS.refunds).isEmpty();
+    }
 
     @Test
     void aDefinitiveRejectionIsRefundedOnceWithOneOperation() throws Exception {

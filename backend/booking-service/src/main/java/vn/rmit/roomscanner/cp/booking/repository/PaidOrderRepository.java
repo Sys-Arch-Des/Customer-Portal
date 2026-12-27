@@ -137,6 +137,18 @@ public class PaidOrderRepository {
                 """).params(utc(next), orderId).update();
     }
 
+    /** The rejection is definitive. Leave the order rejected for operators, outside both retry queues. */
+    public void flagCaptureConflict(UUID orderId) {
+        int updated = db.sql("""
+                UPDATE booking_order SET rejection_code = 'CAPTURE_ALREADY_USED',
+                    reconcile_next_at = NULL, compensation_next_at = NULL
+                WHERE booking_id = ? AND status = 'BOOKING_REJECTED'
+                """).param(orderId).update();
+        if (updated != 1) {
+            throw new IllegalStateException("Cannot record capture conflict for order " + orderId);
+        }
+    }
+
     /** BOOKING_REJECTED → COMPENSATION_PENDING with the stable refund operation, due now. */
     public boolean startCompensation(UUID orderId, String rejectionCode, String operationId) {
         int updated = db.sql("""
@@ -152,13 +164,14 @@ public class PaidOrderRepository {
         return updated == 1;
     }
 
-    /** Takes due refunds for one lease; another worker may take a refund only after its lease ends. */
+    /** Exclude capture conflicts queued by earlier releases, even when their lease expires. */
     public List<UUID> claimDueCompensations(Instant now, java.time.Duration lease, int limit) {
         return db.sql("""
                 UPDATE booking_order SET compensation_next_at = ?, compensation_attempts = compensation_attempts + 1
                 WHERE booking_id IN (
                     SELECT booking_id FROM booking_order
                     WHERE status = 'COMPENSATION_PENDING' AND compensation_next_at <= ?
+                      AND rejection_code IS DISTINCT FROM 'CAPTURE_ALREADY_USED'
                     ORDER BY compensation_next_at LIMIT ? FOR UPDATE SKIP LOCKED)
                 RETURNING booking_id
                 """).params(utc(now.plus(lease)), utc(now), limit).query(UUID.class).list();

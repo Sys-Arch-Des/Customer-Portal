@@ -182,7 +182,8 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
    The stored payload is resent unchanged, with the same correlationId (D1: 1 + 3 sends, 5 s).
 3. **Decision.** `ACCEPTED` adopts the reservation (`BOOKING_ACCEPTED`, quote `CONVERTED`). A stored rejection code
    (`QUOTE_NOT_FOUND`, `QUOTE_EXPIRED`, `QUOTE_MISMATCH`, `QUOTE_ALREADY_USED`, `PAYMENT_MISMATCH`,
-   `CAPTURE_ALREADY_USED`, `ROOM_NOT_FOUND`) moves to `BOOKING_REJECTED → COMPENSATION_PENDING`. A retryable envelope
+   `ROOM_NOT_FOUND`) moves to `BOOKING_REJECTED → COMPENSATION_PENDING`. For `CAPTURE_ALREADY_USED`,
+   see the manual review procedure below. A retryable envelope
    error waits for the resend; any other envelope error, another code or no reply after every send is
    `RECONCILIATION_REQUIRED`.
 4. **Reconciliation.** PP-06b `booking.lookup.request` (`platformId`, `customerId`, `orderId`) with backoff from
@@ -202,6 +203,28 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
 
 D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
 status event carries `providerName: null` until then.
+
+### Manual review of a disputed capture (§8.6)
+
+A definitive `REJECTED` with `CAPTURE_ALREADY_USED` on PP-04 or PP-06b means another accepted
+booking may already use this capture. Booking records `BOOKING_REJECTED` and the rejection code,
+closes pending partner requests and logs an error with order and payment IDs. No new refund operation
+or lookup is scheduled. An envelope error alone still requires lookup.
+
+Find affected orders in `booking_db` with this read-only query.
+
+```sql
+SELECT booking_id, payment_id, status, compensation_operation_id, compensation_attempts, updated_at
+FROM booking_order
+WHERE rejection_code = 'CAPTURE_ALREADY_USED'
+ORDER BY updated_at;
+```
+
+Before rollout, drain older Booking workers. Updated workers skip pending refunds for this code,
+including expired leases. An earlier worker may already have submitted a refund. Check Payment and
+PSP records for any prior attempt, then confirm with PP which order owns the capture. Record both
+order references and the verified outcome before taking any manual action. Never replay a refund
+solely because an older row still shows `COMPENSATION_PENDING`.
 
 ## Physical data model (`booking_db`, Flyway V2, V3, V3.1)
 
