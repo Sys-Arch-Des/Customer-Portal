@@ -38,6 +38,11 @@ public class FavouriteRepository {
                 .query((rs, row) -> rs.getObject("favorite_id", UUID.class)).optional();
     }
 
+    public long countActive(UUID eventId) {
+        return db.sql("SELECT count(*) AS favourites FROM event_favorite WHERE event_id = ? AND removed_at IS NULL")
+                .params(eventId).query((rs, row) -> rs.getLong("favourites")).single();
+    }
+
     // False when the customer has no active favourite for the event.
     public boolean remove(UUID customerId, UUID eventId, Instant now) {
         return db.sql("""
