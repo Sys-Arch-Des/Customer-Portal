@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { useTextField } from '../../../headless/text-field/useTextField';
 import { criteriaQuery, readCriteria, searchError, type Criteria } from '../criteria';
 
-export function useSearchForm(initial: Criteria) {
+/** `submitted` is true when the URL already carries a search, so a stale link explains why no results appear. */
+export function useSearchForm(initial: Criteria, submitted = false) {
   const [, setParams] = useSearchParams();
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => (submitted ? searchError(initial) : ''));
   const [city, setCity] = useState(initial.city);
   const [keyword, setKeyword] = useState(initial.q);
   const destination = useTextField({ name: 'city', required: true, value: city, onValueChange: setCity });

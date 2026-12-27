@@ -7,7 +7,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -21,12 +23,13 @@ import vn.rmit.roomscanner.cp.booking.dto.Bookings.Envelope;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.HoldRelease;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.Quote;
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.QuoteRequest;
+import vn.rmit.roomscanner.cp.booking.service.BookingList;
 import vn.rmit.roomscanner.cp.booking.service.CancellationService;
 import vn.rmit.roomscanner.cp.booking.service.HoldReleaseService;
 import vn.rmit.roomscanner.cp.booking.service.OrderService;
 import vn.rmit.roomscanner.cp.booking.service.QuoteService;
 
-/** HTTP-18, HTTP-19, HTTP-22 and the explicit hold release. Requests arrive through the Gateway only. */
+/** HTTP-18 through HTTP-20, HTTP-22 and the explicit hold release. Requests arrive through the Gateway only. */
 @RestController
 @RequestMapping("/api/v1")
 public class BookingController {
@@ -36,8 +39,11 @@ public class BookingController {
     private final HoldReleaseService releases;
     private final CancellationService cancellations;
 
+    private final BookingList bookings;
+
     public BookingController(QuoteService quotes, OrderService orders, HoldReleaseService releases,
-                             CancellationService cancellations) {
+                             CancellationService cancellations, BookingList bookings) {
+        this.bookings = bookings;
         this.quotes = quotes;
         this.orders = orders;
         this.releases = releases;
@@ -76,6 +82,14 @@ public class BookingController {
         OrderService.Reply reply = cancellations.request(customer(headers), bookingId,
                 headers.getFirst("Idempotency-Key"), body);
         return ResponseEntity.status(reply.status()).contentType(MediaType.APPLICATION_JSON).body(reply.body());
+    }
+
+    /** HTTP-20. The customer comes exclusively from the Gateway. */
+    @GetMapping("/bookings")
+    public Envelope<BookingList.Page> list(@RequestHeader HttpHeaders headers,
+                                           @RequestParam(required = false) String cursor,
+                                           @RequestParam(defaultValue = "10") String limit) {
+        return new Envelope<>(bookings.list(customer(headers), cursor, limit));
     }
 
     /** The Gateway strips client identity headers and injects the verified JWE claims (M2-18). */

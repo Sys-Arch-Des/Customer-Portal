@@ -1,8 +1,10 @@
 package vn.rmit.roomscanner.cp.booking.repository;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -23,6 +25,37 @@ public class OrderRepository {
         public boolean closed() {
             return closedAt != null;
         }
+    }
+
+    public record Stay(UUID orderId, String bookingId, String orderStatus, String platformId, String providerId,
+                       String providerName, LocalDate checkIn, LocalDate checkOut, String reservationStatus,
+                       String reviewEligibilityStatus, OffsetDateTime reviewEligibleFrom, String propertyTimeZone,
+                       boolean reviewed) {}
+
+    /** One row per accepted reservation or definitive rejection. Never return unpaid or uncertain orders. */
+    public List<Stay> stays(UUID customer, UUID cursor, int limit) {
+        String seek = cursor == null ? "" : """
+                AND (created_at, booking_id) < (SELECT created_at, booking_id FROM booking_order
+                    WHERE customer_id = :customer AND booking_id = :cursor)
+                """;
+        var query = db.sql("""
+                SELECT booking_id AS order_id, pp_reservation_id AS booking_id, status AS order_status,
+                    platform_code AS platform_id, pp_provider_id AS provider_id,
+                    COALESCE(NULLIF(TRIM(provider_name), ''), pp_provider_id) AS provider_name,
+                    check_in_date AS check_in, check_out_date AS check_out, pp_reservation_status AS reservation_status,
+                    pp_review_eligibility AS review_eligibility_status, pp_review_eligible_from AS review_eligible_from,
+                    pp_property_time_zone AS property_time_zone,
+                    EXISTS (SELECT 1 FROM booking_active_review a
+                            WHERE a.customer_id = o.customer_id::text AND a.platform_id = o.platform_code
+                              AND a.booking_id = o.pp_reservation_id AND a.active) AS reviewed
+                FROM booking_order o
+                WHERE customer_id = :customer AND status IN ('BOOKING_ACCEPTED', 'BOOKING_REJECTED',
+                    'COMPENSATION_PENDING', 'COMPENSATED', 'COMPENSATION_FAILED')
+                %s
+                ORDER BY created_at DESC, o.booking_id DESC LIMIT :count
+                """.formatted(seek)).param("customer", customer).param("count", limit);
+        if (cursor != null) query.param("cursor", cursor);
+        return query.query(Stay.class).list();
     }
 
     private final JdbcClient db;

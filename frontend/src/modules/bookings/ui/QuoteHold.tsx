@@ -13,9 +13,15 @@ interface QuoteHoldProps {
 
 /** "Review your room hold" (quote), "Review your member price" (quote-premium) and the expired hold (Figma M2-09). */
 export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath }: QuoteHoldProps) {
-  const { expired, problem, starting, checkout } = useQuoteHold(quote);
+  const { expired, problem, starting, checkout, choose, choosing, providers, paypal, release, released } = useQuoteHold(quote);
   const until = holdTime(quote.expiresAt);
   const member = quote.discountAmount.amount > 0;
+
+  if (released) {
+    return <Notice title="Release requested" role="status" actions={<ActionLink to={searchPath}>Find a stay</ActionLink>}>
+      We’ve asked the property to release your room hold.
+    </Notice>;
+  }
 
   if (expired) {
     return (
@@ -35,6 +41,46 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
   }
 
   const dates = stayDates(quote.checkIn, quote.checkOut);
+  if (providers) {
+    const total = money(quote.totalAmount);
+    const reasons: Record<string, string> = {
+      AMOUNT_BELOW_MINIMUM: 'This total is below the minimum payment amount.',
+      CURRENCY_NOT_SUPPORTED: 'No provider accepts this currency.',
+      COUNTRY_NOT_SUPPORTED: 'No provider is available for this country.',
+    };
+    return <>
+      <header className="stay-intro bk-intro">
+        <span>Checkout</span><h1>Choose how to pay</h1>
+        <p>Review your stay and choose a payment provider.</p>
+      </header>
+      <div className="bk-columns">
+        <div className="bk-single">
+          {paypal ? <>
+            <fieldset className="bk-options">
+              <legend>Payment options</legend>
+              <label><input type="radio" name="provider" value="PAYPAL" defaultChecked />PayPal <strong>{total}</strong></label>
+            </fieldset>
+            <Notice title="Amount due with PayPal" actions={
+              <Action primary loading={starting} onPress={() => void checkout()}>
+                {starting ? 'Opening PayPal…' : 'Continue to PayPal'}
+              </Action>
+            }>
+              Pay {total} by {until}. You’ll return here after PayPal to check your payment status.
+            </Notice>
+          </> : <Notice title="No payment options available" tone="warning" actions={
+            <Action onPress={() => void release()} loading={starting}>Release room hold</Action>
+          }>
+            {reasons[providers.unavailableReason ?? ''] ?? 'We can’t accept payment for this quote.'}
+          </Notice>}
+          {problem && <div className="bk-problem" role="alert">{problem}</div>}
+        </div>
+        <Details title="Your stay" rows={[
+          ['Property', providerName], ['Room', roomName], ['Guests', party(quote.adults, quote.children)],
+          ['Rooms', quote.quantity], ['Stay', dates], ['Total for your stay', total],
+        ]} />
+      </div>
+    </>;
+  }
   return (
     <>
       <header className="stay-intro bk-intro">
@@ -58,8 +104,8 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
           ]} />}
         {problem && <div className="bk-problem" role="alert">{problem}</div>}
         <Notice title={'Room held until ' + until} tone="warning" actions={<>
-          <Action primary loading={starting} onPress={() => void checkout()}>
-            {starting ? 'Opening checkout…' : 'Continue to checkout'}
+          <Action primary loading={choosing} onPress={choose}>
+            {choosing ? 'Loading payment options…' : 'Continue to checkout'}
           </Action>
           <ActionLink to={roomPath}>Back to room</ActionLink>
         </>}>
