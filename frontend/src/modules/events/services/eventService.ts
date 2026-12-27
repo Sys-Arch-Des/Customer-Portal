@@ -53,6 +53,7 @@ export const adminEventService = {
   list: (signal?: AbortSignal) => http.get<{ items: AdminEvent[] }>(API.adminEvents, { signal }).then(items),
   cities: (signal?: AbortSignal) => http.get<{ items: EventCity[] }>(API.adminEventCities, { signal }).then(items),
   create: (input: EventInput) => http.post<AdminEvent>(API.adminEvents, input),
-  update: (eventId: string, input: EventInput) => http.patch<AdminEvent>(API.adminEvent(eventId), input),
+  update: (eventId: string, changes: Partial<EventInput>) =>
+    http.patch<AdminEvent>(API.adminEvent(eventId), changes),
   delete: (eventId: string) => http.delete<void>(API.adminEvent(eventId)),
 };

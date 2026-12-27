@@ -100,7 +100,7 @@ function DeleteDialog({ event, deleting, onKeep, onDelete }: {
           : event.favouriteCount + ' customers.')}
       </p>
       <div className="bk-actions">
-        <Action onPress={onKeep}>Keep event</Action>
+        {!deleting && <Action onPress={onKeep}>Keep event</Action>}
         <Action primary loading={deleting} onPress={onDelete}>Delete event</Action>
       </div>
     </dialog>
@@ -159,7 +159,7 @@ export function EventForm({ event, cities, onSaved }: {
           <Action primary type="submit" loading={saving}>
             {saving ? 'Saving…' : event ? 'Save changes' : 'Publish event'}
           </Action>
-          <ActionLink to="/admin/events">Cancel</ActionLink>
+          {!saving && <ActionLink to="/admin/events">Cancel</ActionLink>}
         </div>
       </form>
     </>

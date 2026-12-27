@@ -195,7 +195,7 @@ export function FavouriteList({ events, favourite }: { events: RegionalEvent[]; 
             {saved.map(event => (
               <EventRow key={event.eventId} event={event} status="Saved">
                 <ActionLink to={'/events/' + event.eventId}>View event</ActionLink>
-                <Action loading={favourite.pending === event.eventId}
+                <Action loading={Boolean(favourite.pending)}
                   onPress={() => void favourite.remove(event.eventId)}>Remove favourite</Action>
               </EventRow>
             ))}

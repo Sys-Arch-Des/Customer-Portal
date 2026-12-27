@@ -6,7 +6,7 @@ import { App } from '../../App';
 
 const request = vi.fn<typeof fetch>();
 let root: Root;
-let routes: Record<string, () => Response>;
+let routes: Record<string, () => Response | Promise<Response>>;
 
 const result = (data: unknown, status = 200) => Response.json({ data }, { status });
 const failure = (status: number, code: string, message = code, fieldErrors?: { field: string; message: string }[]) =>
@@ -227,7 +227,7 @@ it('edits an event from its saved details', async () => {
   expect((document.getElementById('event-city') as HTMLSelectElement).value).toBe('viet-tri');
   await fill('event-description', 'New text');
   await press('Save changes');
-  expect(calls('PATCH')[0][1]).toMatchObject({ name: temple.name, city: 'viet-tri', description: 'New text' });
+  expect(calls('PATCH')[0][1]).toEqual({ description: 'New text' });
   expect(title()).toBe('Manage regional events');
 });
 
@@ -256,6 +256,127 @@ it('deletes an event only after confirmation', async () => {
   await press('Back to events');
   expect(text()).toContain('No events yet');
 });
+
+// A response that arrives only when the test says so.
+function later() {
+  let send!: (response: Response) => void;
+  const response = new Promise<Response>(resolve => { send = resolve; });
+  return {
+    route: () => response,
+    send: async (answer: Response) => {
+      await act(async () => send(answer));
+      await wait();
+    },
+  };
+}
+
+const button = (copy: string) => [...document.querySelectorAll<HTMLButtonElement>('main a, main button')]
+  .find(node => node.textContent === copy);
+
+it('sends only the edited fields, so a newer edit by another admin stays', async () => {
+  let saved = { ...admin };
+  routes['GET /api/v1/admin/events'] = () => result({ items: [saved] });
+  routes['PATCH /api/v1/admin/events/e-1'] = () => {
+    saved = { ...saved, ...calls('PATCH').slice(-1)[0][1] as object };
+    return result(saved);
+  };
+  await open('/admin/events/e-1/edit');
+  saved = { ...saved, venue: 'New venue' }; // the other admin
+  await fill('event-description', 'New text');
+  await fill('event-province', '');
+  await press('Save changes');
+  expect(calls('PATCH')[0][1]).toEqual({ description: 'New text', province: '' });
+  expect(saved.venue).toBe('New venue');
+});
+
+it('sends nothing when no field was edited', async () => {
+  await open('/admin/events/e-1/edit');
+  await press('Save changes');
+  expect(calls('PATCH')).toHaveLength(0);
+  expect(title()).toBe('Manage regional events');
+});
+
+it('cannot keep an event while it is being deleted, and can retry after a failure', async () => {
+  const first = later();
+  routes['DELETE /api/v1/admin/events/e-1'] = first.route;
+  await open('/admin/events');
+  const inDialog = (copy: string) => [...document.querySelectorAll<HTMLElement>('dialog button')]
+    .find(node => node.textContent === copy);
+  await press('Delete event');
+  await act(async () => inDialog('Delete event')!.click());
+  expect(inDialog('Keep event')).toBeUndefined();
+  await first.send(failure(503, 'SERVICE_UNAVAILABLE'));
+  expect(alert()).toContain('We couldn’t delete this event');
+  expect(rows()).toHaveLength(1);
+
+  const second = later();
+  routes['DELETE /api/v1/admin/events/e-1'] = second.route;
+  await press('Delete event');
+  expect(inDialog('Keep event')).toBeDefined();
+  await act(async () => inDialog('Delete event')!.click());
+  expect(inDialog('Keep event')).toBeUndefined();
+  await second.send(none());
+  expect(title()).toBe('Event deleted');
+});
+
+it.each([
+  ['/admin/events/e-1/edit', 'PATCH /api/v1/admin/events/e-1', 'Save changes'],
+  ['/admin/events/new', 'POST /api/v1/admin/events', 'Publish event'],
+])('hides Cancel while %s is saving and then loads the new list', async (path, route, submit) => {
+  let name = admin.name;
+  routes['GET /api/v1/admin/events'] = () => result({ items: [{ ...admin, name }] });
+  const first = later();
+  routes[route] = first.route;
+  await open(path);
+  await fill('event-name', 'New name');
+  await fill('event-city', 'hcmc');
+  await fill('event-venue', 'City park');
+  await fill('event-description', 'By the river');
+  await fill('event-startDate', '2027-04-12');
+  await fill('event-endDate', '2027-04-14');
+  await press(submit);
+  expect(button('Cancel')).toBeUndefined();
+  await first.send(failure(503, 'SERVICE_UNAVAILABLE'));
+  expect(button('Cancel')).toBeDefined();
+
+  const second = later();
+  routes[route] = second.route;
+  await press(submit);
+  expect(window.location.pathname).toBe(path);
+  name = 'New name';
+  await second.send(result(admin));
+  expect(rows()).toEqual(['New name']);
+});
+
+it('reloads the list when the save finishes after the admin left through the menu', async () => {
+  let name = admin.name;
+  routes['GET /api/v1/admin/events'] = () => result({ items: [{ ...admin, name }] });
+  const patch = later();
+  routes['PATCH /api/v1/admin/events/e-1'] = patch.route;
+  await open('/admin/events/e-1/edit');
+  await fill('event-name', 'New name');
+  await press('Save changes');
+  await act(async () => document.querySelector<HTMLElement>('header nav a[href="/admin/events"]')!.click());
+  await wait();
+  expect(rows()).toEqual([admin.name]);
+  name = 'New name';
+  await patch.send(result(admin));
+  expect(rows()).toEqual(['New name']);
+});
+
+it('disables every Remove favourite button while one is being removed', async () => {
+  routes['GET /api/v1/events'] = () => result({ items: [lanterns, { ...temple, isFavourite: true }] });
+  const removal = later();
+  routes['DELETE /api/v1/events/e-2/favourite'] = removal.route;
+  await open('/events/favourites');
+  const buttons = () => [...document.querySelectorAll<HTMLButtonElement>('.ev-list button')];
+  await press('Remove favourite');
+  expect(buttons().map(node => node.disabled)).toEqual([true, true]);
+  await removal.send(none());
+  expect(rows()).toEqual(['Hung Kings’ Temple Festival']);
+  expect(buttons()[0].disabled).toBe(false);
+});
+
 
 it('opens event management after an admin signs in', async () => {
   sessionStorage.clear();

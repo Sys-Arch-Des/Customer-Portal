@@ -12,7 +12,7 @@ const problemOf = (cause: unknown): AdminProblem =>
   cause instanceof HttpError && cause.status === 403 ? 'forbidden' : 'failed';
 
 // The events and the cities of the form. The server decides who is an admin, so 403 is a normal answer here.
-export function useAdminEvents() {
+export function useAdminEvents(visit = '') {
   const [data, setData] = useState<{ events: AdminEvent[]; cities: EventCity[] } | null>(null);
   const [problem, setProblem] = useState<AdminProblem | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -28,7 +28,7 @@ export function useAdminEvents() {
         if (!request.signal.aborted) setProblem(problemOf(cause));
       });
     return () => request.abort();
-  }, [attempt]);
+  }, [attempt, visit]);
 
   const retry = useCallback(() => {
     setProblem(null);
@@ -79,6 +79,13 @@ function inputOf(event: AdminEvent): EventInput {
   return { name, description, city, province: province ?? '', venue, startDate, endDate };
 }
 
+// Only the fields this admin edited. The server keeps the others, also when another admin changed them meanwhile.
+function changesOf(event: AdminEvent, input: EventInput): Partial<EventInput> {
+  const saved = inputOf(event);
+  const fields = Object.keys(input) as (keyof EventInput)[];
+  return Object.fromEntries(fields.filter(field => input[field] !== saved[field]).map(field => [field, input[field]]));
+}
+
 // Create without an event, edit with one (HTTP-12).
 export function useEventForm(event: AdminEvent | null, onSaved: () => void) {
   const [input, setInput] = useState<EventInput>(() => event ? inputOf(event) : EMPTY_EVENT);
@@ -99,7 +106,12 @@ export function useEventForm(event: AdminEvent | null, onSaved: () => void) {
     if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
-      await (event ? adminEventService.update(event.eventId, input) : adminEventService.create(input));
+      if (event) {
+        const changes = changesOf(event, input);
+        if (Object.keys(changes).length > 0) await adminEventService.update(event.eventId, changes);
+      } else {
+        await adminEventService.create(input);
+      }
       onSaved();
     } catch (cause) {
       const fields = cause instanceof HttpError ? cause.error.fieldErrors ?? [] : [];

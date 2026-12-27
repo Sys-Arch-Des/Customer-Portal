@@ -1,4 +1,4 @@
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useAdminEvents } from '../modules/events/hooks/useEventAdmin';
 import { AdminEventList, AdminRestricted, EventForm } from '../modules/events/ui/AdminEventViews';
 import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
@@ -6,7 +6,7 @@ import { ActionLink, Notice } from '../modules/bookings/ui/BookingParts';
 
 // `/admin/events`: every event, also past ones (HTTP-12).
 export function AdminEventsPage() {
-  const { events, problem, retry, remove, deleting, deleteError } = useAdminEvents();
+  const { events, problem, retry, remove, deleting, deleteError } = useAdminEvents(useLocation().key);
   return (
     <CatalogueLayout>
       {problem === 'forbidden' ? <AdminRestricted />
