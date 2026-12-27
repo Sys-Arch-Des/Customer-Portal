@@ -201,9 +201,6 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
    captured amount. `PENDING` or no answer retries with the same operation and backoff; `SUCCEEDED` →
    `COMPENSATED`, `FAILED` → `COMPENSATION_FAILED` with Payment's `failureCode`.
 
-D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
-status event carries `providerName: null` until then.
-
 ### Manual review of a disputed capture (§8.6)
 
 A definitive `REJECTED` with `CAPTURE_ALREADY_USED` on PP-04 or PP-06b means another accepted
@@ -225,6 +222,11 @@ including expired leases. An earlier worker may already have submitted a refund.
 PSP records for any prior attempt, then confirm with PP which order owns the capture. Record both
 order references and the verified outcome before taking any manual action. Never replay a refund
 solely because an older row still shows `COMPENSATION_PENDING`.
+
+### Display names
+
+D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
+status event carries `providerName: null` until then.
 
 ## Physical data model (`booking_db`, Flyway V2, V3, V3.1)
 
