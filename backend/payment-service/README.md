@@ -15,7 +15,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 | POST `/api/v1/payment-callbacks/paypal/webhook` | §5 callbacks | PayPal | Verified with PayPal, deduplicated by event ID, then settled by a PayPal query. |
 
 The `payment-callbacks` routes are public on the Gateway (no customer token). The SPA page at `/payments/:paymentId`
-belongs to M2-42; it reads HTTP-29 and shows `failureMessage`.
+shows a booking payment (M2-42) or a Premium payment (M2-35), based on the `businessType` of HTTP-29.
 
 ## Adapter registry (HTTP-28)
 
@@ -103,6 +103,12 @@ In the transaction that records the winner, Payment writes `payment.attempt.succ
 The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
 together with the Booking consumer in M2-30. A second verified success for an order is recorded with
 `LATE_SUCCESS_REQUIRES_COMPENSATION`, never becomes the winner and is refunded once (M2-31, below).
+
+### Checkout over Kafka (M2-35)
+
+Membership sends `payment.checkout.request` on `rs.cp.payment.checkout.request` with `purpose`, `purposeRefId`,
+`customerId`, `attemptKey`, `paymentProvider`, `amount` and `payBy`. The reply is `payment.checkout.response` on
+`rs.cp.payment.checkout.response`. The same `attemptKey` and fields return the same attempt.
 
 ### Refund after a definitive PP rejection (M2-30)
 

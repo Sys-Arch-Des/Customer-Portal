@@ -6,7 +6,11 @@ import './bookings.css';
 
 /** Shared booking presentation: details card, notice, buttons and select fields (Figma M2-09 · My bookings). */
 
-export function Details({ title, rows }: { title: string; rows: [string, ReactNode][] }) {
+export function Details({ title, rows, children }: {
+  title: string;
+  rows: [string, ReactNode][];
+  children?: ReactNode;
+}) {
   return (
     <section className="bk-details" aria-label={title}>
       <h2>{title}</h2>
@@ -15,13 +19,14 @@ export function Details({ title, rows }: { title: string; rows: [string, ReactNo
           <div key={label}><dt>{label}</dt><dd>{value}</dd></div>
         ))}
       </dl>
+      {children}
     </section>
   );
 }
 
 export function Notice({ title, tone = 'neutral', role, children, actions }: {
   title: string;
-  tone?: 'neutral' | 'warning' | 'danger';
+  tone?: 'neutral' | 'warning' | 'danger' | 'success';
   role?: 'alert' | 'status';
   children: ReactNode;
   actions?: ReactNode;

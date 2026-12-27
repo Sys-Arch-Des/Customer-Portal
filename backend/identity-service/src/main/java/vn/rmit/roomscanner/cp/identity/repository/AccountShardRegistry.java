@@ -69,6 +69,10 @@ public class AccountShardRegistry implements SmartInitializingSingleton, Disposa
         return shard;
     }
 
+    public List<AccountShard> all() {
+        return List.copyOf(shards.values());
+    }
+
     @Override
     public void destroy() {
         pools.forEach(HikariDataSource::close);
