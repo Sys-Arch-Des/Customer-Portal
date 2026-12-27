@@ -37,6 +37,11 @@ export function EventEditorPage() {
         </Notice>
       );
     }
-    return <EventForm key={eventId ?? 'new'} event={event} cities={cities} onSaved={() => navigate('/admin/events')} />;
+    return <EventForm key={eventId ?? 'new'} event={event} cities={cities} onSaved={showList} />;
+  }
+
+  // An admin who left the form stays where they are. If that is the list, it loads again.
+  function showList(open: boolean) {
+    if (open || window.location.pathname === '/admin/events') void navigate('/admin/events', { replace: !open });
   }
 }

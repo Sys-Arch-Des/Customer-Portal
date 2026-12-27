@@ -364,6 +364,21 @@ it('reloads the list when the save finishes after the admin left through the men
   expect(rows()).toEqual(['New name']);
 });
 
+it('keeps a new draft open when an earlier save finishes late', async () => {
+  const patch = later();
+  routes['PATCH /api/v1/admin/events/e-1'] = patch.route;
+  await open('/admin/events/e-1/edit');
+  await fill('event-name', 'New name');
+  await press('Save changes');
+  await act(async () => document.querySelector<HTMLElement>('header nav a[href="/admin/events"]')!.click());
+  await wait();
+  await press('Create event');
+  await fill('event-name', 'Next event');
+  await patch.send(result(admin));
+  expect(window.location.pathname).toBe('/admin/events/new');
+  expect((document.getElementById('event-name') as HTMLInputElement).value).toBe('Next event');
+});
+
 it('disables every Remove favourite button while one is being removed', async () => {
   routes['GET /api/v1/events'] = () => result({ items: [lanterns, { ...temple, isFavourite: true }] });
   const removal = later();

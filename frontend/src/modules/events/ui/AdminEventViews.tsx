@@ -111,7 +111,7 @@ function DeleteDialog({ event, deleting, onKeep, onDelete }: {
 export function EventForm({ event, cities, onSaved }: {
   event: AdminEvent | null;
   cities: EventCity[];
-  onSaved: () => void;
+  onSaved: (open: boolean) => void;
 }) {
   const { input, errors, problem, saving, edit, save } = useEventForm(event, onSaved);
   const [country, setCountry] = useState(event?.country ?? cities[0]?.country ?? '');

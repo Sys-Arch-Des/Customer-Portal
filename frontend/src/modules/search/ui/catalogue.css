@@ -127,14 +127,15 @@
 .stay-gallery button, .stay-problem button, .catalogue .stay-more { text-decoration: underline; background: transparent; border: 0; padding: 10px 0; }
 .catalogue .stay-problem { background: #fcf0ed; color: #90352c; padding: 12px; margin-top: 16px; }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .stay-header { font-size: 13px; white-space: nowrap; }
   .stay-header > div, .stay-header nav { gap: 11px; }
   .stay-brand { padding-right: 11px; font-size: 16px; }
   .stay-account { padding: 9px 10px; }
 }
-@media (max-width: 640px) {
+@media (max-width: 700px) {
   .stay-header { font-size: 12px; }
+  .stay-header nav { font-size: 11px; }
   .stay-header > div, .stay-header nav { gap: 8px; }
   .stay-brand { padding-right: 8px; font-size: 15px; }
   .stay-premium { margin-left: 5px; padding-inline: 4px; }
@@ -164,6 +165,7 @@
   .stay-header nav { position: fixed; bottom: 0; left: 0; height: 56px; width: 100%; justify-content: space-evenly; background: white; border-top: 1px solid var(--line); z-index: 1; }
   .stay-header a[aria-current] { border-top: 2px solid var(--accent); border-bottom: none; }
   .stay-brand { border: none; }
+  .stay-header nav { gap: 0; }
   .stay-options { grid-template-columns: 1fr; }
   .stay-fields { display: contents; }
   .stay-search { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

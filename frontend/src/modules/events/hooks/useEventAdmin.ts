@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { adminEventService, type AdminEvent, type EventCity, type EventInput } from '../services/eventService';
 
@@ -86,12 +86,17 @@ function changesOf(event: AdminEvent, input: EventInput): Partial<EventInput> {
   return Object.fromEntries(fields.filter(field => input[field] !== saved[field]).map(field => [field, input[field]]));
 }
 
-// Create without an event, edit with one (HTTP-12).
-export function useEventForm(event: AdminEvent | null, onSaved: () => void) {
+// Create without an event, edit with one (HTTP-12). `onSaved` gets false when the admin left the form meanwhile.
+export function useEventForm(event: AdminEvent | null, onSaved: (open: boolean) => void) {
   const [input, setInput] = useState<EventInput>(() => event ? inputOf(event) : EMPTY_EVENT);
   const [errors, setErrors] = useState<EventErrors>({});
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
 
   function edit(field: keyof EventInput, value: string) {
     setInput(current => ({ ...current, [field]: value }));
@@ -112,7 +117,7 @@ export function useEventForm(event: AdminEvent | null, onSaved: () => void) {
       } else {
         await adminEventService.create(input);
       }
-      onSaved();
+      onSaved(open.current);
     } catch (cause) {
       const fields = cause instanceof HttpError ? cause.error.fieldErrors ?? [] : [];
       if (fields.length > 0) setErrors(Object.fromEntries(fields.map(({ field, message }) => [field, message])));
