@@ -7,10 +7,16 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -53,6 +59,9 @@ class MembershipPurchaseTests extends MembershipTestDatabase {
 
     @Autowired
     private MembershipRepository memberships;
+
+    @Autowired
+    private TransactionTemplate transaction;
 
     @MockitoBean
     private PaymentCheckouts payments;
@@ -159,6 +168,39 @@ class MembershipPurchaseTests extends MembershipTestDatabase {
 
         assertError(purchase(PAYPAL), 409, "PREMIUM_ALREADY_ACTIVE");
         verifyNoInteractions(payments);
+    }
+
+    @Test
+    void aPurchaseRacingTheActivationNeverOpensASecondCheckout() throws Exception {
+        MembershipPlan plan = memberships.findPlanOnSale(MembershipPlan.PREMIUM_ANNUAL).orElseThrow();
+        UUID paid = UUID.randomUUID();
+        Instant start = Instant.now().minusSeconds(60);
+        memberships.insertPending(paid, customer, plan);
+
+        try (ExecutorService otherThread = Executors.newSingleThreadExecutor()) {
+            // The activation is written but not committed: the purchase still sees Standard, then waits at its insert.
+            Future<MockHttpServletResponse> request = transaction.execute(status -> {
+                memberships.activate(paid, UUID.randomUUID(), start, plan.periodEnd(start));
+                Future<MockHttpServletResponse> racing = otherThread.submit(() -> purchase(PAYPAL));
+                awaitBlockedPurchase();
+                return racing;
+            });
+            assertError(request.get(10, TimeUnit.SECONDS), 409, "PREMIUM_ALREADY_ACTIVE");
+        }
+
+        verifyNoInteractions(payments);
+        assertThat(jdbc.queryForList("SELECT status FROM membership_subscription WHERE customer_id = ?",
+                String.class, customer)).containsExactly("ACTIVE");
+    }
+
+    // True once another session waits for a lock held by this transaction.
+    private void awaitBlockedPurchase() {
+        Instant deadline = Instant.now().plusSeconds(10);
+        while (!Boolean.TRUE.equals(jdbc.queryForObject("SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted "
+                + "AND pg_backend_pid() = ANY (pg_blocking_pids(pid)))", Boolean.class))) {
+            assertThat(Instant.now()).as("the purchase reached its insert").isBefore(deadline);
+            LockSupport.parkNanos(20_000_000);
+        }
     }
 
     @Test

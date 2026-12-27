@@ -87,15 +87,25 @@ public class PurchaseService {
                 .orElseThrow(() -> new MembershipException(HttpStatus.UNPROCESSABLE_ENTITY, "PREMIUM_NOT_ON_SALE",
                         "Premium is not on sale right now."));
         memberships.insertPending(UUID.randomUUID(), customerId, plan);
-        Attempt attempt = memberships.lockAttempt(customerId).orElseThrow(PurchaseService::alreadyActive);
+        Attempt attempt = lockPurchase(customerId);
         boolean payable = attempt.attemptNo() > 0 && attempt.payBy().isAfter(clock.instant());
         return payable ? attempt : memberships.nextAttempt(attempt, payBy());
     }
 
     // The attempt after {@code closedNo}. A parallel request may have started it already.
     private Attempt attemptAfter(UUID customerId, int closedNo) {
-        Attempt attempt = memberships.lockAttempt(customerId).orElseThrow(PurchaseService::alreadyActive);
+        Attempt attempt = lockPurchase(customerId);
         return attempt.attemptNo() > closedNo ? attempt : memberships.nextAttempt(attempt, payBy());
+    }
+
+    // A payment can activate the previous purchase after the first check, and the insert then opens a second one.
+    // With the open purchase locked, Premium is checked again; the exception rolls the new purchase back.
+    private Attempt lockPurchase(UUID customerId) {
+        Attempt attempt = memberships.lockAttempt(customerId).orElseThrow(PurchaseService::alreadyActive);
+        if (memberships.lockActive(customerId).filter(paid -> paid.periodEnd().isAfter(clock.instant())).isPresent()) {
+            throw alreadyActive();
+        }
+        return attempt;
     }
 
     // Whole seconds: the database rounds nanoseconds, and a repeated request must send the same value.
