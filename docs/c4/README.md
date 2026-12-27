@@ -9,19 +9,19 @@ Blue boxes are CP applications or components, green boxes are storage, purple is
 
 ![Backend containers and communication paths](containers.svg)
 
-The gateway resolves service instances through Eureka. Internal HTTP edges here describe the baseline. Provider traffic uses the broker. Only Payment talks to PayPal. The membership scaffold is included to distinguish a configured route from a finished workflow.
+Notification checks Redis for revoked STOMP sessions on connect and while connected. The gateway resolves service instances through Eureka. Internal HTTP edges here describe the baseline. Provider traffic uses the broker. Only Payment talks to PayPal. The membership scaffold is included to distinguish a configured route from a finished workflow.
 
 ## 2 · Booking
 
 ![Booking order, hold and reconciliation paths](booking.svg)
 
-[Booking](../../backend/booking-service) owns the order. Follow the quote into a claimed order and checkout. A successful payment starts the provider confirmation flow. A missing reply leaves the outcome open for lookup. A definitive rejection can start compensation. Review events update a local projection used by the stay list.
+[Booking](../../backend/booking-service) owns the order. Follow the quote into a claimed order and checkout. A successful payment starts the provider confirmation flow. A missing reply leaves the outcome open for lookup. On rejection, PaidBookingService stores the compensation operation ID before a scheduled worker claims the record. The worker reuses this ID across restarts and records the refund outcome. Review events update a local projection used by the stay list.
 
 ## 3 · Payment
 
 ![Payment checkout, callbacks and single-winner settlement](payment.svg)
 
-[Payment](../../backend/payment-service) owns attempts and refunds. Browser callbacks, verified webhooks and reconciliation can race. They converge on settlement, which chooses a winner before the outbox publishes success. A second capture requires compensation.
+[Payment](../../backend/payment-service) owns attempts and refunds. Browser callbacks, verified webhooks and reconciliation can race. They converge on settlement, which chooses a winner before the outbox publishes success. For a second capture, ReconciliationSweep reads dueLate refunds and invokes RefundService directly. Booking does not need to send another request.
 
 ## Refresh before the integrated rehearsal
 

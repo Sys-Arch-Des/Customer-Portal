@@ -44,7 +44,7 @@ draw("containers", "01   Customer Portal backend", {
     ("gw","payment","retry / callback"), ("gw","rating","reviews"),
     ("gw","search","catalogue"), ("gw","member","route configured"),
     ("gw","notify","inbox / WS"), ("gw","redis","throttle / revocation"),
-    ("identity","redis","routing"), ("rating","redis","cache"),
+    ("notify","redis","STOMP revocation"), ("identity","redis","routing"), ("rating","redis","cache"),
     ("identity","mail","activation"), ("notify","mail","confirmation"),
     ("payment","psp","HTTPS"), ("bus","pp","requests / events"), ("pp","bus","decisions"),
     ("booking","payment","HTTP checkout / refund"), ("payment","booking","HTTP quote / order"),
@@ -71,7 +71,8 @@ draw("booking", "02   Booking components", {
     ("bus","listeners","winner / PP reply / CP-01"),("listeners","paid","deduplicate"),
     ("paid","identity","HTTP contact"),("paid","db","PP-04 / PP-06b"),
     ("paid","snap","accepted / changed"),("snap","db","state and status event"),
-    ("paid","refund","definitive rejection"),("refund","pay","HTTP stable operation ID"),
+    ("paid","db","rejection: pending compensation + ID"),
+    ("db","refund","compensateDue claims work"),("refund","db","record outcome"),("refund","pay","HTTP stable operation ID"),
     ("db","relay","poll"),("relay","bus","deliver")
 ])
 draw("payment", "03   Payment components", {
@@ -94,7 +95,8 @@ draw("payment", "03   Payment components", {
     ("gw","callback","browser / PSP"),("callback","webhook","signed event"),
     ("callback","settle","return / cancel"),("webhook","settle","verified event"),
     ("sweep","settle","query outcome"),("retry","settle","unknown attempt"),
-    ("settle","db","queue extra capture refund"),("adapter","psp","HTTPS"),
+    ("settle","db","queue extra capture refund"),
+    ("db","sweep","dueLate refunds"),("sweep","refund","compensateLate(paymentId)"),("adapter","psp","HTTPS"),
     *[(s,"adapter",a) for s,a in [("checkout","create"),("refund","refund"),("settle","capture / query"),("webhook","verify")]],
     *[(s,"db","JDBC") for s in ("checkout","refund","query")],
     ("db","relay","poll"),("relay","bus","payment.attempt.succeeded")
