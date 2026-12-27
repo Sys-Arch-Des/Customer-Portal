@@ -121,6 +121,11 @@ One Payment listener handles both purposes on the same topics. `BOOKING` passes 
 for escrow, and expects `data.status` and `data.body` so Booking can distinguish a refusal from an unknown
 outcome. `MEMBERSHIP` is pay-now only and expects the checkout in `data` or a refusal in `error`.
 
+Three partitions and three listener threads allow three simultaneous checkouts; requests on the same
+partition still wait for each other. If slow PayPal calls cause 503s, check consumer lag and the `ageMs`
+warning first. Booking requests at least five seconds old are skipped, so keep the host clocks in sync.
+If capacity is the bottleneck, increase the partition count and listener concurrency together.
+
 Membership sends `payment.checkout.request` on `rs.cp.payment.checkout.request` with `purpose`, `purposeRefId`,
 `customerId`, `attemptKey`, `paymentProvider`, `amount` and `payBy`. The reply is `payment.checkout.response` on
 `rs.cp.payment.checkout.response`. The same `attemptKey` and fields return the same attempt.

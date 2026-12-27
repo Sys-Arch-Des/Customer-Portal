@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.messaging;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.function.Function;
@@ -35,10 +36,13 @@ public record InternalResponder(EnvelopeCodec codec, EnvelopeSender sender) {
 
     public void handle(KafkaEnvelope<JsonNode> request, KafkaOperation op, Function<JsonNode, InternalCalls.Result> action) {
         if (!op.requestType().equals(request.type())) return;
-        if (op == InternalCalls.CHECKOUT
-                && !request.timestamp().isAfter(Instant.now().minusSeconds(InternalCalls.PAYMENT_WAIT_SECONDS))) {
-            log.warn("Skipping expired checkout (correlationId {})", request.correlationId());
-            return;
+        if (op == InternalCalls.CHECKOUT) {
+            Duration age = Duration.between(request.timestamp(), Instant.now());
+            if (age.getSeconds() >= InternalCalls.PAYMENT_WAIT_SECONDS) {
+                log.warn("Skipping expired checkout (correlationId {}, ageMs {})",
+                        request.correlationId(), age.toMillis());
+                return;
+            }
         }
         InternalCalls.Result result;
         try {
