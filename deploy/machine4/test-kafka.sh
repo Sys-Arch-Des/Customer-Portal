@@ -106,6 +106,13 @@ denied pp rs.cp.payment.events TopicAuthorizationException
 denied pp rs.cp.rating.events TopicAuthorizationException
 [[ $(read_one cp rs.cp.rating.events) == cp ]]
 denied pp rs.cp.identity.contact.response TopicAuthorizationException
+[[ $(read_one cp rs.cp.identity.contact.response) == cp ]]
+result=$(read_one pp rs.cp.identity.contact.response 2>&1) || true
+if [[ $result != *TopicAuthorizationException* ]]; then
+  echo 'FAIL: expected TopicAuthorizationException for PP reading customer contact replies' >&2
+  exit 1
+fi
+echo 'PASS: PP cannot read customer contact replies'
 denied pp rs.cp.payment.refund.request TopicAuthorizationException
 [[ $(read_one cp rs.cp.booking.binding.response) == cp ]]
 denied cp "$pp_topic" TopicAuthorizationException
