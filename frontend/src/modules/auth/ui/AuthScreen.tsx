@@ -23,6 +23,7 @@ export function AuthScreen({ title, description, children, accountAction = 'logi
           {isAuthenticated && (
             <nav className="rs-auth__nav" aria-label="Main">
               <Link to="/search">Find a stay</Link>
+              <Link to="/bookings">My bookings</Link>
               <Link to="/reviews/me">My reviews</Link>
             </nav>
           )}

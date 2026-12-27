@@ -20,7 +20,7 @@ export function SearchPage() {
         <h1>Find a stay</h1>
         <p>Search by destination, dates and guests. Compare rooms and guest ratings.</p>
       </header>
-      <SearchForm key={'form-' + key} initial={criteria} />
+      <SearchForm key={'form-' + key} initial={criteria} submitted={submitted} />
       {submitted && !searchError(criteria) && <ProviderResults key={key} criteria={criteria} />}
     </CatalogueLayout>
   );

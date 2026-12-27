@@ -14,6 +14,7 @@ export function HomePage() {
         Search partner stays, manage bookings and keep the details of every trip together.
       </p>
       <Link className="home-page__link" to="/search">Find a stay <span aria-hidden="true">→</span></Link>
+      <Link to="/bookings">My bookings</Link>
       <Link to="/reviews/me">View my reviews</Link>
       <nav aria-label="Account">
         {restoreStatus === 'restoring' ? (

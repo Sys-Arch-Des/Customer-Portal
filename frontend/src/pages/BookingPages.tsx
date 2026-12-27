@@ -1,12 +1,29 @@
 import { useCallback, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { criteriaQuery, readCriteria, searchError, validStay } from '../modules/search/criteria';
+import { criteriaQuery, readCriteria, searchError, validStay, type Criteria } from '../modules/search/criteria';
 import { useRoomDetail } from '../modules/search/hooks/useCatalogue';
 import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
 import type { Quote } from '../modules/bookings/services/bookingService';
 import { StayDetails } from '../modules/bookings/ui/StayDetails';
 import { QuoteHold } from '../modules/bookings/ui/QuoteHold';
+import { MyBookings } from '../modules/bookings/ui/MyBookings';
+import { BookingStatus } from '../modules/bookings/ui/BookingStatus';
 import { Notice, ActionLink } from '../modules/bookings/ui/BookingParts';
+
+export function MyBookingsPage() {
+  return <CatalogueLayout><MyBookings /></CatalogueLayout>;
+}
+
+export function BookingStatusPage() {
+  const { orderId, paymentId } = useParams();
+  const target = useMemo(() => paymentId ? { paymentId } : { orderId: orderId! }, [paymentId, orderId]);
+  return <CatalogueLayout>
+    {paymentId === 'unknown' ? <Notice title="We couldn’t identify your payment" role="alert" tone="warning"
+      actions={<ActionLink to="/bookings">My bookings</ActionLink>}>
+      Check your bookings before trying another payment.
+    </Notice> : <BookingStatus key={paymentId ? 'payment-' + paymentId : orderId} target={target} />}
+  </CatalogueLayout>;
+}
 
 /** Navigation state carried from the room to the quote, so a reload keeps the held quote on screen. */
 export interface QuoteState {
@@ -29,9 +46,17 @@ function paths(roomId: string, providerId: string | undefined, query: string, cr
 export function StayDetailsPage() {
   const { roomId = '' } = useParams();
   const { search, state } = useLocation();
-  const navigate = useNavigate();
   const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
-  const { data: room, error, retry, providerName } = useRoomDetail(roomId, criteria, state?.providerName);
+  // Check the dates before mounting the room, so a past or over-long stay never calls HTTP-17.
+  if (!validStay(criteria)) {
+    return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
+  }
+  return <StayDetailsRoom roomId={roomId} criteria={criteria} knownName={state?.providerName} />;
+}
+
+function StayDetailsRoom({ roomId, criteria, knownName }: { roomId: string; criteria: Criteria; knownName?: string }) {
+  const navigate = useNavigate();
+  const { data: room, error, retry, providerName } = useRoomDetail(roomId, criteria, knownName);
   const query = criteriaQuery(criteria).toString();
   const links = paths(roomId, room?.providerId, query, !searchError(criteria));
 
@@ -41,9 +66,6 @@ export function StayDetailsPage() {
     navigate('/booking-quotes/' + encodeURIComponent(quote.quoteId), { state: next });
   }, [navigate, providerName, query, room]);
 
-  if (!validStay(criteria)) {
-    return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
-  }
   return (
     <CatalogueLayout>
       <Link className="stay-back" to={links.roomPath}>← Back to room</Link>
@@ -77,7 +99,7 @@ export function QuoteHoldPage() {
   const links = paths(quote.roomId, providerId, query, !searchError(criteria));
   return (
     <CatalogueLayout>
-      <QuoteHold quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
+      <QuoteHold key={quote.quoteId} quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
         searchPath={links.searchPath} />
     </CatalogueLayout>
   );

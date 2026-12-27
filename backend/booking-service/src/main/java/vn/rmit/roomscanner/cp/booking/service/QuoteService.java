@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.booking.service;
 
 import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.UUID;
@@ -54,10 +55,13 @@ public class QuoteService {
     private final PartnerRequestRepository partnerRequests;
     private final TransactionTemplate transaction;
     private final EnvelopeCodec codec;
+    private final Clock clock;
     private final BookingProperties properties;
 
     public QuoteService(RequestReplyClient client, QuoteRepository quotes, PartnerRequestRepository partnerRequests,
-                        TransactionTemplate transaction, EnvelopeCodec codec, BookingProperties properties) {
+                        TransactionTemplate transaction, EnvelopeCodec codec, BookingProperties properties,
+                        Clock clock) {
+        this.clock = clock;
         this.client = client;
         this.quotes = quotes;
         this.partnerRequests = partnerRequests;
@@ -84,7 +88,7 @@ public class QuoteService {
     }
 
     public CompletableFuture<Quote> requestQuote(UUID customer, QuoteRequest body) {
-        Stay stay = validate(body);
+        Stay stay = validate(body, clock);
         UUID quoteRequestId = body.quoteRequestId() == null ? UUID.randomUUID() : body.quoteRequestId();
         Prepared prepared = transaction.execute(status -> prepare(customer, quoteRequestId, stay));
         if (prepared.known() != null) {
@@ -105,7 +109,7 @@ public class QuoteService {
                 });
     }
 
-    static Stay validate(QuoteRequest body) {
+    static Stay validate(QuoteRequest body, Clock clock) {
         if (body == null) {
             throw BookingException.invalid("body", "Send the room, dates and guests.");
         }
@@ -117,6 +121,12 @@ public class QuoteService {
         }
         if (!body.checkOut().isAfter(body.checkIn())) {
             throw BookingException.invalid("checkOut", "Choose a check-out date after check-in.");
+        }
+        if (StayDates.startsInThePast(body.checkIn(), clock)) {
+            throw BookingException.unprocessable("checkIn", "Choose a check-in date from today onwards.");
+        }
+        if (StayDates.tooLong(body.checkIn(), body.checkOut())) {
+            throw BookingException.unprocessable("checkOut", "A stay can be at most 30 nights.");
         }
         int quantity = count(body.quantity(), "quantity", 1, "Choose at least one room.");
         int adults = count(body.adults(), "adults", 1, "Choose at least one adult.");

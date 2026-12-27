@@ -82,7 +82,7 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-for topic in rs.cp.payment.events rs.cp.booking.events; do
+for topic in rs.cp.payment.events rs.cp.booking.events rs.cp.rating.events; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
     exit 1
@@ -90,6 +90,8 @@ for topic in rs.cp.payment.events rs.cp.booking.events; do
   echo "PASS: cp:$topic"
 done
 [[ $(read_one cp rs.cp.booking.events) == cp ]]
+[[ $(read_one cp rs.cp.rating.events) == cp ]]
+echo 'PASS: CP reads its internal review events'
 echo 'PASS: CP reads its internal booking events'
 # CP services must use rs.cp.* consumer groups (Booking rs.cp.booking, Rating rs.cp.rating); a bare group is denied.
 result=$(timeout 40 ./kafka-console-consumer.sh --bootstrap-server machine4:9094 \
@@ -100,6 +102,7 @@ if [[ $result != *GroupAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
+denied pp rs.cp.rating.events TopicAuthorizationException
 denied pp rs.cp.booking.events TopicAuthorizationException
 denied pp rs.cp.payment.events TopicAuthorizationException
 denied cp "$pp_topic" TopicAuthorizationException
