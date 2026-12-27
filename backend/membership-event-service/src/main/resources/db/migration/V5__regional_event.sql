@@ -1,14 +1,29 @@
+-- Cities where events can take place. The codes are PP's service_city codes, so the search link and the
+-- suggestions find stays there. viet-tri is not on PP's list yet; the SRS example event needs it.
+CREATE TABLE event_city (
+    city_code       varchar(32)     PRIMARY KEY,
+    name            varchar(100)    NOT NULL,
+    country_code    char(2)         NOT NULL,
+    timezone        varchar(64)     NOT NULL
+);
+
+INSERT INTO event_city (city_code, name, country_code, timezone) VALUES
+    ('hcmc',        'Ho Chi Minh City', 'VN', 'Asia/Ho_Chi_Minh'),
+    ('hanoi',       'Hanoi',            'VN', 'Asia/Ho_Chi_Minh'),
+    ('da-nang',     'Da Nang',          'VN', 'Asia/Ho_Chi_Minh'),
+    ('viet-tri',    'Viet Tri',         'VN', 'Asia/Ho_Chi_Minh'),
+    ('new-york',    'New York',         'US', 'America/New_York'),
+    ('chicago',     'Chicago',          'US', 'America/Chicago'),
+    ('los-angeles', 'Los Angeles',      'US', 'America/Los_Angeles');
+
 CREATE TABLE regional_event (
     event_id        uuid            PRIMARY KEY,
     title           varchar(150)    NOT NULL CHECK (btrim(title) <> ''),
     description     varchar(2000)   NOT NULL CHECK (btrim(description) <> ''),
-    -- PP's city identifier, for example hcmc. The search link and the suggestions use it.
-    pp_city_code    varchar(20)     NOT NULL CHECK (btrim(pp_city_code) <> ''),
-    city_name       varchar(100)    NOT NULL CHECK (btrim(city_name) <> ''),
+    city_code       varchar(32)     NOT NULL REFERENCES event_city (city_code),
     province        varchar(100),
-    country_code    char(2)         NOT NULL CHECK (country_code IN ('VN', 'TH')),
     venue           varchar(200)    NOT NULL CHECK (btrim(venue) <> ''),
-    -- Local dates in the event's country. Both days are included.
+    -- Local dates in the city's time zone. Both days are included.
     start_date      date            NOT NULL,
     end_date        date            NOT NULL,
     -- CANCELLED: deleted by an admin. The row stays because favourites refer to it.

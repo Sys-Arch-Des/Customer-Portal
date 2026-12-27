@@ -2,10 +2,10 @@ package vn.rmit.roomscanner.cp.membership;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.junit.Assert.*;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -15,7 +15,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-import vn.rmit.roomscanner.cp.membership.domain.EventCountry;
+import vn.rmit.roomscanner.cp.membership.domain.EventCity;
 import vn.rmit.roomscanner.cp.membership.domain.RegionalEvent;
 import vn.rmit.roomscanner.cp.membership.repository.EventRepository;
 import vn.rmit.roomscanner.cp.membership.repository.EventRepository.AdminEvent;
@@ -40,6 +40,15 @@ class EventRepositoryTests extends MembershipTestDatabase {
     private JdbcTemplate jdbc;
 
     @Test
+    void citiesUseThePartnersCodesAndTheirOwnTimeZone() {
+        assertThat(events.findCities()).extracting(EventCity::code).containsExactly("da-nang", "hanoi", "hcmc",
+                "viet-tri", "chicago", "los-angeles", "new-york");
+        assertThat(city("new-york").country()).isEqualTo("US");
+        assertThat(city("new-york").zone()).isEqualTo(ZoneId.of("America/New_York"));
+        assertThat(events.findCity("atlantis")).isEmpty();
+    }
+
+    @Test
     void anEventIsStoredWithItsLocation() {
         RegionalEvent event = create();
 
@@ -59,15 +68,15 @@ class EventRepositoryTests extends MembershipTestDatabase {
     @Test
     void anEditReplacesTheDetailsAndIncreasesTheVersion() {
         RegionalEvent event = create();
-        RegionalEvent edited = new RegionalEvent(event.eventId(), "Yi Peng Lantern Festival", "Sky lanterns",
-                "chiang-mai", "Chiang Mai", null, EventCountry.TH, "Tha Phae Gate", START.plusDays(1), END, 1);
+        RegionalEvent edited = new RegionalEvent(event.eventId(), "Winter Lantern Festival", "Lanterns by the lake",
+                city("chicago"), null, "Grant Park", START.plusDays(1), END, 1);
 
         assertThat(events.update(edited)).isTrue();
 
         assertThat(events.find(event.eventId())).get().satisfies(stored -> {
             assertThat(stored.version()).isEqualTo(2);
-            assertThat(stored.name()).isEqualTo("Yi Peng Lantern Festival");
-            assertThat(stored.country()).isEqualTo(EventCountry.TH);
+            assertThat(stored.name()).isEqualTo("Winter Lantern Festival");
+            assertThat(stored.city()).isEqualTo(city("chicago"));
             assertThat(stored.province()).isNull();
             assertThat(stored.startDate()).isEqualTo(START.plusDays(1));
         });
@@ -83,7 +92,7 @@ class EventRepositoryTests extends MembershipTestDatabase {
         assertThat(events.update(event)).isFalse();
         assertThat(events.find(event.eventId())).isEmpty();
         assertThat(events.findAll()).extracting(row -> row.event().eventId()).doesNotContain(event.eventId());
-        assertThat(events.findOpen(UUID.randomUUID(), START)).extracting(row -> row.event().eventId())
+        assertThat(events.findOpen(UUID.randomUUID(), NOW)).extracting(row -> row.event().eventId())
                 .doesNotContain(event.eventId());
         assertThat(favourites.save(UUID.randomUUID(), event.eventId(), NOTIFY_ON)).isEmpty();
     }
@@ -93,9 +102,21 @@ class EventRepositoryTests extends MembershipTestDatabase {
         RegionalEvent event = create();
         UUID customer = UUID.randomUUID();
 
-        assertThat(events.findOpen(customer, END)).extracting(CustomerEvent::event).contains(event);
-        assertThat(events.findOpen(customer, END.plusDays(1))).extracting(CustomerEvent::event).doesNotContain(event);
+        assertThat(events.findOpen(customer, event.endsAt())).extracting(CustomerEvent::event).contains(event);
+        assertThat(events.findOpen(customer, event.endsAt().plusSeconds(1))).extracting(CustomerEvent::event)
+                .doesNotContain(event);
         assertThat(events.findAll()).extracting(AdminEvent::event).contains(event);
+    }
+
+    @Test
+    void theLastDayEndsInTheCitysOwnTimeZone() {
+        RegionalEvent vietnam = create();
+        RegionalEvent newYork = event("new-york", START, END);
+        events.insert(newYork, UUID.randomUUID());
+
+        // 14 April is over in Vietnam, but not yet in New York.
+        assertThat(events.findOpen(UUID.randomUUID(), Instant.parse("2027-04-14T17:00:00Z")))
+                .extracting(CustomerEvent::event).contains(newYork).doesNotContain(vietnam);
     }
 
     @Test
@@ -108,8 +129,8 @@ class EventRepositoryTests extends MembershipTestDatabase {
 
         assertThat(second).isEqualTo(first);
         assertThat(events.findAll()).contains(new AdminEvent(event, 1));
-        assertThat(events.findOpen(customer, START)).contains(new CustomerEvent(event, true));
-        assertThat(events.findOpen(UUID.randomUUID(), START)).contains(new CustomerEvent(event, false));
+        assertThat(events.findOpen(customer, NOW)).contains(new CustomerEvent(event, true));
+        assertThat(events.findOpen(UUID.randomUUID(), NOW)).contains(new CustomerEvent(event, false));
     }
 
     @Test
@@ -154,18 +175,22 @@ class EventRepositoryTests extends MembershipTestDatabase {
 
     @Test
     void theDatabaseRefusesAnEventThatEndsBeforeItStarts() {
-        assertThatThrownBy(() -> events.insert(event(START, START.minusDays(1)), UUID.randomUUID()))
+        assertThatThrownBy(() -> events.insert(event("viet-tri", START, START.minusDays(1)), UUID.randomUUID()))
                 .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     private RegionalEvent create() {
-        RegionalEvent event = event(START, END);
+        RegionalEvent event = event("viet-tri", START, END);
         events.insert(event, UUID.randomUUID());
         return event;
     }
 
-    private static RegionalEvent event(LocalDate start, LocalDate end) {
+    private EventCity city(String code) {
+        return events.findCity(code).orElseThrow();
+    }
+
+    private RegionalEvent event(String cityCode, LocalDate start, LocalDate end) {
         return new RegionalEvent(UUID.randomUUID(), "Hung Kings' Temple Festival", "Annual national festival",
-                "viet-tri", "Viet Tri", "Phu Tho", EventCountry.VN, "Hung Temple", start, end, 1);
+                city(cityCode), "Phu Tho", "Hung Temple", start, end, 1);
     }
 }
