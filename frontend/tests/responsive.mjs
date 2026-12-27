@@ -24,10 +24,13 @@ const review = {
 };
 const total = { amount: 4500, currency: 'USD' };
 const expiresAt = '2027-01-10T01:10:00Z';
+const customerId = 'c1';
 const responses = {
   'auth/refresh': { accessToken: 'fixture', accessTokenExpiresAt: expiresAt },
-  'customers/me': { customerId: 'c1', email: 'an@example.com', phone: '+84901234567',
+  'customers/me': { customerId, email: 'an@example.com', phone: '+84901234567',
     birthday: '1998-01-01', countryOfResidence: 'VN' },
+  'memberships/me': { customerId, membership: 'STANDARD', status: 'ACTIVE',
+    startsAt: null, premiumUntil: null, amountPaid: null },
   providers: { items: [provider], nextCursor: null },
   'providers/p1/rooms': { provider, rooms: [room] },
   'rooms/r1': room,
@@ -153,6 +156,19 @@ try {
   const pay = page.getByRole('button', { name: 'Continue to PayPal' });
   await pay.scrollIntoViewIfNeeded();
   await pay.click({ trial: true });
+
+  await page.goto('/membership');
+  await check('membership-offer', 'a[href="/membership/buy"]');
+  await page.getByRole('link', { name: 'Get Premium' }).click();
+  await check('membership-buy', '.premium-option');
+
+  // Reload with an active HTTP-09 response to measure the wider signed-in header.
+  responses['memberships/me'] = { customerId, membership: 'PREMIUM', status: 'ACTIVE',
+    startsAt: '2027-01-01T00:00:00Z', premiumUntil: '2028-01-01T00:00:00Z',
+    amountPaid: { amount: 10000, currency: 'USD' } };
+  await page.goto('/membership');
+  await page.locator('.stay-premium').waitFor({ state: 'visible' });
+  await check('membership-active', '.bk-details');
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

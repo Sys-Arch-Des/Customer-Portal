@@ -21,6 +21,7 @@ Each state is measured at **320, 390, 581, 768, 1120 and 1440 CSS pixels**. The 
 | Search | Results, provider rooms, room detail | 3 |
 | Reviews | Public reviews, my reviews, archive dialog, edit, eligible stay picker, write with a selected category | 6 |
 | Booking | Guest counts, held quote, payment choice, order status, payment return, pending and active, not reviewed, empty past | 8 |
+| Membership | Standard customer's offer, Premium purchase screen, active membership with the Premium header badge | 3 |
 
 The test rejects horizontal overflow, off-screen controls, split booking tabs and undersized navigation and mobile category targets. It also checks keyboard access to photo upload, rating stability when Clear appears and whether the PayPal button can be clicked without submitting a payment.
 
@@ -30,7 +31,8 @@ Comparison uses frame dimensions and layer labels from the [Customer Portal page
 
 | Reference | Current implementation and reason |
 | --- | --- |
-| [Mobile search](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=226-86) | Separate city, country, date and guest inputs expose the API criteria. Room types and services remain selectable. Results include nightly rates and totals. The bottom bar has three live destinations. Account access stays in the header and on Home. |
+| [Mobile search](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=226-86) | Separate city, country, date and guest inputs expose the API criteria. Room types and services remain selectable. Results include nightly rates and totals. The bottom bar has four destinations including Membership. Account access stays in the header and on Home. |
+| [Premium membership](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=221-7097) | The purchase screen shows the USD price because no exchange rate is available. The [membership module](src/modules/membership/README.md) lists the remaining differences. |
 | [Write a review](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=226-325) and [My Reviews](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=226-420) | Category stars sit below their labels on phones to keep five touch targets in one row. The current API supports publishing, editing and archiving. The UI offers provider and rating filters without draft saving or an archived list. |
 | [My bookings](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=221-2579) | Uses the HTTP-20 groups from M2-42. The three mobile controls share one row with counts below the labels. These replace the earlier Upcoming, Completed and Cancelled grouping. |
 | [Checkout](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=221-3672) | PayPal availability comes from the gateway. The stay summary stacks below the action on narrow screens. The test stops before the external redirect. |
