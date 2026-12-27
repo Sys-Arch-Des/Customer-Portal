@@ -22,6 +22,13 @@ public final class Payments {
                                         String paymentProvider, Money amount, Instant payBy) {
     }
 
+    /* {@code payment.checkout.request} over Kafka: open a checkout for {@code purposeRefId}, the order ID of a BOOKING
+     * or the purchase ID of a MEMBERSHIP. The same {@code attemptKey} and fields always return the same attempt.
+     */
+    public record CheckoutRequest(String purpose, UUID purposeRefId, UUID customerId, String attemptKey,
+                                  String paymentProvider, Money amount, Instant payBy) {
+    }
+
     /** Reply to Booking, unwrapped: Booking reads these fields at the top level. */
     public record Checkout(UUID cpPaymentId, String paymentProvider, String paymentStatus, String checkoutUrl,
                            Instant expiresAt) {

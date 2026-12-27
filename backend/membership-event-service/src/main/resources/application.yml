@@ -17,9 +17,20 @@ spring:
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:
-      group-id: membership-event-service
+      group-id: rs.cp.membership
       auto-offset-reset: earliest
       enable-auto-commit: false
+
+cp:
+  messaging:
+    # Payment's checkout replies are correlated by the shared RequestReplyClient (one group per instance).
+    reply-topics: [rs.cp.payment.checkout.response]
+    reply-consumer-group: rs.cp.membership.replies.${INSTANCE:${random.uuid}}
+  membership:
+    # How long the customer has to pay one PayPal checkout.
+    checkout-window: 30m
+    # How long HTTP-10 waits for Payment. Later resends are harmless: they carry the same attempt key.
+    checkout-timeout: 12s
 
 eureka:
   client:

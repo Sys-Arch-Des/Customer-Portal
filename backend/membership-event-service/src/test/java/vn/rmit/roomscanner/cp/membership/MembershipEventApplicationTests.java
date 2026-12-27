@@ -78,11 +78,10 @@ class MembershipEventApplicationTests {
         assertThat(jdbc.queryForObject("SELECT current_database()", String.class)).isEqualTo("membership_db");
     }
 
-    @Test
-    void flywayAppliesTheBaselineOnStart() {
-        Integer applied = jdbc.queryForObject(
-                "SELECT count(*) FROM flyway_schema_history WHERE version = '1' AND success", Integer.class);
-        assertThat(applied).isEqualTo(1);
+   @Test
+    void flywayAppliesTheBaselineAndTheMembershipTablesOnStart() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).containsExactly("1", "2", "3", "4");
     }
 
     @Test
@@ -93,7 +92,7 @@ class MembershipEventApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(1);
+                .as("the service's own history holds only its own migrations").isEqualTo(4);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
