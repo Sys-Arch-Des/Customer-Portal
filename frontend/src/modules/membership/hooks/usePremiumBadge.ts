@@ -17,8 +17,9 @@ function subscribe(notify: () => void) {
 }
 
 //True while the signed-in customer has Premium. The badge is decoration: a failed read only hides it
-export function usePremiumBadge() {
-  const customerId = useSession().user?.id;
+export function usePremiumBadge(enabled = true) {
+  const { user } = useSession();
+  const customerId = enabled ? user?.id : undefined;
   const membership = useSyncExternalStore(subscribe, () => known);
 
   useEffect(() => {

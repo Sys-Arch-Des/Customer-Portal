@@ -7,6 +7,8 @@ import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyR
 import { ChangePhotoPage, EditProfilePage, ProfilePage } from './pages/ProfilePage';
 import { QuoteHoldPage, StayDetailsPage, MyBookingsPage, BookingStatusPage } from './pages/BookingPages';
 import { BuyPremiumPage, MembershipPage, PaymentPage } from './pages/MembershipPages';
+import { EventDetailPage, EventsPage, FavouriteEventsPage } from './pages/EventPages';
+import { AdminEventsPage, EventEditorPage } from './pages/AdminEventPages';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { ActivatePage } from './pages/ActivatePage';
@@ -46,6 +48,12 @@ export function App() {
             <Route path="/profile/photo" element={<ChangePhotoPage />} />
             <Route path="/membership" element={<MembershipPage />} />
             <Route path="/membership/buy" element={<BuyPremiumPage />} />
+            <Route path="/events" element={<EventsPage />} />
+            <Route path="/events/favourites" element={<FavouriteEventsPage />} />
+            <Route path="/events/:eventId" element={<EventDetailPage />} />
+            <Route path="/admin/events" element={<AdminEventsPage />} />
+            <Route path="/admin/events/new" element={<EventEditorPage />} />
+            <Route path="/admin/events/:eventId/edit" element={<EventEditorPage />} />
           </Route>
           <Route element={<RequireBookingSession />}>
             <Route path="/rooms/:roomId/book" element={<StayDetailsPage />} />
