@@ -52,8 +52,9 @@
   align-items: center;
   justify-content: center;
   min-width: 112px;
-  height: 44px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 8px 16px;
+  text-align: center;
   border: 1px solid var(--bk-rule);
   border-radius: 6px;
   background: white;
@@ -131,6 +132,24 @@
   .bk-columns { grid-template-columns: 1fr; gap: 22px; }
 }
 @media (max-width: 580px) {
+  .bk-groups {
+    display: grid;
+    grid-template-columns: 1.4fr 1fr .7fr;
+    gap: 4px;
+  }
+  .bk-groups button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 14px;
+    text-wrap: balance;
+  }
+  .bk-groups span { margin-left: 0; }
+  .bk-select select { font-size: 16px; }
+  .bk-stay .bk-actions { width: 100%; }
+  .bk-stay .bk-button { flex: 1 1 auto; }
   .bk-intro h1 { font-size: 33px; line-height: 35px; }
   .bk-actions--form .bk-button--primary, .bk-notice .bk-button--primary { flex-basis: 100%; }
 }

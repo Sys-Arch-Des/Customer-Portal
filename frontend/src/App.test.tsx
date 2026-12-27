@@ -28,6 +28,14 @@ async function open(path: string) {
   await act(async () => root.render(<App />));
 }
 
+it('keeps the three stay destinations separate from guest account links', async () => {
+  await open('/');
+  const links = (label: string) => Array.from(document.querySelectorAll(`nav[aria-label="${label}"] a`),
+    link => link.getAttribute('href'));
+  expect(links('Main')).toEqual(['/search', '/bookings', '/reviews/me']);
+  expect(links('Account')).toEqual(['/login', '/register']);
+});
+
 it('restores the session before the first My Reviews request on a direct reload', async () => {
   vi.useFakeTimers();
   sessionStore.setRefreshToken('fixture-refresh');

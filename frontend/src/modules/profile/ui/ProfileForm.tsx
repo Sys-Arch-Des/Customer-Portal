@@ -11,7 +11,7 @@ const fields = [
   { name: 'phone', label: 'Phone', type: 'tel', autoComplete: 'tel', placeholder: '+84 912 345 678' },
   { name: 'birthday', label: 'Birthday', type: 'date', autoComplete: 'bday', placeholder: undefined },
   { name: 'passportNumber', label: 'Passport number (optional)', type: 'text', autoComplete: 'off',
-    placeholder: 'Leave empty to keep the saved number' },
+    placeholder: undefined },
 ] as const;
 
 /** CP-UI-12 Profile and avatar (CP-PROFILE-S01, M01, U01, U02). */
@@ -94,6 +94,7 @@ export function ProfileForm() {
 
           {fields.map(({ name, label, type, autoComplete, placeholder }) => {
             const error = fieldErrors[name];
+            const hint = name === 'passportNumber' ? 'passport-hint' : undefined;
             return (
               <div key={name}>
                 <label htmlFor={name}>{label}</label>
@@ -107,8 +108,9 @@ export function ProfileForm() {
                   onChange={(event) => edit(name, event.currentTarget.value)}
                   disabled={saving}
                   aria-invalid={Boolean(error)}
-                  aria-describedby={error ? name + '-error' : undefined}
+                  aria-describedby={error ? name + '-error' : hint}
                 />
+                {hint && <p id={hint} className="profile__hint">Leave empty to keep the saved number.</p>}
                 {error && <p className="profile__error" id={name + '-error'}>{error}</p>}
               </div>
             );
