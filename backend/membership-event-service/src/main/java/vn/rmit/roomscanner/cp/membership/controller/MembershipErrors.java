@@ -19,7 +19,7 @@ import vn.rmit.roomscanner.cp.membership.dto.Memberships.ErrorEnvelope;
 import vn.rmit.roomscanner.cp.membership.dto.Memberships.FieldError;
 
 // Error envelope of contract §1.2. Retryable 503 responses carry Retry-After: 10, as the Gateway does.
-@RestControllerAdvice(assignableTypes = {MembershipController.class, AdminEventController.class})
+@RestControllerAdvice(assignableTypes = {MembershipController.class, AdminEventController.class, EventController.class})
 public class MembershipErrors {
 
     private static final Logger log = LoggerFactory.getLogger(MembershipErrors.class);

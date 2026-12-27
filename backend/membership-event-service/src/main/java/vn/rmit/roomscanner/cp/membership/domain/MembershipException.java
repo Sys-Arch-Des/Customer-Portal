@@ -35,6 +35,11 @@ public class MembershipException extends RuntimeException {
         return new MembershipException(HttpStatus.NOT_FOUND, "EVENT_NOT_FOUND", "This event no longer exists.");
     }
 
+    public static MembershipException premiumRequired() {
+        return new MembershipException(HttpStatus.FORBIDDEN, "PREMIUM_REQUIRED",
+                "Regional events are for Premium customers.");
+    }
+
     public HttpStatus status() {
         return status;
     }

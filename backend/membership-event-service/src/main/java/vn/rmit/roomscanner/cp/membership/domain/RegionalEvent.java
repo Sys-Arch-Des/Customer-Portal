@@ -18,6 +18,11 @@ public record RegionalEvent(UUID eventId, String name, String description, Event
         return endDate.plusDays(1).atStartOfDay(city.zone()).toInstant().minusSeconds(1);
     }
 
+    // The two-month milestone of CP-EVENT-U03: an event on 12 April 2027 is due on 11 February 2027 (60 days).
+    public Instant suggestionsDueAt() {
+        return startDate.minusDays(60).atStartOfDay(city.zone()).toInstant();
+    }
+
     public boolean hasEndedAt(Instant now) {
         return now.isAfter(endsAt());
     }
