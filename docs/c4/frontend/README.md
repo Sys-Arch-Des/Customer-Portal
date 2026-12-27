@@ -2,6 +2,12 @@
 
 These three views replace the Milestone 1 frontend diagrams for [main at c283ac5](https://github.com/Sys-Arch-Des/Customer-Portal/tree/c283ac5fff75173a4b55ab20cf927b0d43049d83). The views follow the Assignment 1 palette and use Helvetica with Arial as a fallback. Green arrows point from callers to dependencies or follow the labelled event. Double arrows indicate two-way traffic. Purple lines show live updates in FE-1 and the dotted callback in FE-3. The orange dashed line shows payment callbacks. Dashed amber boxes mark planned integration work.
 
+## Edit the diagrams
+
+Download [RoomScanner-M2-58.drawio](RoomScanner-M2-58.drawio) and open it in draw.io with **File → Open from → Device**. Use the FE-1, FE-2 and FE-3 tabs to switch views. Double-click a shape or connector to change its text. Move a component to adjust its position while keeping its connections. The **Boundaries** layer holds the dashed frames separately from **Components and connectors**.
+
+The draw.io file is an independent editable copy. The Python renderer only writes the SVG previews. When changing the architecture, update the draw.io file and the view definitions in `render.py` together, then regenerate the SVGs.
+
 ## FE-1 · Frontend container
 
 ![Customer browser, Nginx, gateway, backend services and partner boundaries](containers.svg)
