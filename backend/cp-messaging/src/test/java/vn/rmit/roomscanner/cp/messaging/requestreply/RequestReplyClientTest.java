@@ -65,6 +65,15 @@ class RequestReplyClientTest {
     }
 
     @Test
+    void internalDeadlineEndsAfterOneSendEvenWhenPartnerRetriesAreEnabled() throws Exception {
+        var result = fastClient.requestOnce(vn.rmit.roomscanner.cp.messaging.InternalCalls.CHECKOUT,
+                "ord-1", new CreateBooking("ord-1"), BookingDecision.class, Duration.ofMillis(80))
+                .get(2, TimeUnit.SECONDS);
+        assertThat(result).isInstanceOf(RequestOutcome.Unknown.class);
+        assertThat(sent).hasSize(1);
+    }
+
+    @Test
     void replyOnFirstAttemptSettlesTheRequest() throws Exception {
         replyWhen = envelope -> true;
 

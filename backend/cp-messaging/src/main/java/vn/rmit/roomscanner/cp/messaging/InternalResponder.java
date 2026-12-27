@@ -1,12 +1,20 @@
 package vn.rmit.roomscanner.cp.messaging;
 
+import java.time.Instant;
 import java.util.Map;
 import java.util.function.Function;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import vn.rmit.roomscanner.cp.messaging.requestreply.EnvelopeSender;
 
-/** Read-only or idempotent handlers only. A failed reply publication must not acknowledge the request. */
+/** Read-only or idempotent handlers only. A failed reply send may be skipped by the listener error handler.
+ * Callers recover with the same business key. */
 public record InternalResponder(EnvelopeCodec codec, EnvelopeSender sender) {
+    private static final Logger log = LoggerFactory.getLogger(InternalResponder.class);
+
     public InternalCalls.Result ok(Object value) {
         return new InternalCalls.Result(200, codec.toTree(value));
     }
@@ -23,10 +31,19 @@ public record InternalResponder(EnvelopeCodec codec, EnvelopeSender sender) {
             return;
         }
         if (!op.requestType().equals(request.type())) return;
+        if (op == InternalCalls.CHECKOUT
+                && !request.timestamp().isAfter(Instant.now().minusSeconds(InternalCalls.PAYMENT_WAIT_SECONDS))) {
+            log.warn("Skipping expired checkout (correlationId {})", request.correlationId());
+            return;
+        }
         InternalCalls.Result result;
         try {
             result = action.apply(request.payload());
         } catch (RuntimeException unavailable) {
+            // Parser and gateway exception messages can include contact data or checkout URLs.
+            var diagnostic = new RuntimeException(unavailable.getClass().getName());
+            diagnostic.setStackTrace(unavailable.getStackTrace());
+            log.error("Internal {} failed (correlationId {})", op.id(), request.correlationId(), diagnostic);
             result = error(503, "TEMPORARILY_UNAVAILABLE", "Please retry this request.");
         }
         sender.send(op.replyTopic(), request.correlationId(),

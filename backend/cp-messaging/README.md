@@ -123,6 +123,10 @@ envelope and match the correlation ID. A successful transport carries
 | payment.checkout | Booking → Payment | 5 s | Keep attemptKey |
 | payment.refund | Booking → Payment | 5 s | Keep operationId |
 
+Internal calls send once. Payment consumes checkout on three threads for the
+three partitions and skips checkout requests at least five seconds old. Keep
+host clocks synchronized. Partner operations retain D1 retries.
+
 A timeout cancels the local wait only. A responder may already have committed.
 Reconcile or retry with the original business key. A new correlation ID alone
 does not protect a financial operation from duplication.

@@ -109,6 +109,18 @@ public final class RequestReplyClient implements AutoCloseable {
      */
     public <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
                                                             Class<T> replyDataType, String correlationId) {
+        return request(operation, key, payload, replyDataType, correlationId, policy);
+    }
+
+    /** Internal callers own recovery after their deadline. Do not resend at that deadline. */
+    public <T> CompletableFuture<RequestOutcome<T>> requestOnce(KafkaOperation operation, String key, Object payload,
+                                                                Class<T> replyDataType, Duration timeout) {
+        return request(operation, key, payload, replyDataType, UUID.randomUUID().toString(), new RetryPolicy(0, timeout));
+    }
+
+    private <T> CompletableFuture<RequestOutcome<T>> request(KafkaOperation operation, String key, Object payload,
+                                                             Class<T> replyDataType, String correlationId,
+                                                             RetryPolicy retry) {
         Objects.requireNonNull(operation, "operation");
         Objects.requireNonNull(key, "key (business ID)");
         Objects.requireNonNull(payload, "payload");
@@ -120,7 +132,7 @@ public final class RequestReplyClient implements AutoCloseable {
 
         KafkaEnvelope<JsonNode> first = KafkaEnvelope.request(operation.requestType(), correlationId,
                 codec.toTree(payload));
-        Attempt<T> request = new Attempt<>(operation, key, correlator.register(correlationId, operation.replyType()));
+        Attempt<T> request = new Attempt<>(operation, key, retry, correlator.register(correlationId, operation.replyType()));
         request.outcome.whenComplete((value, failure) -> {
             if (request.outcome.isCancelled() && correlator.forget(correlationId, request.reply)) {
                 request.reply.cancel(false);
@@ -169,7 +181,7 @@ public final class RequestReplyClient implements AutoCloseable {
         request.attemptsSent.set(envelope.attempt());
         try {
             workers.execute(() -> send(request.operation, request.key, envelope));
-            timer.schedule(() -> onTimeout(request, envelope), policy.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            timer.schedule(() -> onTimeout(request, envelope), request.retry.replyTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (RejectedExecutionException e) {
             // Shutting down: close() settles every outstanding request as UNKNOWN.
             if (correlator.forget(envelope.correlationId(), request.reply)) {
@@ -197,9 +209,9 @@ public final class RequestReplyClient implements AutoCloseable {
         if (request.reply.isDone()) {
             return;
         }
-        if (policy.canResend(envelope.attempt())) {
+        if (request.retry.canResend(envelope.attempt())) {
             log.info("{} attempt {} timed out after {} ms; resending (correlationId {})", request.operation.id(),
-                    envelope.attempt(), policy.replyTimeout().toMillis(), envelope.correlationId());
+                    envelope.attempt(), request.retry.replyTimeout().toMillis(), envelope.correlationId());
             publish(request, envelope.resend());
             return;
         }
@@ -238,13 +250,15 @@ public final class RequestReplyClient implements AutoCloseable {
     private final class Attempt<T> {
         final KafkaOperation operation;
         final String key;
+        final RetryPolicy retry;
         final CompletableFuture<KafkaEnvelope<JsonNode>> reply;
         final CompletableFuture<RequestOutcome<T>> outcome = new CompletableFuture<>();
         final AtomicInteger attemptsSent = new AtomicInteger();
 
-        Attempt(KafkaOperation operation, String key, CompletableFuture<KafkaEnvelope<JsonNode>> reply) {
+        Attempt(KafkaOperation operation, String key, RetryPolicy retry, CompletableFuture<KafkaEnvelope<JsonNode>> reply) {
             this.operation = operation;
             this.key = key;
+            this.retry = retry;
             this.reply = reply;
         }
 

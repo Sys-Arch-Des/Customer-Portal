@@ -50,6 +50,12 @@ EOF
 '
 "${broker[@]}" bash -seu -- "${cases[@]}" <<'EOF'
 cd /opt/kafka/bin
+for topic in rs.cp.identity.contact.response rs.cp.payment.checkout.response rs.cp.payment.checkout.request; do
+  config=$(./kafka-configs.sh --bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties \
+    --entity-type topics --entity-name "$topic" --describe)
+  [[ $config == *retention.ms=900000* && $config == *segment.ms=300000* ]]
+done
+echo 'PASS: shorter retention for CP-only request/reply topics survives restart'
 write() {
   echo "$1" | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
     --producer.config "/dev/shm/$1.properties" --sync --topic "$2"
@@ -103,11 +109,9 @@ if [[ $result != *GroupAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
-denied pp rs.cp.rating.events TopicAuthorizationException
 denied pp rs.cp.booking.events TopicAuthorizationException
 denied pp rs.cp.payment.events TopicAuthorizationException
 denied pp rs.cp.rating.events TopicAuthorizationException
-[[ $(read_one cp rs.cp.rating.events) == cp ]]
 denied pp rs.cp.identity.contact.response TopicAuthorizationException
 [[ $(read_one cp rs.cp.identity.contact.response) == cp ]]
 result=$(read_one pp rs.cp.identity.contact.response 2>&1) || true

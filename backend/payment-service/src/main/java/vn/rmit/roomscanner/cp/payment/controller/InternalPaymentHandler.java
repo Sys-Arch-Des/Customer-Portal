@@ -43,7 +43,7 @@ public class InternalPaymentHandler {
         return refunds.refund(paymentId, request);
     }
 
-    @KafkaListener(topics = "rs.cp.payment.checkout.request", groupId = "rs.cp.payment.internal",
+    @KafkaListener(topics = "rs.cp.payment.checkout.request", concurrency = "3", groupId = "rs.cp.payment.internal",
             autoStartup = "${cp.internal.enabled:true}")
     public void onCheckout(String raw) {
         rpc.handle(raw, InternalCalls.CHECKOUT, body -> {

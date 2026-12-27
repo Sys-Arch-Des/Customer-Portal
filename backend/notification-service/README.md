@@ -49,7 +49,7 @@ and listed by HTTP-14. The confirmation email is sent in the background.
 
 ## Confirmation email
 
-- The address is read from Identity when the email is sent (Kafka `rs.cp.identity.contact.request`). It is never stored here.
+- The address is read from Identity when the email is sent (Kafka `rs.cp.identity.contact.request`). Notification does not persist it in its database. The Kafka reply contains the address until broker cleanup.
 - A temporary failure of Identity or the mail provider is retried after 10 seconds, 1 minute and 5 minutes. Then the
   row becomes `FAILED` with a `failure_reason`. An unknown customer or a refused request fails at once.
 - A failed email never changes the booking or the in-app notification.

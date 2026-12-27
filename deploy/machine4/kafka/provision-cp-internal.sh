@@ -17,6 +17,11 @@ args=()
 for topic in "${topics[@]}"; do
   ./kafka-topics.sh "${admin[@]}" --create --if-not-exists --topic "$topic" --partitions 3 \
     --replication-factor 1 --config retention.ms=259200000 --config retention.bytes=1073741824
+  # --if-not-exists leaves old settings untouched. Apply to exactly these CP-only pairs on upgrades too.
+  if [[ $topic == *.request || $topic == *.response ]]; then
+    ./kafka-configs.sh "${admin[@]}" --entity-type topics --entity-name "$topic" --alter \
+      --add-config retention.ms=900000,segment.ms=300000
+  fi
   args+=(--topic "$topic")
 done
 ./kafka-acls.sh "${admin[@]}" --add --allow-principal User:cp --operation Write --operation Read \

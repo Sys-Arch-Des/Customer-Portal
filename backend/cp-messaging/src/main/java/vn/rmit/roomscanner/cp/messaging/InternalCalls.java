@@ -1,7 +1,8 @@
 package vn.rmit.roomscanner.cp.messaging;
 
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,7 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 
 /** CP-only operations. HTTP status is retained for callers translating definitive domain refusals. */
 public interface InternalCalls {
+    int PAYMENT_WAIT_SECONDS = 5;
     KafkaOperation CONTACT = operation("identity.contact");
     KafkaOperation QUOTE = operation("booking.quote");
     KafkaOperation ORDER = operation("booking.order");
@@ -43,8 +45,8 @@ public interface InternalCalls {
 
     static InternalCalls kafka(RequestReplyClient client) {
         return (op, key, payload) -> {
-            int seconds = op == CHECKOUT || op == REFUND ? 5 : 2;
-            var future = client.request(op, key, payload, Result.class);
+            int seconds = op == CHECKOUT || op == REFUND ? PAYMENT_WAIT_SECONDS : 2;
+            var future = client.requestOnce(op, key, payload, Result.class, Duration.ofSeconds(seconds));
             try {
                 if (future.get(seconds, TimeUnit.SECONDS) instanceof RequestOutcome.Success<Result> ok
                         && ok.data() != null && ok.data().status() >= 200) return ok.data();
