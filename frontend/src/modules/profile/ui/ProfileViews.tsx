@@ -140,7 +140,7 @@ export function EditProfile({ profile, form }: {
         {problem && <div className="bk-problem" role="alert">{problem}</div>}
         <div className="bk-actions bk-actions--form">
           <Action type="submit" primary loading={saving}>{saving ? 'Saving…' : 'Save changes'}</Action>
-          <ActionLink to="/profile">Cancel</ActionLink>
+          {!saving && <ActionLink to="/profile">Cancel</ActionLink>}
         </div>
       </form>
       <Notice title="Country of residence">

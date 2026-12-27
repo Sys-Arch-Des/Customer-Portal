@@ -18,7 +18,7 @@ const profile = {
 };
 let saved: typeof profile;
 let root: Root;
-let routes: Record<string, (body: unknown) => Response>;
+let routes: Record<string, (body: unknown) => Response | Promise<Response>>;
 
 const result = (data: unknown, status = 200) => Response.json({ data }, { status });
 const failure = (status: number, code: string, fieldErrors?: { field: string; message: string }[]) =>
@@ -189,6 +189,37 @@ it('keeps the input when a field is wrong, and cancels without saving', async ()
 
   await press('Cancel');
   expect(rows()).toContain('Phone+84912345678');
+});
+
+it('hides Cancel while the changes are being saved and shows it again after a failure', async () => {
+  // Answers the PATCH only when the test calls it
+  let answer!: (response: Response) => void;
+  const delayed = () => new Promise<Response>(resolve => { answer = resolve; });
+  const cancel = () => [...document.querySelectorAll('main a')].find(link => link.textContent === 'Cancel');
+  const release = async (response: Response) => {
+    await act(async () => answer(response));
+    await wait();
+  };
+  routes['PATCH /api/v1/customers/me'] = delayed;
+ 
+  await open('/profile/edit');
+  await fill('displayName', 'Binh Tran');
+  await press('Save changes');
+  expect(cancel()).toBeUndefined();
+  await release(failure(503, 'SERVICE_UNAVAILABLE'));
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe('We couldn’t save your changes. Try again.');
+  expect(cancel()).toBeDefined();
+  expect(input('displayName').value).toBe('Binh Tran');
+ 
+  await press('Save changes');
+  expect(cancel()).toBeUndefined();
+  expect(title()).toBe('Edit profile');
+  const loads = sent('GET', '/api/v1/customers/me').length;
+  saved = { ...saved, displayName: 'Binh Tran' };
+  await release(result(saved));
+  expect(title()).toBe('My profile');
+  expect(sent('GET', '/api/v1/customers/me')).toHaveLength(loads + 1);
+  expect(rows()).toContain('NameBinh Tran');
 });
 
 it('previews a square crop and uploads only after Save photo', async () => {
