@@ -67,11 +67,11 @@ function validDate(date: string) {
 export const MAX_NIGHTS = 30;
 
 /**
- * Today's date (YYYY-MM-DD) where the properties are. VN and TH are both UTC+7, so the customer's own time zone
- * does not decide which check-in dates are in the past (M2-67). Tests replace `clock.today`.
+ * Reject only dates already past in all supported VN/US cities (D27).
+ * PP-08 checks the actual property zone before granting a hold.
  */
 export const clock = {
-  today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date()),
+  today: () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' }).format(new Date()),
 };
 
 /** The day after `date` (YYYY-MM-DD), for the check-out `min`. */

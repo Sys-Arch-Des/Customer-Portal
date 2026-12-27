@@ -31,8 +31,8 @@ public record SearchCriteria(
 
     /** CP contract D25 (PP v0.6.2). */
     public static final int MAX_NIGHTS = 30;
-    /** VN and TH properties are both UTC+7, so one zone gives the property's "today" (M2-67). */
-    public static final java.time.ZoneId PROPERTY_ZONE = java.time.ZoneId.of("Asia/Ho_Chi_Minh");
+    /** Los Angeles rolls over last among supported VN/US cities. PP-08 checks the exact property date. */
+    public static final java.time.ZoneId PROPERTY_ZONE = java.time.ZoneId.of("America/Los_Angeles");
 
     private static final Set<String> ROOM_TYPES = Set.of("BUNK_BED", "SINGLE_TWIN_BED", "DOUBLE_BED");
     private static final Set<String> CATEGORIES = Set.of("RESORT", "HOTEL", "MOTEL_HOSTEL", "HOMESTAY");

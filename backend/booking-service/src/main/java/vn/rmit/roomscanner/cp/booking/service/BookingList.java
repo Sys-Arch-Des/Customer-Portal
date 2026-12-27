@@ -19,7 +19,7 @@ import vn.rmit.roomscanner.cp.booking.repository.OrderRepository.Stay;
 @Service
 public class BookingList {
     private static final Logger log = LoggerFactory.getLogger(BookingList.class);
-    // Both M2 property countries (VN and TH) use UTC+7.
+    // Legacy fallback only. Prefer the property zone from PP.
     private static final ZoneId DEFAULT_PROPERTY_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
 
     public record Page(List<Item> items, UUID nextCursor) {}
