@@ -25,7 +25,17 @@ const review = {
 const total = { amount: 4500, currency: 'USD' };
 const expiresAt = '2027-01-10T01:10:00Z';
 const customerId = 'c1';
+const event = {
+  eventId: 'e1', name: 'Da Lat Flower Festival', description: 'Flower displays in the city centre.',
+  city: 'dalat', cityName: 'Da Lat', province: 'Lam Dong', country: 'VN', venue: 'Flower Park',
+  startDate: '2027-01-18', endDate: '2027-01-20',
+};
+const favourite = { ...event, isFavourite: true };
 const responses = {
+  events: { items: [favourite] },
+  'events/e1': favourite,
+  'admin/events': { items: [{ ...event, endsAt: '2027-01-20T17:00:00Z', favouriteCount: 1 }] },
+  'admin/events/cities': { items: [{ code: event.city, name: event.cityName, country: event.country }] },
   'auth/refresh': { accessToken: 'fixture', accessTokenExpiresAt: expiresAt },
   'customers/me': { customerId, email: 'an@example.com', phone: '+84901234567',
     birthday: '1998-01-01', countryOfResidence: 'VN' },
@@ -84,6 +94,9 @@ try {
           if (el.getBoundingClientRect().height < 44) problems.push('small target ' + el.textContent);
         }
         if (innerWidth <= 580) {
+          for (const link of document.querySelectorAll('.stay-header nav a')) {
+            if (link.scrollWidth > link.clientWidth) problems.push('overflowing tab ' + link.textContent);
+          }
           for (const star of document.querySelectorAll('.review-category [role=radio]')) {
             if (star.offsetWidth < 44 || star.offsetHeight < 44) problems.push('small rating target');
           }
@@ -121,6 +134,11 @@ try {
       assert.equal(await page.locator('input[type=file]').evaluate(el => el === document.activeElement), true);
       assert.equal(await page.locator('#passportNumber').getAttribute('aria-describedby'), 'passport-hint');
       await page.locator('#passport-hint').waitFor();
+      await page.locator('#passportNumber').fill('invalid!');
+      await page.locator('.profile__save').click();
+      await page.locator('#passportNumber-error').waitFor();
+      assert.equal(await page.locator('#passportNumber').getAttribute('aria-describedby'),
+        'passportNumber-error passport-hint');
     }
   }
   await page.getByRole('button', { name: /Not Reviewed/ }).click();
@@ -169,6 +187,17 @@ try {
   await page.goto('/membership');
   await page.locator('.stay-premium').waitFor({ state: 'visible' });
   await check('membership-active', '.bk-details');
+  for (const [name, url, selector] of [
+    ['events', '/events', '.ev-list a[href="/events/e1"]'],
+    ['favourites', '/events/favourites', '.ev-list a[href="/events/e1"]'],
+    ['event-detail', '/events/e1', '.ev-description'],
+    ['admin-events', '/admin/events', '.ev-list a[href="/admin/events/e1/edit"]'],
+    ['event-create', '/admin/events/new', '.ev-form'],
+    ['event-edit', '/admin/events/e1/edit', '.ev-form'],
+  ]) {
+    await page.goto(url);
+    await check(name, selector);
+  }
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

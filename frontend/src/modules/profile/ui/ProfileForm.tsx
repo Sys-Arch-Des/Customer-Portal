@@ -108,7 +108,7 @@ export function ProfileForm() {
                   onChange={(event) => edit(name, event.currentTarget.value)}
                   disabled={saving}
                   aria-invalid={Boolean(error)}
-                  aria-describedby={error ? name + '-error' : hint}
+                  aria-describedby={[error && name + '-error', hint].filter(Boolean).join(' ') || undefined}
                 />
                 {hint && <p id={hint} className="profile__hint">Leave empty to keep the saved number.</p>}
                 {error && <p className="profile__error" id={name + '-error'}>{error}</p>}

@@ -176,7 +176,7 @@
     gap: 0;
     z-index: 1;
   }
-  .stay-header nav a { flex: 1; height: 100%; }
+  .stay-header nav a { flex: 1 1 auto; height: 100%; }
   .stay-search fieldset span { padding: 9px 12px; font-size: 14px; }
   .stay-search input:not([type=checkbox]) { font-size: 16px; }
   .stay-search .stay-action { min-height: 44px; }
