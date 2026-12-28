@@ -1,0 +1,19 @@
+name: Test Machine 5
+on:
+  pull_request:
+    paths:
+      - 'deploy/machine5/**'
+      - '.github/workflows/machine5-*.yml'
+permissions:
+  contents: read
+jobs:
+  machine5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check region and creation guards with a stub AWS CLI
+        shell: pwsh
+        run: ./deploy/machine5/test-prepare.ps1
+      - name: Verify the private database, TLS, SCRAM, topic ACLs and persistence
+        run: bash deploy/machine5/test-infra.sh

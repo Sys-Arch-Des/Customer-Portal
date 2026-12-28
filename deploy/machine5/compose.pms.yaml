@@ -1,0 +1,22 @@
+# Deployment interface for the reviewed PMS application. Omit this overlay until an image exists.
+services:
+  pms:
+    image: ${PMS_IMAGE:?set the approved PMS image reference}
+    deploy:
+      replicas: 2
+    restart: unless-stopped
+    depends_on:
+      kafka: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    environment:
+      PMS_KAFKA_CONFIG: /run/secrets/pms_client
+      PMS_KAFKA_GROUP: pms.router
+      PMS_DATABASE_URL: jdbc:postgresql://postgres:5432/pms
+      PMS_DATABASE_USER: pms_app
+      PMS_DATABASE_PASSWORD_FILE: /run/secrets/db_app
+    secrets: [db_app, pms_client, machine5_ca]
+secrets:
+  pms_client:
+    file: ./runtime/pms.properties
+  machine5_ca:
+    file: ./runtime/broker/ca.crt

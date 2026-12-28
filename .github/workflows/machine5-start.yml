@@ -1,0 +1,35 @@
+name: Start Machine 5
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency: machine5-start
+
+jobs:
+  start:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      AWS_REGION: ap-southeast-1
+      INSTANCE_ID: ${{ vars.MACHINE5_INSTANCE_ID }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.MACHINE5_START_ROLE_ARN }}
+          aws-region: ap-southeast-1
+      - name: Start only the configured PMS host
+        run: |
+          set -euo pipefail
+          [[ "$INSTANCE_ID" =~ ^i-[0-9a-f]{17}$ ]]
+          name=$(aws ec2 describe-instances --instance-ids "$INSTANCE_ID" \
+            --query "Reservations[0].Instances[0].Tags[?Key=='Name'].Value | [0]" --output text)
+          [[ "$name" == rs-sq7-machine5 ]]
+          aws ec2 start-instances --instance-ids "$INSTANCE_ID"
+          aws ec2 wait instance-running --instance-ids "$INSTANCE_ID"
+          aws ec2 wait instance-status-ok --instance-ids "$INSTANCE_ID"
+          echo 'Machine 5 passed EC2 status checks. Verify the tailnet and Kafka separately.' >> "$GITHUB_STEP_SUMMARY"

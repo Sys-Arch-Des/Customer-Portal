@@ -1,0 +1,4 @@
+runtime/
+*.p12
+*.key
+*.properties.local
