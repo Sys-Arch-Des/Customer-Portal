@@ -21,8 +21,10 @@ shows a booking payment (M2-42) or a Premium payment (M2-35), based on the `busi
 
 `cp.payment.providers.<code>` lists purposes, currencies, countries, capabilities and minimum totals. A
 combination is offered only when the entry is enabled and its adapter has credentials, so HTTP-28 never lists what
-checkout would refuse. The PayPal entry offers `BOOKING` and `MEMBERSHIP` in USD for VN and TH, with capability
-`PAY_NOW` only: `AUTHORIZE`, `CAPTURE`, `REFUND` and `PAYOUT` are added together with the code that runs them.
+checkout would refuse. The PayPal entry offers `BOOKING` and `MEMBERSHIP` in USD for VN and US with `PAY_NOW`.
+HTTP-28 accepts an optional, case-insensitive two-letter `country` filter. An explicit `country=TH` returns
+an empty list with `COUNTRY_NOT_SUPPORTED`. Omitting the filter skips country matching, including for customers
+who kept a legacy TH profile. Payment does not infer this filter from Identity.
 For BOOKING, HTTP-28 takes `quoteId` and reads that quote's total, currency and hold from Booking
 (`GET /internal/v1/booking-quotes/{quoteId}?customerId=`, Eureka `booking-service`, 2 s timeout), never from the
 browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_EXPIRED`; Booking unavailable:

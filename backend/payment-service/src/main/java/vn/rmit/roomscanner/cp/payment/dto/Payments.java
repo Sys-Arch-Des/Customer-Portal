@@ -35,8 +35,9 @@ public final class Payments {
     }
 
     /**
-     * HTTP-28 {@code data}. {@code unavailableReason} is {@code AMOUNT_BELOW_MINIMUM} or
-     * {@code CURRENCY_NOT_SUPPORTED} when {@code items} is empty for that reason, otherwise null.
+     * HTTP-28 {@code data}. An empty list can report {@code COUNTRY_NOT_SUPPORTED},
+     * {@code CURRENCY_NOT_SUPPORTED} or {@code AMOUNT_BELOW_MINIMUM}, in that order.
+     * The reason is null when providers are available or none is configured for the purpose.
      */
     public record ProviderList(List<AdapterRegistry.Option> items, String unavailableReason) {
     }
