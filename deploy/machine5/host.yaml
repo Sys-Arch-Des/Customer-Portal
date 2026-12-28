@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: '2010-09-09'
-Description: RoomScanner Machine 5 - Team 14 PMS host in Singapore
+Description: RoomScanner Machine 5 - Team 14 PMS host in Mumbai
 Parameters:
   VpcId:
     Type: AWS::EC2::VPC::Id
@@ -8,17 +8,51 @@ Parameters:
     Description: Public subnet in VpcId with outbound Internet access
   SsmInstanceProfile:
     Type: String
-    AllowedPattern: '[A-Za-z0-9_+=,.@-]{1,128}'
-    Description: Existing EC2 instance profile for Systems Manager, with no application access
+    Default: ''
+    AllowedPattern: '[A-Za-z0-9_+=,.@-]{0,128}'
+    Description: Optional existing EC2 instance profile for Systems Manager. Leave empty to create a dedicated profile.
   UbuntuImage:
     Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
     Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
 Rules:
-  SingaporeOnly:
+  MumbaiOnly:
     Assertions:
-      - Assert: !Equals [!Ref 'AWS::Region', ap-southeast-1]
-        AssertDescription: Machine 5 is restricted to Singapore
+      - Assert: !Equals [!Ref 'AWS::Region', ap-south-1]
+        AssertDescription: Machine 5 is restricted to Mumbai
+Conditions:
+  CreateProfile: !Equals [!Ref SsmInstanceProfile, '']
 Resources:
+  HostRole:
+    Type: AWS::IAM::Role
+    Condition: CreateProfile
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Machine5SSMChannels
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: ap-south-1
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: CreateProfile
+    Properties:
+      Roles: [!Ref HostRole]
   Machine5Group:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -31,8 +65,8 @@ Resources:
     Type: AWS::EC2::Instance
     Properties:
       ImageId: !Ref UbuntuImage
-      InstanceType: t3.large
-      IamInstanceProfile: !Ref SsmInstanceProfile
+      InstanceType: m7i-flex.large
+      IamInstanceProfile: !If [CreateProfile, !Ref HostProfile, !Ref SsmInstanceProfile]
       MetadataOptions:
         HttpTokens: required
         HttpPutResponseHopLimit: 1

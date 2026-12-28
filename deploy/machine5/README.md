@@ -1,13 +1,13 @@
-# Machine 5 on AWS Singapore
+# Machine 5 on AWS Mumbai
 
 Team 14's proposed PMS infrastructure for [M2-28](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
-The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3–5 and 14.
+The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3â€“5 and 14.
 **D-01 still names Squad 1 as host.** Record Team 14's takeover and D-03 access decision on #52 before treating this as an agreed shared endpoint.
 
 | Boundary | Configuration |
 | --- | --- |
-| Host | One Ubuntu 24.04 EC2 t3.large, encrypted 30 GiB gp3 root disk in ap-southeast-1. No inbound security group rules. The public address provides outbound access. Administration uses Systems Manager. |
-| Machine 5 | Tailscale MagicDNS `machine5:9094` → raw TCP forward to host loopback 19094 → KRaft SASL_SSL with SCRAM-SHA-512. PostgreSQL 16 has no host port. |
+| Host | One Ubuntu 24.04 EC2 m7i-flex.large, encrypted 30 GiB gp3 root disk in ap-south-1. No inbound security group rules. The public address provides outbound access. Administration uses Systems Manager. |
+| Machine 5 | Tailscale MagicDNS `machine5:9094` â†’ raw TCP forward to host loopback 19094 â†’ KRaft SASL_SSL with SCRAM-SHA-512. PostgreSQL 16 has no host port. |
 | Machine 4 | Existing Team 13 direct traffic and `SQUAD_PP` stay on Machine 4. No bridging to any other broker, PMS or Machine 5. No Team 13 PMS account. |
 | Applications | The base stack runs the broker and database. The optional overlay defines two PMS replicas in group `pms.router`. A compatible reviewed application image is still required. |
 
@@ -16,20 +16,19 @@ The technical baseline is the [24 December Squad 1 agreement](https://github.com
 In PowerShell from the repository root, use an authorized AWS profile. These commands do not create resources.
 
 ```powershell
-aws sts get-caller-identity --region ap-southeast-1
+aws sts get-caller-identity --region ap-south-1
 ./deploy/machine5/test-prepare.ps1
 $params = @{
-    VpcId = '<Singapore VPC ID>'
+    VpcId = '<Mumbai VPC ID>'
     SubnetId = '<public subnet in that VPC>'
-    SsmInstanceProfile = '<existing EC2 profile with AmazonSSMManagedInstanceCore>'
 }
 ./deploy/machine5/prepare.ps1 @params
 ```
 
-An organization policy deny requires the AWS administrator to allow the deployment or provide an authorized account.
-The preflight checks existing instances, the subnet and the template. Also verify an internet gateway route, outbound DNS/HTTPS, the SSM profile trust and permission to pass that profile to EC2. Account login alone does not cover these checks.
+By default the stack creates a dedicated EC2 role and instance profile for Systems Manager registration and messaging in Mumbai. It cannot read Parameter Store or application data. To use an existing approved profile instead, set `$params.SsmInstanceProfile` before preflight.
+The preflight checks existing instances, the subnet and the template. Also verify an internet gateway route, outbound DNS/HTTPS, permission to create the role and instance profile or use an existing one, and permission to pass the role to EC2. Account login alone does not cover these checks.
 
-Only after cost approval, add `-Create` to the last command. It submits a new CloudFormation stack named `rs-sq7-machine5` in Singapore. Wait for CREATE_COMPLETE and check the instance ID in Outputs. The script never updates an existing stack or switches the local AWS region.
+The Mumbai account requires a Free Tier–eligible instance and AMI. Confirm eligibility and remaining credits at launch. Compute, disk and public IPv4 usage can incur charges even when a type is eligible. Only after cost approval, add `-Create` to the last command. It submits a new CloudFormation stack named `rs-sq7-machine5` in Mumbai. Wait for CREATE_COMPLETE and check the instance ID in Outputs. The script never updates an existing stack or switches the local AWS region.
 
 ## Enroll only the new VM
 
@@ -47,6 +46,8 @@ sudo install -d -m 0750 /opt/machine5
 sudo cp -a /opt/machine5-src/deploy/machine5/. /opt/machine5/
 sudo bash -c 'cd /opt/machine5 && bash init.sh && bash up.sh && docker compose ps'
 ```
+
+For staging before the tailnet administrator grants access, run `sudo bash private.sh` from the installation directory after initialization. This starts the private broker and database and provisions the ACLs. It does not enroll the host or configure forwarding. `sudo bash verify-host.sh` checks both services without producing test events. Once the node is authorized, run `sudo bash up.sh` to enable forwarding.
 
 Run `init.sh` once on a fresh installation only. It generates credentials, cluster ID and a private issuer for the `machine5` certificate. Back up `runtime/` securely with the database and broker volumes. Remove the CA signing key from the host to secure offline storage after backup. The broker mounts only its own directory. Plan certificate renewal before day 365. Never commit this directory.
 

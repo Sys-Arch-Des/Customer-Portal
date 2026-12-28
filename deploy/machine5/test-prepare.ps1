@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $stub = @{mode='ok'; creates=0}
 function aws {
-    if ($args[0] -ne '--region' -or $args[1] -ne 'ap-southeast-1') {
+    if ($args[0] -ne '--region' -or $args[1] -ne 'ap-south-1') {
         throw 'Unexpected region'
     }
     $global:LASTEXITCODE = 0
@@ -17,6 +17,12 @@ function aws {
             if ($args -notcontains 'ParameterKey=SubnetId,ParameterValue=subnet-abcd') {
                 throw 'Missing subnet'
             }
+            if ($args -notcontains 'CAPABILITY_IAM') { throw 'Missing IAM acknowledgement' }
+            $profile = @($args | Where-Object { $_ -like 'ParameterKey=SsmInstanceProfile,*' })
+            if ($stub.creates -eq 0 -and $profile -notcontains 'ParameterKey=SsmInstanceProfile,ParameterValue=test') {
+                throw 'Expected the supplied profile'
+            }
+            if ($stub.creates -eq 1 -and $profile.Count) { throw 'Expected stack-managed profile' }
             $stub.creates++
         }
         default { throw "Unexpected AWS command $($args[4])" }
@@ -37,4 +43,7 @@ $stub.mode = 'ok'
 $params.VpcId = 'vpc-1234'
 & "$PSScriptRoot/prepare.ps1" @params -Create
 if ($stub.creates -ne 1) { throw 'Expected one simulated creation' }
+$params.Remove('SsmInstanceProfile')
+& "$PSScriptRoot/prepare.ps1" @params -Create
+if ($stub.creates -ne 2) { throw 'Expected a stack-managed profile creation test' }
 Write-Output 'Machine 5 offline AWS checks passed'

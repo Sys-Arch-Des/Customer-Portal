@@ -4,14 +4,14 @@
     {
       "Effect": "Allow",
       "Action": "ec2:StartInstances",
-      "Resource": "arn:aws:ec2:ap-southeast-1:ACCOUNT_ID:instance/INSTANCE_ID",
+      "Resource": "arn:aws:ec2:ap-south-1:ACCOUNT_ID:instance/INSTANCE_ID",
       "Condition": {"StringEquals": {"ec2:ResourceTag/Name": "rs-sq7-machine5"}}
     },
     {
       "Effect": "Allow",
       "Action": ["ec2:DescribeInstances", "ec2:DescribeInstanceStatus"],
       "Resource": "*",
-      "Condition": {"StringEquals": {"aws:RequestedRegion": "ap-southeast-1"}}
+      "Condition": {"StringEquals": {"aws:RequestedRegion": "ap-south-1"}}
     }
   ]
 }

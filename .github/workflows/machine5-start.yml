@@ -15,13 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      AWS_REGION: ap-southeast-1
+      AWS_REGION: ap-south-1
       INSTANCE_ID: ${{ vars.MACHINE5_INSTANCE_ID }}
     steps:
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ vars.MACHINE5_START_ROLE_ARN }}
-          aws-region: ap-southeast-1
+          aws-region: ap-south-1
       - name: Start only the configured PMS host
         run: |
           set -euo pipefail

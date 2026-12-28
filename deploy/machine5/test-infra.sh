@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="machine5-test-$(openssl rand -hex 6 | tr -d '\r')"
-cp -r init.sh compose.yaml kafka postgres "$work/"
+cp -r init.sh verify-host.sh compose.yaml kafka postgres "$work/"
 cd "$work"
 export COMPOSE_FILE=compose.yaml
 trap 'docker compose down -v; rm -rf "$work"' EXIT
@@ -17,8 +17,7 @@ for principal in pms platform-14; do
   "${broker[@]}" bash /machine5/provision.sh "$principal" < "runtime/$principal"
 done
 docker compose up -d --force-recreate --wait --wait-timeout 180
-docker compose exec -T postgres psql -X -U postgres -d pms -Atc \
-  "SELECT count(*) FROM pg_tables WHERE schemaname='public'" | grep -Fx 6
+bash verify-host.sh
 for principal in pms platform-14; do
   sed 's|/run/secrets/machine5_ca|/run/broker/ca.crt|' "runtime/$principal.properties" |
     "${broker[@]}" bash -c 'umask 077; cat > "/dev/shm/$1.properties"' -- "$principal"
