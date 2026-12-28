@@ -9,13 +9,13 @@
 </defs><rect width="100%" height="100%" fill="white"/>
 <text x="18" y="36" font-size="24" font-weight="700" fill="#1c3029" text-anchor="start">RoomScanner Customer Portal - Frontend Container Diagram</text>
 <text x="18" y="65" font-size="17" font-weight="400" fill="#65499a" text-anchor="start">C4 Level 2 · React SPA, API Gateway and the systems the browser talks to</text>
-<text x="1820" y="64" font-size="14" font-weight="400" fill="#526658" text-anchor="end">M2-58  ·  c283ac5</text>
+<text x="1820" y="64" font-size="14" font-weight="400" fill="#526658" text-anchor="end">M2-58  ·  7c7a3b1</text>
 <rect x="14" y="240" width="1412" height="1108" fill="#fafbf6" stroke="#b3c9a0" stroke-width="1.3" stroke-dasharray="7 5"/>
 <text x="30" y="266" font-size="15" font-weight="700" fill="#456a4f" text-anchor="start">CUSTOMER PORTAL (CP)</text>
 <text x="30" y="286" font-size="13" font-weight="400" fill="#456a4f" text-anchor="start">Software system boundary</text>
-<g id="user" class="node"><title>Customer / Guest</title>
+<g id="user" class="node"><title>Customer / Guest / Admin</title>
 <rect x="582" y="96" width="316" height="108" rx="38" fill="#305548" stroke="#254437" stroke-width="1.2"/>
-<text x="740" y="136" font-size="18" font-weight="700" fill="white" text-anchor="middle">Customer / Guest</text>
+<text x="740" y="136" font-size="18" font-weight="700" fill="white" text-anchor="middle">Customer / Guest / Admin</text>
 <text x="740" y="156" font-size="14" font-weight="400" fill="white" text-anchor="middle">[Person]</text>
 <text x="740" y="177" font-size="15" font-weight="400" fill="white" text-anchor="middle">Uses the portal in a browser</text>
 </g>
@@ -23,7 +23,7 @@
 <rect x="450" y="310" width="580" height="176" rx="4" fill="#dfeccf" stroke="#79a14f" stroke-width="1.2"/>
 <text x="740" y="354" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Frontend SPA</text>
 <text x="740" y="374" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Container · React + TypeScript · Browser]</text>
-<text x="740" y="395" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">React Router composes account, search, booking and review pages.</text>
+<text x="740" y="395" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Account, search, booking, reviews, membership and events</text>
 <text x="740" y="415" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Feature UI → hooks → services → shared HTTP client</text>
 <text x="740" y="435" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">SessionProvider keeps the access JWE in memory.</text>
 <text x="740" y="455" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Headless controls supply input behaviour and accessibility.</text>
@@ -39,8 +39,8 @@
 <text x="52" y="359" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">STOMP CONNECT uses the current access JWE.</text>
 <text x="52" y="379" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">A push on /user/queue/booking-updates or</text>
 <text x="52" y="399" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">a reconnect triggers fresh HTTP reads.</text>
-<text x="52" y="419" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">A PayPal return opens /payments/:paymentId.</text>
-<text x="52" y="439" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">HTTP-29 verifies status before the UI shows it.</text>
+<text x="52" y="419" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Payment sends a 303 to /payments/:paymentId.</text>
+<text x="52" y="439" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">HTTP-29 checks booking or Premium status.</text>
 <g id="session" class="node"><title>Session store</title>
 <rect x="46" y="547" width="350" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
 <text x="221" y="579" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Session store</text>
@@ -87,12 +87,6 @@
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
 <text x="844" y="743" font-size="14" font-weight="400" fill="#432f79" text-anchor="middle">Upgrades /ws</text>
 </g></g>
-<g id="google" class="node"><title>Google Sign-In</title>
-<rect x="1510" y="249" width="310" height="112" rx="4" fill="#ecefed" stroke="#acbbb2" stroke-width="1.2"/>
-<text x="1665" y="291" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Google Sign-In</text>
-<text x="1665" y="311" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[External system]</text>
-<text x="1665" y="332" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Optional sign-in and browser callback</text>
-</g>
 <g id="cdn" class="node"><title>Cloudinary</title>
 <rect x="1510" y="434" width="310" height="112" rx="4" fill="#ecefed" stroke="#acbbb2" stroke-width="1.2"/>
 <text x="1665" y="476" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Cloudinary</text>
@@ -111,11 +105,35 @@
 <text x="1665" y="1142" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Partner system · Squad 7]</text>
 <text x="1665" y="1163" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Rooms, outcomes and rating queries</text>
 </g>
-<g class="edge"><title>spa ↔ google · Redirects to Google and back|[HTTPS, browser]</title>
-<path d="M1030,341 L1510,305" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
+<g id="google" class="node"><title>Google Sign-In</title>
+<rect x="46" y="96" width="310" height="108" rx="4" fill="#ecefed" stroke="#acbbb2" stroke-width="1.2"/>
+<text x="201" y="136" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Google Sign-In</text>
+<text x="201" y="156" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[External system]</text>
+<text x="201" y="177" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Optional sign-in and browser callback</text>
+</g>
+<g class="edge"><title>spa ↔ google · Google sign-in and return|[HTTPS, browser]</title>
+<path d="M450,341 L436,341 Q426,341 426,331 L426,160 Q426,150 416,150 L356,150" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
-<text x="1264" y="319" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Redirects to Google and back</text>
-<text x="1264" y="335" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS, browser]</text>
+<text x="465" y="209" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Google sign-in and return</text>
+<text x="465" y="225" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS, browser]</text>
+</g></g>
+<g id="identity" class="node"><title>Identity</title>
+<rect x="46" y="786" width="200" height="108" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
+<text x="146" y="816" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Identity</text>
+<text x="146" y="836" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Container · Spring Boot]</text>
+<text x="146" y="857" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Auth and profile</text>
+<text x="146" y="877" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Avatar signatures</text>
+</g>
+<g class="edge"><title>gateway → identity · REST</title>
+<path d="M294,840 L246,840" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="270" y="845" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">REST</text>
+</g></g>
+<g class="edge"><title>identity → google · Exchanges code and verifies|ID token [HTTPS]</title>
+<path d="M196,786 L196,732 Q196,722 186,722 L36,722 Q26,722 26,712 L26,160 Q26,150 36,150 L46,150" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="128" y="719" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Exchanges code and verifies</text>
+<text x="128" y="735" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">ID token [HTTPS]</text>
 </g></g>
 <g class="edge"><title>spa ↔ cdn · Uploads and displays avatars|[HTTPS]</title>
 <path d="M1030,396 L1510,490" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
@@ -129,11 +147,17 @@
 <text x="1264" y="567" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Opens hosted checkout</text>
 <text x="1264" y="583" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS, browser]</text>
 </g></g>
-<g class="edge"><title>paypal → gateway · Return and webhook|[HTTPS]</title>
+<g class="edge"><title>paypal → web · Return via Nginx|[HTTPS, browser]</title>
+<path d="M1510,720 L1260,720 Q1250,720 1250,710 L1250,662 Q1250,652 1240,652 L936,652" fill="none" stroke="#f08400" stroke-width="2" marker-end="url(#arrow-callback)" stroke-dasharray="11 7"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1090" y="649" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Return via Nginx</text>
+<text x="1090" y="665" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS, browser]</text>
+</g></g>
+<g class="edge"><title>paypal → gateway · Webhook|[HTTPS, server]</title>
 <path d="M1510,750 L1240,750 Q1230,750 1230,760 L1230,824 Q1230,834 1220,834 L1132,834" fill="none" stroke="#f08400" stroke-width="2" marker-end="url(#arrow-callback)" stroke-dasharray="11 7"/>
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
-<text x="1340" y="747" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Return and webhook</text>
-<text x="1340" y="763" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS]</text>
+<text x="1340" y="747" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Webhook</text>
+<text x="1340" y="763" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS, server]</text>
 </g></g>
 <g id="notify" class="node"><title>Notification</title>
 <rect x="36" y="994" width="214" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
@@ -183,14 +207,14 @@
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
 <text x="833" y="949" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">REST</text>
 </g></g>
-<g id="identity" class="node"><title>Identity</title>
+<g id="membership" class="node"><title>Membership &amp; Event</title>
 <rect x="956" y="994" width="214" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
-<text x="1063" y="1026" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Identity</text>
+<text x="1063" y="1026" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Membership &amp; Event</text>
 <text x="1063" y="1046" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Container · Spring Boot]</text>
-<text x="1063" y="1067" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Auth and profile</text>
-<text x="1063" y="1087" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Avatar signatures</text>
+<text x="1063" y="1067" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Premium and events</text>
+<text x="1063" y="1087" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">HTTP-09–13</text>
 </g>
-<g class="edge"><title>gateway → identity · REST</title>
+<g class="edge"><title>gateway → membership · REST</title>
 <path d="M1063,894 L1063,994" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
 <text x="1063" y="949" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">REST</text>
@@ -214,10 +238,10 @@
 <text x="1468" y="917" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[HTTPS]</text>
 </g></g>
 <g id="kafka" class="node"><title>Squad messaging</title>
-<rect x="266" y="1200" width="674" height="108" rx="4" fill="#f1eef8" stroke="#c0afe4" stroke-width="1.2"/>
-<text x="603" y="1240" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Squad messaging</text>
-<text x="603" y="1260" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Kafka · Machine 4]</text>
-<text x="603" y="1281" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Search PP-01–03, booking requests and outcomes, ratings CP-02 and CP-03</text>
+<rect x="266" y="1200" width="838" height="108" rx="4" fill="#f1eef8" stroke="#c0afe4" stroke-width="1.2"/>
+<text x="685" y="1240" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Squad messaging</text>
+<text x="685" y="1260" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Kafka · Machine 4]</text>
+<text x="685" y="1281" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Search PP-01–03, booking requests and outcomes, ratings CP-02/03 and membership CP-04</text>
 </g>
 <g class="edge"><title>search ↔ kafka · Catalogue</title>
 <path d="M373,1106 L373,1200" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
@@ -234,17 +258,22 @@
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
 <text x="833" y="1158" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Ratings</text>
 </g></g>
+<g class="edge"><title>membership ↔ kafka · CP-04</title>
+<path d="M1063,1106 L1063,1200" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1063" y="1158" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">CP-04</text>
+</g></g>
 <g class="edge"><title>kafka ↔ pp · Requests, replies and outcomes|[Kafka]</title>
-<path d="M940,1254 L970,1254 Q980,1254 980,1244 L980,1162 Q980,1152 990,1152 L1510,1152" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
+<path d="M1104,1254 L1111,1254 Q1118,1254 1118,1244 L1118,1162 Q1118,1152 1128,1152 L1510,1152" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
 <g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
 <text x="1330" y="1149" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Requests, replies and outcomes</text>
 <text x="1330" y="1165" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">[Kafka]</text>
 </g></g>
 <g id="adapters" class="node"><title>Shared PMS adapters</title>
-<rect x="1020" y="1200" width="380" height="108" rx="4" fill="#fffdf6" stroke="#b78129" stroke-width="1.2" stroke-dasharray="7 4"/>
-<text x="1210" y="1240" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Shared PMS adapters</text>
-<text x="1210" y="1260" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Planned · Backend only · #61, #67, #73]</text>
-<text x="1210" y="1281" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Search, Booking and Rating</text>
+<rect x="1132" y="1200" width="268" height="108" rx="4" fill="#fffdf6" stroke="#b78129" stroke-width="1.2" stroke-dasharray="7 4"/>
+<text x="1266" y="1240" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Shared PMS adapters</text>
+<text x="1266" y="1260" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Planned · #61, #67, #73]</text>
+<text x="1266" y="1281" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Search, Booking and Rating</text>
 </g>
 <g id="pms" class="node"><title>Shared PMS</title>
 <rect x="1510" y="1232" width="310" height="108" rx="4" fill="#fffdf6" stroke="#b78129" stroke-width="1.2" stroke-dasharray="7 4"/>

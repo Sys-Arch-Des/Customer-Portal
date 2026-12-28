@@ -3,7 +3,7 @@ from html import escape
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-BASE = "c283ac5"
+BASE = "7c7a3b1"
 # Milestone 1 palette. Each pair is a fill and its outline.
 PALETTE = {
     "person": ("#305548", "#254437"), "spa": ("#dfeccf", "#79a14f"),
@@ -134,9 +134,9 @@ class View:
 # FE-1. The amber pair is a plan, separate from the running Squad 7 routes.
 v = View(2, "Container Diagram", "React SPA, API Gateway and the systems the browser talks to", 1840, 1380)
 v.group(14, 240, 1412, 1108, "Customer Portal (CP)", "Software system boundary")
-v.node("user", 582, 96, 316, 108, "Customer / Guest", "Person", "Uses the portal in a browser", kind="person")
+v.node("user", 582, 96, 316, 108, "Customer / Guest / Admin", "Person", "Uses the portal in a browser", kind="person")
 v.node("spa", 450, 310, 580, 176, "Frontend SPA", "Container · React + TypeScript · Browser",
-       "React Router composes account, search, booking and review pages.",
+       "Account, search, booking, reviews, membership and events",
        "Feature UI → hooks → services → shared HTTP client",
        "SessionProvider keeps the access JWE in memory.",
        "Headless controls supply input behaviour and accessibility.", kind="spa")
@@ -145,8 +145,8 @@ v.note(38, 312, 365, "Live booking updates",
        "STOMP CONNECT uses the current access JWE.",
        "A push on /user/queue/booking-updates or",
        "a reconnect triggers fresh HTTP reads.",
-       "A PayPal return opens /payments/:paymentId.",
-       "HTTP-29 verifies status before the UI shows it.", live=True)
+       "Payment sends a 303 to /payments/:paymentId.",
+       "HTTP-29 checks booking or Premium status.", live=True)
 v.node("session", 46, 547, 350, 112, "Session store", "Browser · sessionStorage",
        "Refresh token, one-time OAuth state", "and separate idempotency keys", kind="container")
 v.edge("spa", "session", "Reads / writes", [(486, 486), (486, 603), (396, 603)], (486, 554))
@@ -159,23 +159,32 @@ v.node("gateway", 294, 786, 838, 108, "API Gateway", "Container · Spring Cloud 
 v.down("web", "gateway", "Forwards REST calls", 642)
 v.down("web", "gateway", "Upgrades /ws", 844, "live", True)
 for key, y, title, role, info in [
-    ("google", 249, "Google Sign-In", "External system", "Optional sign-in and browser callback"),
     ("cdn", 434, "Cloudinary", "External system", "Signed avatar uploads and image delivery"),
     ("paypal", 666, "PayPal Checkout", "External system · Sandbox", "Hosted checkout and payment verification"),
     ("pp", 1080, "Provider Portal", "Partner system · Squad 7", "Rooms, outcomes and rating queries"),
 ]:
     v.node(key, 1510, y, 310, 112, title, role, info, kind="external")
-v.edge("spa", "google", "Redirects to Google and back|[HTTPS, browser]", [(1030, 341), (1510, 305)], (1264, 322), both=True)
+v.node("google", 46, 96, 310, 108, "Google Sign-In", "External system",
+       "Optional sign-in and browser callback", kind="external")
+v.edge("spa", "google", "Google sign-in and return|[HTTPS, browser]",
+       [(450, 341), (426, 341), (426, 150), (356, 150)], (465, 212), both=True)
+v.node("identity", 46, 786, 200, 108, "Identity", "Container · Spring Boot",
+       "Auth and profile", "Avatar signatures", kind="container")
+v.edge("gateway", "identity", "REST", [(294, 840), (246, 840)], (270, 840))
+v.edge("identity", "google", "Exchanges code and verifies|ID token [HTTPS]",
+       [(196, 786), (196, 722), (26, 722), (26, 150), (46, 150)], (128, 722))
 v.edge("spa", "cdn", "Uploads and displays avatars|[HTTPS]", [(1030, 396), (1510, 490)], (1264, 442), both=True)
 v.edge("spa", "paypal", "Opens hosted checkout|[HTTPS, browser]", [(1030, 452), (1510, 695)], (1264, 570))
-v.edge("paypal", "gateway", "Return and webhook|[HTTPS]", [(1510, 750), (1230, 750), (1230, 834), (1132, 834)],
+v.edge("paypal", "web", "Return via Nginx|[HTTPS, browser]",
+       [(1510, 720), (1250, 720), (1250, 652), (936, 652)], (1090, 652), "callback")
+v.edge("paypal", "gateway", "Webhook|[HTTPS, server]", [(1510, 750), (1230, 750), (1230, 834), (1132, 834)],
        (1340, 750), "callback")
 for i, (key, title, path, detail) in enumerate([
     ("notify", "Notification", "Booking updates", "STOMP over /ws"),
     ("search", "Search & Catalogue", "Providers and rooms", "HTTP-15–17"),
     ("booking", "Booking", "Quotes and orders", "HTTP-18–22, 31"),
     ("rating", "Rating", "Reviews and presets", "HTTP-23–27"),
-    ("identity", "Identity", "Auth and profile", "Avatar signatures"),
+    ("membership", "Membership & Event", "Premium and events", "HTTP-09–13"),
     ("payment", "Payment", "Options, status, retry", "HTTP-28–30"),
 ]):
     x = 36 + 230*i
@@ -189,13 +198,14 @@ for i, (key, title, path, detail) in enumerate([
         v.down("gateway", key, "REST", x+107)
 v.edge("payment", "paypal", "Create, capture, query|[HTTPS]", [(1400, 1048), (1468, 1048), (1468, 766), (1510, 766)],
        (1468, 904))
-v.node("kafka", 266, 1200, 674, 108, "Squad messaging", "Kafka · Machine 4",
-       "Search PP-01–03, booking requests and outcomes, ratings CP-02 and CP-03", kind="shared")
-for key, x, label in [("search", 373, "Catalogue"), ("booking", 603, "Bookings"), ("rating", 833, "Ratings")]:
+v.node("kafka", 266, 1200, 838, 108, "Squad messaging", "Kafka · Machine 4",
+       "Search PP-01–03, booking requests and outcomes, ratings CP-02/03 and membership CP-04", kind="shared")
+for key, x, label in [("search", 373, "Catalogue"), ("booking", 603, "Bookings"), ("rating", 833, "Ratings"),
+                      ("membership", 1063, "CP-04")]:
     v.down(key, "kafka", label, x, both=True)
-v.edge("kafka", "pp", "Requests, replies and outcomes|[Kafka]", [(940, 1254), (980, 1254), (980, 1152), (1510, 1152)],
+v.edge("kafka", "pp", "Requests, replies and outcomes|[Kafka]", [(1104, 1254), (1118, 1254), (1118, 1152), (1510, 1152)],
        (1330, 1152), both=True)
-v.node("adapters", 1020, 1200, 380, 108, "Shared PMS adapters", "Planned · Backend only · #61, #67, #73",
+v.node("adapters", 1132, 1200, 268, 108, "Shared PMS adapters", "Planned · #61, #67, #73",
        "Search, Booking and Rating", kind="planned")
 v.node("pms", 1510, 1232, 310, 108, "Shared PMS", "Planned · Machine 5",
        "Cross-squad room exchange", kind="planned")
@@ -278,7 +288,7 @@ v.note(58, 548, 268, "WRITE FLOW",
        "     sourceBookingId on HTTP-25.")
 v.note(58, 742, 268, "EDIT AND ARCHIVE",
        "Edit reuses the selected review.",
-       "PATCH replaces changed values.",
+       "PATCH sends all editable values.",
        "DELETE follows confirmation.",
        "The owner list removes the card.")
 v.note(1320, 979, 360, "PRESETS",
