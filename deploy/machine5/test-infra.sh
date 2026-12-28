@@ -4,10 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 work=$(mktemp -d)
 export COMPOSE_PROJECT_NAME="machine5-test-$(openssl rand -hex 6 | tr -d '\r')"
-cp -r init.sh verify-host.sh compose.yaml kafka postgres "$work/"
+cp -r init.sh verify-host.sh compose.yaml compose.pms.yaml router tests kafka postgres "$work/"
 cd "$work"
 export COMPOSE_FILE=compose.yaml
-trap 'docker compose down -v; rm -rf "$work"' EXIT
+trap 'docker compose down --remove-orphans -v; rm -rf "$work"' EXIT
 # All test clients run inside the private Compose network.
 sed -i '/^    ports:/d' compose.yaml
 bash init.sh
@@ -37,3 +37,4 @@ send platform-14 rs.pms.in.platform-14.request
 send platform-14 rs.pms.in.platform-14.response > /dev/shm/denied.log 2>&1 || true
 grep -Ei 'TopicAuthorizationException|not authorized to access topics' /dev/shm/denied.log
 CHECK
+bash tests/disposable.sh

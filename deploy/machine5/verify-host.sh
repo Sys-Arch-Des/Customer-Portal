@@ -6,7 +6,9 @@ docker compose exec -T postgres sh -ec '
   export PGPASSWORD=$(cat /run/secrets/db_app)
   exec psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -U pms_app -d pms -At
 ' <<'SQL' | grep -Fx '6|platform-14,pms|f|f'
-SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='public'),
+SELECT (SELECT count(*) FROM pg_tables WHERE schemaname='public'
+    AND tablename IN ('platform_registry','partner_grant','catalog_listing',
+                      'order_route','hop_correlation','dedup_record')),
        string_agg(code, ',' ORDER BY code),
        has_table_privilege('partner_grant', 'INSERT'),
        has_table_privilege('order_route', 'UPDATE')

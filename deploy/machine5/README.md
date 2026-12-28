@@ -1,6 +1,6 @@
 # Machine 5 on AWS Mumbai
 
-Team 14's proposed PMS infrastructure for [M2-28](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
+Team 14's PMS infrastructure for [M2-28](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
 The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3–5 and 14.
 **D-01 still names Squad 1 as host.** Record Team 14's takeover and D-03 access decision on #52 before treating this as an agreed shared endpoint.
 
@@ -9,7 +9,7 @@ The technical baseline is the [24 December Squad 1 agreement](https://github.com
 | Host | One Ubuntu 24.04 EC2 m7i-flex.large, encrypted 30 GiB gp3 root disk in ap-south-1. No inbound security group rules. The public address provides outbound access. Administration uses Systems Manager. |
 | Machine 5 | Tailscale MagicDNS `machine5:9094` → raw TCP forward to host loopback 19094 → KRaft SASL_SSL with SCRAM-SHA-512. PostgreSQL 16 has no host port. |
 | Machine 4 | Existing Team 13 direct traffic and `SQUAD_PP` stay on Machine 4. No bridging to any other broker, PMS or Machine 5. No Team 13 PMS account. |
-| Applications | The base stack runs the broker and database. The optional overlay defines two PMS replicas in group `pms.router`. A compatible reviewed application image is still required. |
+| Applications | The base stack runs the broker and database. The optional overlay defines two PMS replicas in group `pms.router`. Build the [router](router/) locally and run it with the overlay below. |
 
 ## Validate before provisioning
 
@@ -72,9 +72,41 @@ Only `pms` and `platform-14` are enabled by default. The registry reserves `plat
 
 PostgreSQL initializes the six section 3 tables only on an empty volume. The app role cannot grant access or overwrite an order pin. Keep routing and deduplication records for at least 14 days and until reconciliation completes. A new schema revision requires a migration for existing installations.
 
-## Application handoff and evidence
+## Deploy the router
 
-The application must support the environment and secret files in [compose.pms.yaml](compose.pms.yaml). Confirm compatibility with the schema and resolve the approved image to a digest. In a root shell on Machine 5, export `PMS_IMAGE` and run `docker compose -f compose.yaml -f compose.pms.yaml up -d --wait`. Keep the broker and database volumes. Never substitute a placeholder image or count two containers as proof of routing.
+Use a root shell in /opt/machine5 after installing the checked source and initializing the private services. Keep router.env local. Set a new image tag for each release. The SQL migration adds router_pending for multi-hop requests and router_outbox for messages queued in the same transaction as their routing decisions. It grants the application access only to these additional tables. Existing data and platform grants are preserved.
+
+~~~bash
+set -eu
+umask 077
+image=roomscanner-pms:cp14-v1
+docker build -t "$image" router
+backup=$(mktemp -d /opt/machine5/before-router-XXXXXXXX)
+docker compose exec -T postgres pg_dump -Fc -U postgres pms > "$backup/pms.dump"
+docker compose exec -T postgres pg_restore -l < "$backup/pms.dump" >/dev/null
+docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d pms < router/001-router.sql
+printf 'PMS_IMAGE=%s\n' "$image" >router.env
+docker compose --env-file router.env -f compose.yaml -f compose.pms.yaml up -d --no-deps --pull never --wait pms
+bash verify-host.sh
+~~~
+
+The router uses an at-least-once outbox. Consumers must deduplicate message IDs. Correlation IDs, order routes and mutation results are stored in PostgreSQL. No automatic purge runs. Monitor disk usage and preserve records for at least 14 days and through reconciliation. A restart refreshes subscriptions after registry changes. The broker ACL must be provisioned first. Each grant uses the exact operation stem, for example pms.rooms.search. Publication eligibility and active platform records further restrict routing.
+
+To stop just the router, use `docker compose --env-file router.env -f compose.yaml -f compose.pms.yaml stop pms`. Leave the database and pending messages intact. To roll back an upgrade, restore the previous image tag in router.env and rerun the same Compose up command after verifying schema compatibility.
+
+### Smoke test before enabling any provider
+
+Only use this check with an empty catalogue and no partner grants. It sends three synthetic searches, reads the correlated replies and creates no booking or payment. The short-lived probe receives the CP credentials separately. The router containers never mount those credentials.
+
+~~~bash
+docker run --rm --pull never --read-only --user 0:0 --cap-drop ALL --security-opt no-new-privileges \
+  --network machine5_default \
+  --mount "type=bind,src=$PWD/runtime/platform-14.properties,dst=/run/secrets/cp_client,readonly" \
+  --mount "type=bind,src=$PWD/runtime/broker/ca.crt,dst=/run/secrets/machine5_ca,readonly" \
+  "$image" python smoke.py
+docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties --group pms.router --describe
+~~~
 
 Before accepting the service, check both replicas in the same group, grants and per-hop correlation. Test the 5 s local, 8 s forwarded and 3 s inventory timeouts. Permit two origin resends and one PMS forward per attempt. Verify replay protection, lost-create lookup without a duplicate charge or refund, a replica restart, and continued Machine 4 availability on Machine 5 outage. Record simulated and live results separately on #52.
 
@@ -83,7 +115,7 @@ Before accepting the service, check both replicas in the same group, grants and 
 Run these commands in a Systems Manager session. They check status without provisioning resources, changing ACLs or sending PMS messages.
 
 ~~~bash
-sudo docker compose -f /opt/machine5/compose.yaml ps
+sudo docker compose --env-file /opt/machine5/router.env -f /opt/machine5/compose.yaml -f /opt/machine5/compose.pms.yaml ps
 sudo bash /opt/machine5/verify-host.sh
 sudo tailscale status
 sudo tailscale serve status
@@ -99,4 +131,4 @@ Before stopping, drain writes and reconcile open payments. To withdraw the route
 
 ## Tests
 
-Run `bash deploy/machine5/test-infra.sh` on a disposable Linux Docker host or use the path-filtered CI workflow. It uses a new temporary project and volumes, generates independent secrets, recreates both containers and checks a TLS/SCRAM round trip and a forbidden write. It does not enroll a device or call AWS.
+Run `bash deploy/machine5/test-infra.sh` on a disposable Linux Docker host or use the path-filtered CI workflow. It uses a new temporary project and volumes, generates independent secrets, recreates both containers and checks a TLS/SCRAM round trip and a forbidden write. It also builds the router, uses a disposable router_test database for synthetic provider tests, and exercises Kafka requests with two replicas, one replica and both replicas restored. It does not enroll a device or call AWS.
