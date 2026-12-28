@@ -66,10 +66,6 @@ public class CustomerProfileService {
         UUID userId = claims.userId();
         PhoneNumber phone = IdentityFormats.parsePhone(request.phone()).orElseThrow();   // already validated
         String country = request.countryOfResidence().toUpperCase(Locale.ROOT);
-        short targetShardId = directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
-                HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
-                "Select your country of residence from the list."));
-
         DirectoryRoute found = directory.findRoute(userId).orElseThrow(AccessTokenGuard::unauthenticated);
         // A move that is still running answers 503. One that stopped is finished or undone first (review P2).
         DirectoryRoute route = recovery.settleMigration(found).orElseThrow(() ->
@@ -78,6 +74,12 @@ public class CustomerProfileService {
         AccountShard shard = shards.get(route.shardId());
         CustomerProfile current = accounts.findProfile(shard, userId)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
+
+        // Existing Thai residents may keep their country without selecting it for a new account or move.
+        short targetShardId = country.equals(current.countryOfResidence()) ? route.shardId()
+                : directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
+                        HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
+                        "Select your country of residence from the list."));
 
         // Encrypt before anything is written, so a failure here leaves nothing behind
         String passport = request.passportNumber();
@@ -111,8 +113,8 @@ public class CustomerProfileService {
         }
 
         try {
-            if (!accounts.updateProfile(shard, userId, changes)) {
-                // A move in another tab took the account off this shard while we waited (review P3)
+            if (!accounts.updateProfile(shard, userId, current.countryOfResidence(), changes)) {
+                // A concurrent move can change the country even when the shard stays the same.
                 throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
             }
         } catch (RuntimeException shardFailure) {

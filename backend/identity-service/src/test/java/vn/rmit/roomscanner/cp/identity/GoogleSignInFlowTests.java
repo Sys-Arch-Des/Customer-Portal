@@ -54,11 +54,11 @@ class GoogleSignInFlowTests extends LoginTestSupport {
                 .andExpect(jsonPath("$.data.requiredFields", contains("phone", "countryOfResidence", "birthday")))
                 .andReturn();
 
-        MvcResult registered = register(field(first, "$.data.registrationToken"), thaiPhone(), "TH")
+        MvcResult registered = register(field(first, "$.data.registrationToken"), usPhone(), "US")
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.customer.email").value(identity.email()))
                 .andExpect(jsonPath("$.data.customer.role").value("CUSTOMER"))
-                .andExpect(jsonPath("$.data.refreshToken").value(startsWith("2."))) // Thailand = shard 2
+                .andExpect(jsonPath("$.data.refreshToken").value(startsWith("2."))) // United States = shard 2
                 .andReturn();
 
         // Persistent: the next Google sign-in finds the same account and signs in directly.
@@ -67,6 +67,15 @@ class GoogleSignInFlowTests extends LoginTestSupport {
                 .andExpect(jsonPath("$.data.customer.customerId")
                         .value(field(registered, "$.data.customer.customerId")))
                 .andExpect(jsonPath("$.data.refreshToken").value(startsWith("2.")));
+    }
+
+    @Test
+    void rejectsRetiredResidenceDuringGoogleRegistration() throws Exception {
+        googleSignsIn();
+        MvcResult first = exchange().andExpect(status().isAccepted()).andReturn();
+        register(field(first, "$.data.registrationToken"), usPhone(), "TH")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("countryOfResidence"));
     }
 
     //AC2: an SSO account has no local password, so password login fails like any wrong password
@@ -232,7 +241,7 @@ class GoogleSignInFlowTests extends LoginTestSupport {
         return "+849" + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
     }
 
-    private static String thaiPhone() {
-        return "+668" + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
+    private static String usPhone() {
+        return "+120" + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
     }
 }

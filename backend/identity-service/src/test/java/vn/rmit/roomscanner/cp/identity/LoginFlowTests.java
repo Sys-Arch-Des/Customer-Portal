@@ -37,7 +37,7 @@ class LoginFlowTests extends LoginTestSupport {
 
     @Test
     void emailLoginIssuesAJweAndRefreshTokenFromTheAccountShardOnly() throws Exception {
-        Account account = activated("TH");
+        Account account = activated("US");
         clearInvocations(logins);
 
         MvcResult result = login(account.email(), PASSWORD)
@@ -128,7 +128,7 @@ class LoginFlowTests extends LoginTestSupport {
 
     @Test
     void logoutRevokesTheAccessTokenInRedisAndTheRefreshToken() throws Exception {
-        Account account = activated("TH");
+        Account account = activated("US");
         MvcResult session = login(account.phone(), PASSWORD).andExpect(status().isOk()).andReturn();
         String access = field(session, "$.data.accessToken");
         String refreshToken = field(session, "$.data.refreshToken");

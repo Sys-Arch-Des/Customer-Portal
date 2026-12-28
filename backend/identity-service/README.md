@@ -19,6 +19,18 @@ Registration, activation, login and sessions for the Customer Portal (port 8001,
 | HTTP-08 | `PUT /api/v1/customers/me/avatar` | requires `Authorization`; body `publicId`, `version`, `format`, `signature` from Cloudinary's response |
 | §8.16 | `GET /internal/v1/customers/{customerId}/contact` | service to service only, no Gateway route; returns `{"email": "..."}` for Notification; 404 `CUSTOMER_NOT_FOUND` |
 
+## Country of residence
+
+`GET /api/v1/auth/countries` lists Vietnam (VN, +84, shard 1) and the United States (US, +1, shard 2).
+HTTP-01 and HTTP-04 use the same directory lookup as a new residence in HTTP-07.
+A phone's international calling code is independent of residence.
+
+Deploy Identity V4 before the new frontend and refresh older clients. V4 changes only the directory's country mapping.
+Keep the existing shard 2 DSN, database and volume names, including the historical `identity-shard-th` hostname.
+The directory still routes existing accounts by shard ID. Legacy TH residents can sign in and edit their other fields
+without changing country. Once they choose VN or US, they cannot switch back to TH.
+TH to US stays on shard 2. Moves between shard 1 and shard 2 use the existing account migration.
+
 ## Access token (shared with the Gateway, M2-18)
 
 - JWE compact serialization, `alg` = `dir`, `enc` = `A256GCM`, header `typ` = `JWT`.

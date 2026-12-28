@@ -96,12 +96,12 @@ class RegistrationRaceTests extends IdentityTestDatabases {
             directory.update("UPDATE account_directory SET created_at = now() - interval '6 minutes' "
                     + "WHERE email_normalized = ?", email);
 
-            Future<Integer> th = pool.submit(() -> register(email, "TH"));
-            waitUntilASessionWaitsForALock(shardVn);   // the TH cleanup is blocked on the VN claim
+            Future<Integer> us = pool.submit(() -> register(email, "US"));
+            waitUntilASessionWaitsForALock(shardVn);   // the US cleanup is blocked on the VN claim
             resumeWriter.countDown();
 
             assertThat(vn.get(30, TimeUnit.SECONDS)).isEqualTo(201);
-            assertThat(th.get(30, TimeUnit.SECONDS)).isEqualTo(409);
+            assertThat(us.get(30, TimeUnit.SECONDS)).isEqualTo(409);
         } finally {
             resumeWriter.countDown();
             pool.shutdownNow();
@@ -161,7 +161,7 @@ class RegistrationRaceTests extends IdentityTestDatabases {
         assertThat(routeState(email)).isEqualTo("PENDING");
 
         // A retry in another country must not create a second account. It finds the VN account instead.
-        assertThat(register(email, "TH")).isEqualTo(409);
+        assertThat(register(email, "US")).isEqualTo(409);
         assertThat(countAccounts(shardTh, email)).isZero();
         assertThat(routeState(email)).isEqualTo("ACTIVE");
 
@@ -201,7 +201,7 @@ class RegistrationRaceTests extends IdentityTestDatabases {
         seedStalePendingRoute(writer, email);
         shardVn.update("INSERT INTO registration_claim (user_id, claimed_by) VALUES (?, 'REGISTRATION')", writer);
 
-        assertThat(register(email, "TH")).isEqualTo(409);
+        assertThat(register(email, "US")).isEqualTo(409);
 
         assertThat(directory.queryForObject("SELECT routing_state FROM account_directory WHERE user_id = ?",
                 String.class, writer)).isEqualTo("PENDING");

@@ -216,14 +216,16 @@ public class UserAccountRepository {
                 .optional();
     }
     
-    public boolean updateProfile(AccountShard shard, UUID userId, ProfileChanges changes) {
+    public boolean updateProfile(AccountShard shard, UUID userId, String previousCountry, ProfileChanges changes) {
         String passportSet = changes.keepPassport() ? "" : ", passport_ciphertext = :passport";
         var statement = shard.jdbc().sql("""
                 UPDATE user_account
                 SET phone_dial_code = :dialCode, phone_number = :number, country_of_residence = :country,
                     birthday = :birthday, display_name = :displayName%s, updated_at = now(), version = version + 1
                 WHERE user_id = :userId AND status = 'ACTIVE'
+                  AND country_of_residence = :previousCountry
                 """.formatted(passportSet))
+                .param("previousCountry", previousCountry)
                 .param("dialCode", changes.phoneDialCode())
                 .param("number", changes.phoneNumber())
                 .param("country", changes.countryOfResidence())

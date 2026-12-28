@@ -9,6 +9,8 @@ Profile and avatar (CP-UI-12, M2-22, M2-68). Screens follow the "Profile & notif
 | `/profile/edit` | HTTP-07 `PATCH` | Name, phone, country, date of birth and passport number. The email cannot be changed. |
 | `/profile/photo` | HTTP-07 avatar routes | Choose, crop and save a photo. |
 
+- Registration and profile changes offer Vietnam and United States. A saved Thailand residence can be retained.
+- Changing country opens a [desktop](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=446-15063) or [mobile](https://www.figma.com/design/rhGuRCeVyLUH0u2fOuENR1/RoomScanner?node-id=446-15105) confirmation before PATCH. **Keep editing** preserves the draft. TH to US needs confirmation but stays in the same region.
 - The name is optional and registration does not ask for it. Without one, the page shows the email and its first letter.
 - An empty passport field keeps the saved number, because HTTP-07 never returns it.
 - The crop happens in the browser. Nothing is uploaded before **Save photo**. Cloudinary makes the final 256 × 256 photo.

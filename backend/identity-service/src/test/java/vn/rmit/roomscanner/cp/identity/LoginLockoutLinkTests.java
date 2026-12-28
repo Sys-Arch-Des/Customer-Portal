@@ -67,7 +67,7 @@ class LoginLockoutLinkTests extends LoginTestSupport {
 
     @Test
     void correctPasswordOnTheEmailIsStillRefusedWhileTheAccountIsLockedThroughThePhone() throws Exception {
-        Account account = activated("TH");
+        Account account = activated("US");
         for (int i = 0; i < 4; i++) {
             login(account.phone(), WRONG).andExpect(status().isUnauthorized());
         }
@@ -100,7 +100,7 @@ class LoginLockoutLinkTests extends LoginTestSupport {
     //the HTTP-03 mixed example: each identifier answers 423 only on its own fifth failure
     @Test
     void mixedThreeEmailAndTwoPhoneFailuresGive401UntilEachIdentifierFailsFiveTimes() throws Exception {
-        Account account = activated("TH");
+        Account account = activated("US");
         for (int i = 0; i < 3; i++) {
             login(account.email(), WRONG).andExpect(status().isUnauthorized());
         }

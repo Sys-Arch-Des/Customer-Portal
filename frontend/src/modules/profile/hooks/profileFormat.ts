@@ -13,6 +13,14 @@ export function longDate(date: string) {
   return new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(date));
 }
 
+// Only an existing Thai resident can keep this value while editing other fields.
+export function profileCountries(savedCountry: string) {
+  return savedCountry === 'TH'
+    ? [...residenceCountries, { value: 'TH', label: 'Thailand (current)' }]
+    : residenceCountries;
+}
+
 export function residence(code: string) {
+  if (code === 'TH') return 'Thailand';
   return residenceCountries.find(({ value }) => value === code)?.label ?? code;
 }

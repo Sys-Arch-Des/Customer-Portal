@@ -7,6 +7,15 @@ describe('auth form validation', () => {
     countryOfResidence: 'VN', birthday: '2000-06-15', password: 'Example1!',
   };
 
+  it('accepts US residence and rejects TH for both local and Google registration', () => {
+    const us = { ...registration, countryOfResidence: 'US', phone: '+12025550123' };
+    const retired = { ...us, countryOfResidence: 'TH' };
+    expect(validateRegistration(us, us.password)).toEqual({});
+    expect(validateGoogleProfile(us)).toEqual({});
+    expect(validateRegistration(retired, retired.password)).toHaveProperty('countryOfResidence');
+    expect(validateGoogleProfile(retired)).toHaveProperty('countryOfResidence');
+  });
+
   it.each(['+1', '+84', '+855'])('limits the national number after %s to 12 digits', (code) => {
     const phone = code + '9'.repeat(12);
     expect(validateRegistration({ ...registration, phone }, registration.password)).toEqual({});
@@ -74,7 +83,7 @@ describe('auth form validation', () => {
     const profile = { phone: '+84912345678', countryOfResidence: 'VN', birthday: '2000-06-15' };
     expect(validateGoogleProfile(profile)).toEqual({});
     expect(validateGoogleProfile({ ...profile, passportNumber: 'A123' })).toEqual({});
-    expect(Object.keys(validateGoogleProfile({ phone: '0912', countryOfResidence: 'US', birthday: '' })).sort())
+    expect(Object.keys(validateGoogleProfile({ phone: '0912', countryOfResidence: 'TH', birthday: '' })).sort())
       .toEqual(['birthday', 'countryOfResidence', 'phone']);
     expect(validateGoogleProfile({ ...profile, passportNumber: 'A-123' })).toHaveProperty('passportNumber');
   });

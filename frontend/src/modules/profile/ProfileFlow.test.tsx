@@ -161,16 +161,58 @@ it('saves the edit form and returns to the profile', async () => {
   expect(text()).not.toMatch(/shard/i);
 
   await fill('displayName', ' Binh Tran ');
-  await fill('countryOfResidence', 'TH');
+  await fill('countryOfResidence', 'US');
   await press('Save changes');
+  expect(title()).toBe('Move your account?');
+  expect(rows()).toEqual(['FromVietnam', 'ToUnited States']);
+  expect(sent('PATCH', '/api/v1/customers/me')).toHaveLength(0);
+  await press('Keep editing');
+  expect(input('countryOfResidence').value).toBe('US');
+  expect(input('displayName').value).toBe(' Binh Tran ');
+  await press('Save changes');
+  await press('Confirm move');
   // Without a passport number the saved one is kept, so the field is not sent
   expect(sent('PATCH', '/api/v1/customers/me')).toEqual([{ displayName: 'Binh Tran', phone: '+84912345678',
-    countryOfResidence: 'TH', birthday: '2000-06-15' }]);
+    countryOfResidence: 'US', birthday: '2000-06-15' }]);
   expect(title()).toBe('My profile');
-  expect(document.querySelector('.pf-saved')?.textContent).toBe('Your changes are saved.');
+  expect(document.querySelector('.pf-saved')?.textContent).toBe('Account moved. Your account is now in the United States region.');
   expect((window.history.state as { usr: unknown }).usr).toBeNull(); // so a reload does not say it again
   expect(rows()).toContain('NameBinh Tran');
+  expect(rows()).toContain('Country of residenceUnited States');
+});
+
+it('lets the customer correct a rejected move without losing the draft', async () => {
+  saved = { ...profile, countryOfResidence: 'US' };
+  await open('/profile/edit');
+  await fill('countryOfResidence', 'VN');
+  routes['PATCH /api/v1/customers/me'] = () => failure(503, 'SERVICE_UNAVAILABLE');
+  await press('Save changes');
+  expect(rows()).toEqual(['FromUnited States', 'ToVietnam']);
+  await press('Confirm move');
+  expect(title()).toBe('Edit profile');
+  expect(input('countryOfResidence').value).toBe('VN');
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain('Try again');
+  await press('Save changes');
+  expect(title()).toBe('Move your account?');
+  expect(sent('PATCH', '/api/v1/customers/me')).toHaveLength(1);
+});
+
+it('keeps a legacy residence until the customer chooses a supported country', async () => {
+  saved = { ...profile, countryOfResidence: 'TH' };
+  await open('/profile/edit');
+  expect(input('countryOfResidence').value).toBe('TH');
+  await fill('displayName', 'An');
+  await press('Save changes');
   expect(rows()).toContain('Country of residenceThailand');
+  expect(rows()).toContain('NameAn');
+  await press('Edit profile');
+  await fill('countryOfResidence', 'US');
+  await press('Save changes');
+  expect(rows()).toEqual(['FromThailand', 'ToUnited States']);
+  await press('Confirm change');
+  expect(rows()).toContain('Country of residenceUnited States');
+  await press('Edit profile');
+  expect(document.querySelector('#countryOfResidence option[value="TH"]')).toBeNull();
 });
 
 it('keeps the input when a field is wrong, and cancels without saving', async () => {

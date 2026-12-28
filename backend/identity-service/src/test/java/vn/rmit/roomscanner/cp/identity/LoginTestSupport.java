@@ -79,7 +79,7 @@ abstract class LoginTestSupport extends IdentityTestDatabases {
     //Registered but not activated
     protected Account registered(String country) throws Exception {
         String email = "login_" + UUID.randomUUID().toString().substring(0, 8) + "@example.com";
-        String phone = ("TH".equals(country) ? "+668" : "+849")
+        String phone = ("US".equals(country) ? "+120" : "+849")
                 + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
         mvc.perform(post("/api/v1/auth/register").contentType(MediaType.APPLICATION_JSON).content("""
                 {"email": "%s", "phone": "%s", "countryOfResidence": "%s", "birthday": "2000-06-15",

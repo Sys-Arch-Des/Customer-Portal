@@ -126,7 +126,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
 
     @Test
     void phoneOwnedByAnotherAccountIsRejectedAndNothingChanges() throws Exception {
-        Account other = activated("TH");
+        Account other = activated("US");
         Account account = activated("VN");
         String access = accessToken(account);
 
@@ -168,7 +168,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
         String access = accessToken(account);
         updateMe(access, bodyWithName(account.phone(), "VN", "An Nguyen")).andExpect(status().isOk());
 
-        updateMe(access, body(account.phone(), "TH", "2000-06-15"))
+        updateMe(access, body(account.phone(), "US", "2000-06-15"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.displayName").value("An Nguyen"));
         updateMe(access, bodyWithName(account.phone(), "VN", "Binh Tran"))
@@ -194,23 +194,45 @@ class ProfileEditFlowTests extends LoginTestSupport {
     // ---------- shard move (CP-PROFILE-U02) ----------
 
     @Test
+    void legacyThaiResidenceIsPreservedUntilExplicitlyChanged() throws Exception {
+        Account account = activated("US");
+        shardTh.update("UPDATE user_account SET country_of_residence = 'TH' WHERE email = ?", account.email());
+        String access = accessToken(account);
+        me(access).andExpect(jsonPath("$.data.countryOfResidence").value("TH"));
+        updateMe(access, bodyWithName(account.phone(), "TH", "An Nguyen"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.countryOfResidence").value("TH"))
+                .andExpect(jsonPath("$.data.displayName").value("An Nguyen"));
+
+        updateMe(access, body(account.phone(), "US", "2000-06-15"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.countryOfResidence").value("US"));
+        updateMe(access, body(account.phone(), "TH", "2000-06-15"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("countryOfResidence"));
+        me(access).andExpect(jsonPath("$.data.countryOfResidence").value("US"));
+        assertThat(countAccounts(shardTh, account.email())).isEqualTo(1);
+        login(account.email(), PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
     void countryChangeMovesTheWholeAccountAndLoginStillFindsIt() throws Exception {
         Account account = activated("VN");
         MvcResult session = login(account.email(), PASSWORD).andExpect(status().isOk()).andReturn();
         String access = field(session, "$.data.accessToken");
         String oldRefresh = field(session, "$.data.refreshToken");
-        String newPhone = newPhone("TH");
+        String newPhone = newPhone("US");
 
-        updateMe(access, body(newPhone, "TH", "2000-06-15"))
+        updateMe(access, body(newPhone, "US", "2000-06-15"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.countryOfResidence").value("TH"))
+                .andExpect(jsonPath("$.data.countryOfResidence").value("US"))
                 .andExpect(jsonPath("$.data.phone").value(newPhone));
 
         assertThat(countAccounts(shardVn, account.email())).isZero();
         assertThat(countAccounts(shardTh, account.email())).isEqualTo(1);
         assertThat(routingRedis.opsForValue().get(RoutingCacheRepository.emailKey(account.email()))).isEqualTo("2");
 
-        me(access).andExpect(status().isOk()).andExpect(jsonPath("$.data.countryOfResidence").value("TH"));
+        me(access).andExpect(status().isOk()).andExpect(jsonPath("$.data.countryOfResidence").value("US"));
         login(account.email(), PASSWORD).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.refreshToken").value(startsWith("2.")));
         login(newPhone, PASSWORD).andExpect(status().isOk());
@@ -221,11 +243,11 @@ class ProfileEditFlowTests extends LoginTestSupport {
 
     @Test
     void failedMoveLeavesTheAccountOnItsOldShard() throws Exception {
-        Account other = activated("TH");
+        Account other = activated("US");
         Account account = activated("VN");
         String access = accessToken(account);
 
-        updateMe(access, body(other.phone(), "TH", "2000-06-15"))
+        updateMe(access, body(other.phone(), "US", "2000-06-15"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PHONE_ALREADY_IN_USE"));
 
@@ -299,7 +321,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void moveStoppedAfterBeginMigrationIsUndoneOnTheNextLogin() throws Exception {
         Account account = activated("VN");
-        UUID userId = interruptMove(account, newPhone("TH"), false, true);
+        UUID userId = interruptMove(account, newPhone("US"), false, true);
 
         login(account.email(), PASSWORD).andExpect(status().isOk());
         login(account.phone(), PASSWORD).andExpect(status().isOk());
@@ -313,7 +335,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void moveStoppedAfterTheTargetCommitEndsWithOneCopy() throws Exception {
         Account account = activated("VN");
-        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+        UUID userId = interruptMove(account, newPhone("US"), true, true);
 
         login(account.email(), PASSWORD).andExpect(status().isOk());
         login(account.phone(), PASSWORD).andExpect(status().isOk());
@@ -326,7 +348,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void sweepRecoversAMoveForACustomerWhoNeverSignsInAgain() throws Exception {
         Account account = activated("VN");
-        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+        UUID userId = interruptMove(account, newPhone("US"), true, true);
 
         sweep.recoverStaleMoves();
 
@@ -339,7 +361,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     void moveThatIsStillRunningIsLeftAlone() throws Exception {
         Account account = activated("VN");
         String access = accessToken(account);
-        UUID userId = interruptMove(account, newPhone("TH"), false, false);
+        UUID userId = interruptMove(account, newPhone("US"), false, false);
 
         updateMe(access, body(account.phone(), "VN", "2000-06-15")).andExpect(status().isServiceUnavailable());
         assertThat(route(userId).isMigrating()).isTrue();
@@ -348,7 +370,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void staleEmailRouteFallsBackToTheDirectory() throws Exception {
         Account account = activated("VN");
-        updateMe(accessToken(account), body(newPhone("TH"), "TH", "2000-06-15")).andExpect(status().isOk());
+        updateMe(accessToken(account), body(newPhone("US"), "US", "2000-06-15")).andExpect(status().isOk());
         String key = RoutingCacheRepository.emailKey(account.email());
         routingRedis.opsForValue().set(key, "1");   // the old shard, as a racing login could leave it
 
@@ -359,7 +381,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void recoveryWaitingOnTheSourceLockLeavesAMoveThatFinishedMeanwhile() throws Exception {
         Account account = activated("VN");
-        UUID userId = interruptMove(account, newPhone("TH"), true, true);
+        UUID userId = interruptMove(account, newPhone("US"), true, true);
         MigrationState state = directory.findStaleMigration(userId, Duration.ZERO).orElseThrow();
 
         try (Connection slowMove = shardVn.getDataSource().getConnection()) {
@@ -385,7 +407,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     @Test
     void signInsDuringAMoveAreNotCountedTowardsTheLockout() throws Exception {
         Account account = activated("VN");
-        UUID userId = interruptMove(account, newPhone("TH"), false, false);
+        UUID userId = interruptMove(account, newPhone("US"), false, false);
 
         for (int attempt = 0; attempt < 6; attempt++) {
             login(account.email(), PASSWORD)
@@ -458,7 +480,7 @@ class ProfileEditFlowTests extends LoginTestSupport {
     }
 
     private static String newPhone(String country) {
-        return ("TH".equals(country) ? "+668" : "+849") + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
+        return ("US".equals(country) ? "+120" : "+849") + ThreadLocalRandom.current().nextInt(10_000_000, 99_999_999);
     }
 
     private static int countAccounts(JdbcTemplate shard, String email) {
