@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
-import { catalogueService, type Provider } from '../services/catalogueService';
+import { catalogueService, type PartnerRoom, type Provider } from '../services/catalogueService';
 import { searchError, type Criteria } from '../criteria';
 
 function failureMessage(error: unknown) {
   if (error instanceof HttpError) {
+    if (error.error.code === 'PMS_UNAVAILABLE') return 'Partner room details are temporarily unavailable.';
     if (error.status === 503 && error.error.code === 'SEARCH_TEMPORARILY_UNAVAILABLE') {
       return 'Search is temporarily unavailable.';
     }
@@ -16,6 +17,10 @@ function failureMessage(error: unknown) {
 
 // Each committed search has its own keyed component. Never append a late page to a new search.
 export function useProviderSearch(criteria: Criteria) {
+  const [partnerRooms, setPartnerRooms] = useState<PartnerRoom[]>([]);
+  const [partnersUnavailable, setPartnersUnavailable] = useState(false);
+  const partnerNext = useRef<string | null>(null);
+  const partnerSeen = useRef(new Set<string>());
   const [items, setItems] = useState<Provider[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -32,7 +37,7 @@ export function useProviderSearch(criteria: Criteria) {
     setLoading(true);
     setError('');
     try {
-      const page = await catalogueService.search(criteria, next.current, request.signal);
+      const page = await catalogueService.search(criteria, next.current, partnerNext.current, request.signal);
       if (request.signal.aborted) return;
       setItems(previous => {
         const unique = new Map(previous.map(item => [item.providerId, item]));
@@ -42,7 +47,18 @@ export function useProviderSearch(criteria: Criteria) {
       const cursor = page.nextCursor;
       next.current = cursor && !seen.current.has(cursor) ? cursor : null;
       if (cursor) seen.current.add(cursor);
-      setMore(Boolean(next.current));
+      const partnerCursor = page.partnerNextCursor;
+      partnerNext.current = partnerCursor && !partnerSeen.current.has(partnerCursor) ? partnerCursor : null;
+      if (partnerCursor) partnerSeen.current.add(partnerCursor);
+      if (page.partnersUnavailable) setPartnersUnavailable(true);
+      setPartnerRooms(previous => {
+        const unique = new Map<string, PartnerRoom>();
+        for (const item of [...previous, ...(page.partnerRooms ?? [])]) {
+          unique.set(JSON.stringify([item.room.platformId, item.room.entityId]), item);
+        }
+        return [...unique.values()];
+      });
+      setMore(Boolean(next.current || partnerNext.current));
     } catch (failure) {
       if (!request.signal.aborted) setError(failureMessage(failure));
     } finally {
@@ -70,7 +86,7 @@ export function useProviderSearch(criteria: Criteria) {
     return () => observer.disconnect();
   }, [load, more, loading, error]);
 
-  return { items, loading, error, more, button, load };
+  return { items, partnerRooms, partnersUnavailable, loading, error, more, button, load };
 }
 
 export function useListing<T>(fetchListing: (signal: AbortSignal) => Promise<T>) {
@@ -92,6 +108,11 @@ export function useListing<T>(fetchListing: (signal: AbortSignal) => Promise<T>)
 
 export function useProviderRooms(id: string, criteria: Criteria) {
   return useListing(useCallback((signal: AbortSignal) => catalogueService.rooms(id, criteria, signal), [id, criteria]));
+}
+
+export function usePartnerRoom(id: string, platformId: string, criteria: Criteria) {
+  return useListing(useCallback((signal: AbortSignal) =>
+    catalogueService.partnerRoom(id, platformId, criteria, signal), [id, platformId, criteria]));
 }
 
 export function useRoomDetail(id: string, criteria: Criteria, knownName?: string) {

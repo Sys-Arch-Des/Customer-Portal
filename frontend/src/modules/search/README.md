@@ -25,3 +25,19 @@ services/  API calls through shared/http/httpClient only
 ```
 
 UI must not call `fetch` or the HTTP helper directly (FE-L02).
+
+## Shared PMS search (M2-37)
+
+HTTP-15 keeps Team 13 provider summaries in `data.items` and its opaque cursor in `data.nextCursor`.
+The same response includes `partnerRooms`, `partnerNextCursor` and `partnersUnavailable`.
+Each cursor advances only its own source. Send both `cursor` and `partnerCursor` while both are present.
+If one ends, omit it on subsequent pages. The limit applies separately to each source.
+A partner outage or a partial inventory response displays a warning and preserves PP results.
+
+Use `/rooms/{roomId}?platformId=...&checkIn=...&checkOut=...&adults=...&children=...&rooms=...`
+on HTTP-17 for a partner listing. The platform and room IDs together identify a room. Leaving out
+`platformId` preserves PP-03. Partner details include the provider, address, room size, property times,
+amenities, estimated price and booking rules when supplied. Partner booking is tracked separately in #67.
+
+The [Search service setup](../../../backend/search-catalogue-service/README.md) describes the private
+fixture broker and its independent client file.
