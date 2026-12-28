@@ -1,13 +1,13 @@
 # Machine 5 on AWS Mumbai
 
 Team 14's proposed PMS infrastructure for [M2-28](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
-The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3â€“5 and 14.
+The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3–5 and 14.
 **D-01 still names Squad 1 as host.** Record Team 14's takeover and D-03 access decision on #52 before treating this as an agreed shared endpoint.
 
 | Boundary | Configuration |
 | --- | --- |
 | Host | One Ubuntu 24.04 EC2 m7i-flex.large, encrypted 30 GiB gp3 root disk in ap-south-1. No inbound security group rules. The public address provides outbound access. Administration uses Systems Manager. |
-| Machine 5 | Tailscale MagicDNS `machine5:9094` â†’ raw TCP forward to host loopback 19094 â†’ KRaft SASL_SSL with SCRAM-SHA-512. PostgreSQL 16 has no host port. |
+| Machine 5 | Tailscale MagicDNS `machine5:9094` → raw TCP forward to host loopback 19094 → KRaft SASL_SSL with SCRAM-SHA-512. PostgreSQL 16 has no host port. |
 | Machine 4 | Existing Team 13 direct traffic and `SQUAD_PP` stay on Machine 4. No bridging to any other broker, PMS or Machine 5. No Team 13 PMS account. |
 | Applications | The base stack runs the broker and database. The optional overlay defines two PMS replicas in group `pms.router`. A compatible reviewed application image is still required. |
 
@@ -77,6 +77,19 @@ PostgreSQL initializes the six section 3 tables only on an empty volume. The app
 The application must support the environment and secret files in [compose.pms.yaml](compose.pms.yaml). Confirm compatibility with the schema and resolve the approved image to a digest. In a root shell on Machine 5, export `PMS_IMAGE` and run `docker compose -f compose.yaml -f compose.pms.yaml up -d --wait`. Keep the broker and database volumes. Never substitute a placeholder image or count two containers as proof of routing.
 
 Before accepting the service, check both replicas in the same group, grants and per-hop correlation. Test the 5 s local, 8 s forwarded and 3 s inventory timeouts. Permit two origin resends and one PMS forward per attempt. Verify replay protection, lost-create lookup without a duplicate charge or refund, a replica restart, and continued Machine 4 availability on Machine 5 outage. Record simulated and live results separately on #52.
+
+## Check an existing installation
+
+Run these commands in a Systems Manager session. They check status without provisioning resources, changing ACLs or sending PMS messages.
+
+~~~bash
+sudo docker compose -f /opt/machine5/compose.yaml ps
+sudo bash /opt/machine5/verify-host.sh
+sudo tailscale status
+sudo tailscale serve status
+~~~
+
+A healthy database and broker alone do not indicate a working PMS route. If the VM is staged privately, confirm that the operator has selected the team tailnet, verify the name and tag, then run `sudo bash /opt/machine5/up.sh`. Confirm connectivity from an authorized CP backend and complete the application checks above.
 
 ## Startup and recovery
 
