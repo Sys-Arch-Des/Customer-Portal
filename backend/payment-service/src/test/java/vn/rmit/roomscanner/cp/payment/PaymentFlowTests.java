@@ -430,6 +430,34 @@ class PaymentFlowTests {
     }
 
     @Test
+    void rejectsBlankPayPalRateId() {
+        PAYPAL.fxRate = "25000";
+        PAYPAL.fxId = " ";
+        fxRates.refresh("VND");
+        assertThat(fxRates.rate("VND").orElseThrow().source()).isEqualTo("FIXED");
+    }
+
+    @Test
+    void rejectsMalformedPayPalRateExpiry() {
+        PAYPAL.fxRate = "25000";
+        PAYPAL.fxExpiry = "invalid-date";
+        fxRates.refresh("VND");
+        assertThat(fxRates.rate("VND").orElseThrow().source()).isEqualTo("FIXED");
+    }
+
+    @Test
+    void excessPrecisionFallsBackBeforeChargingAndPersistsTheSameRate() throws Exception {
+        PAYPAL.fxRate = "25399.999999999";
+        fxRates.refresh("VND");
+        String id = tree(checkout(1_143_000, "VND").andExpect(status().isCreated()).andReturn()
+                .getResponse().getContentAsString()).path("cpPaymentId").asText();
+        mvc.perform(asCustomer(get("/api/v1/payments/" + id)))
+                .andExpect(jsonPath("$.data.gatewayAmount.amount").value(4500))
+                .andExpect(jsonPath("$.data.fxQuote.rate").value(25400))
+                .andExpect(jsonPath("$.data.fxQuote.source").value("FIXED"));
+    }
+
+    @Test
     void aPayPalRateCarriesItsFxIdAndStaysLockedForTheAttempt() throws Exception {
         PAYPAL.fxRate = "25000.000000";
         PAYPAL.fxId = "FX-LOCKED";

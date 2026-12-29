@@ -337,16 +337,19 @@ public class PayPalAdapter implements PspAdapter {
         if (rate.signum() <= 0) {
             throw new PspUnavailable("PayPal exchange rate is not positive", null);
         }
-        String fxId = quote.path("fx_id").asText("");
+        String fxId = quote.path("fx_id").textValue();
+        if (fxId == null || fxId.isBlank() || fxId.length() > 4000) {
+            throw new PspUnavailable("PayPal exchange rate reply has no usable fx_id", null);
+        }
         // PayPal may omit the seconds ("2026-12-29T15:00Z"); ISO offset date-times allow that.
         String expiry = quote.path("expiry_time").asText("");
         Instant expiresAt;
         try {
-            expiresAt = expiry.isBlank() ? null : OffsetDateTime.parse(expiry).toInstant();
+            expiresAt = OffsetDateTime.parse(expiry).toInstant();
         } catch (RuntimeException unreadable) {
-            expiresAt = null;
+            throw new PspUnavailable("PayPal exchange rate expiry is invalid", unreadable);
         }
-        return new ExchangeRate(rate, fxId.isBlank() ? null : fxId, expiresAt);
+        return new ExchangeRate(rate, fxId, expiresAt);
     }
 
     static String decimal(long minor, String currency) {

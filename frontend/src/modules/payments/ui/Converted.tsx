@@ -44,6 +44,6 @@ const SOURCES: Record<string, string> = { PAYPAL: 'PayPal rate', VIETCOMBANK: 'V
 export function rateText(rate: { rate: number; baseCurrency?: string; currency?: string; source?: string },
   base = 'USD', quote = 'VND') {
   const source = rate.source ? SOURCES[rate.source] : undefined;
-  return '1 ' + (rate.baseCurrency ?? base) + ' = ' + new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
+  return '1 ' + (rate.baseCurrency ?? base) + ' = ' + new Intl.NumberFormat('en-US', { maximumFractionDigits: 8 })
     .format(rate.rate) + ' ' + (rate.currency ?? quote) + (source ? ', ' + source : '');
 }

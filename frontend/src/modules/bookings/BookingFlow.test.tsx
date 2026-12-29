@@ -217,6 +217,36 @@ it('shows a VND quote with its USD estimate and says PayPal charges USD (D28)', 
     'PayPal charges about US$45.00 for 1,143,000 VND (1 USD = 25,400 VND). The exact USD amount is');
   expect(String(calls('GET', '/api/v1/payments/exchange-rates')[0][0])).toContain('?currency=VND');
   expect(calls('GET', '/api/v1/payments/exchange-rates')).toHaveLength(1);
+  liveView();
+  await reviewAttempt('/api/v1/bookings', 'Review PayPal amount');
+});
+
+async function reviewAttempt(path: string, label: string) {
+  const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
+  const checkoutUrl = 'https://www.sandbox.paypal.com/checkoutnow?token=locked';
+  routes['POST ' + path] = () => result({ orderId: 'o-1', cpPaymentId: 'locked', quoteId: 'q-1',
+    paymentStatus: 'PAYER_ACTION_REQUIRED', orderStatus: 'PAYMENT_PENDING', paymentProvider: 'PAYPAL',
+    checkoutUrl, expiresAt: inTenMinutes() }, 202);
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING',
+    bookingId: null, reservationStatus: null });
+  routes['GET /api/v1/payments/locked'] = () => result({ ...payment, paymentId: 'locked',
+    status: 'PAYER_ACTION_REQUIRED', checkoutUrl, expiresAt: inTenMinutes(),
+    baseAmount: { amount: 1143000, currency: 'VND' }, gatewayAmount: { amount: 4436, currency: 'USD' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25770.00000001, source: 'VIETCOMBANK' } });
+  await click(byText('button', label));
+  expect(redirect).not.toHaveBeenCalled();
+  expect(text()).toContain('PayPal amount US$44.36 · 1 USD = 25,770.00000001 VND');
+  await click(byText('button', 'Open PayPal'));
+  expect(redirect).toHaveBeenCalledExactlyOnceWith(checkoutUrl);
+  expect(calls('POST', path)).toHaveLength(1);
+}
+
+it('reviews the new locked rate before opening a retried VND payment', async () => {
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry',
+    status: 'FAILED', expiresAt: inTenMinutes(), baseAmount: { amount: 1143000, currency: 'VND' } });
+  await open('/payments/retry');
+  await reviewAttempt('/api/v1/bookings/o-1/payment-attempts', 'Try PayPal again');
 });
 
 it('shows a USD quote alone when the display rate is unavailable', async () => {
@@ -375,6 +405,16 @@ function pendingAttempt(status: string, expiresAt: string) {
   routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry', status, expiresAt,
     checkoutUrl: status === 'PAYER_ACTION_REQUIRED' ? 'https://www.sandbox.paypal.com/checkoutnow?token=T' : null });
 }
+
+it('blocks PayPal until HTTP-29 supplies the locked rate for a VND payment', async () => {
+  pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());
+  routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry',
+    status: 'PAYER_ACTION_REQUIRED', expiresAt: inTenMinutes(), baseAmount: { amount: 1143000, currency: 'VND' },
+    checkoutUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=T', fxQuote: null });
+  await open('/payments/retry');
+  expect(text()).toContain('Payment amount unavailable');
+  expect(text()).not.toContain('Open PayPal');
+});
 
 it('keeps the return attempt while the pending order still links to the first payment', async () => {
   pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());

@@ -19,7 +19,7 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
   const until = holdTime(quote.expiresAt);
   const member = quote.discountAmount.amount > 0;
   const rate = useExchangeRate();
-  // PayPal charges USD (D28): a VND quote is converted when PayPal opens, at the rate Payment locks then.
+  // PayPal charges USD (D28): the estimate is replaced by the locked amount on the payment page.
   const converted = quote.totalAmount.currency === 'USD' ? null : convert(quote.totalAmount, rate);
   const withTotal = (value: typeof quote.totalAmount) => <>{money(value)}<Converted value={value} /></>;
 
@@ -74,15 +74,16 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
             </fieldset>
             <Notice title="Amount due with PayPal" actions={
               <Action primary loading={starting} onPress={() => void checkout()}>
-                {starting ? 'Opening PayPal…' : 'Continue to PayPal'}
+                {starting ? 'Preparing payment…' : quote.totalAmount.currency === 'USD'
+                  ? 'Continue to PayPal' : 'Review PayPal amount'}
               </Action>
             }>
               {converted && rate
                 ? <>PayPal charges about {money(converted)} for {total} ({rateText(rate)}). The exact USD amount is
-                  fixed when PayPal opens. Pay by {until}.</>
+                  shown next, before you open PayPal. Pay by {until}.</>
                 : quote.totalAmount.currency === 'USD'
                   ? <>Pay {total} by {until}.</>
-                  : <>PayPal charges this {total} total in USD. The exact amount is shown when PayPal opens. Pay
+                  : <>PayPal charges this {total} total in USD. The exact amount is shown before you open PayPal. Pay
                     by {until}.</>}
               {' '}You’ll return here after PayPal to check your payment status.
             </Notice>

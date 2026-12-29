@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { bookingService, type Quote } from '../services/bookingService';
@@ -34,6 +35,7 @@ function isOver(quote: Quote) {
 
 /** Watches the hold expiry and starts the PayPal checkout for a held quote. */
 export function useQuoteHold(quote: Quote | null) {
+  const navigate = useNavigate();
   const [expired, setExpired] = useState(() => (quote ? isOver(quote) : false));
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -87,7 +89,11 @@ export function useQuoteHold(quote: Quote | null) {
     setProblem(null);
     try {
       const order = await bookingService.createOrder(quote, checkoutKey(quote.quoteId));
-      openPayPal(order.checkoutUrl);
+      if (quote.totalAmount.currency === 'USD') openPayPal(order.checkoutUrl);
+      else {
+        if (!order.cpPaymentId) throw new Error('Missing payment ID');
+        navigate('/payments/' + encodeURIComponent(order.cpPaymentId), { replace: true, state: { reviewFx: true } });
+      }
     } catch (cause) {
       if (cause instanceof HttpError && cause.error.code === 'QUOTE_EXPIRED') {
         setExpired(true);
@@ -103,7 +109,7 @@ export function useQuoteHold(quote: Quote | null) {
     } finally {
       setStarting(false);
     }
-  }, [expired, quote, starting, paypal]);
+  }, [expired, quote, starting, paypal, navigate]);
 
   return { expired, problem, starting, checkout, providers, paypal, released, release,
     choose: () => setChoosing(true), choosing };

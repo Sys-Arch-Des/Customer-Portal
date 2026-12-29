@@ -69,6 +69,9 @@ public class FxRates {
 
     public FxRates(PaymentProperties properties, PayPalAdapter paypal, VietcombankRates bank, Clock clock) {
         this.settings = properties.fx();
+        settings.fixedRates().forEach((currency, value) -> {
+            if (!storable(value)) throw new IllegalArgumentException("Invalid fixed FX rate for " + currency);
+        });
         this.paypal = paypal;
         this.bank = bank;
         this.clock = clock;
@@ -85,7 +88,7 @@ public class FxRates {
             return Optional.empty();
         }
         Rate quoted = paypalRates.get(currency);
-        if (quoted != null && (quoted.expiresAt() == null || clock.instant().isBefore(quoted.expiresAt()))) {
+        if (quoted != null && clock.instant().isBefore(quoted.expiresAt())) {
             return Optional.of(quoted);
         }
         Rate banked = bankRate;
@@ -127,6 +130,9 @@ public class FxRates {
         String problem;
         try {
             PayPalAdapter.ExchangeRate quote = paypal.quoteExchangeRate(settings.chargeCurrency(), currency);
+            if (!storable(quote.rate())) {
+                throw new PspUnavailable("PayPal rate exceeds storage precision", null);
+            }
             paypalRates.put(currency, new Rate(currency, settings.chargeCurrency(), normal(quote.rate()), PAYPAL,
                     quote.fxId(), quote.expiresAt()));
             if (lastFailure.remove(currency) != null) {
@@ -156,7 +162,7 @@ public class FxRates {
         String problem;
         try {
             Optional<BigDecimal> rate = bank.vndPer(settings.chargeCurrency());
-            if (rate.isPresent()) {
+            if (rate.isPresent() && storable(rate.get())) {
                 bankRate = new Rate(VND, settings.chargeCurrency(), normal(rate.get()), VIETCOMBANK, null,
                         clock.instant().plus(settings.vietcombank().maxAge()));
                 if (bankFailure != null) {
@@ -166,7 +172,7 @@ public class FxRates {
                 }
                 return;
             }
-            problem = "no " + settings.chargeCurrency() + " row";
+            problem = "no usable " + settings.chargeCurrency() + " row";
         } catch (VietcombankRates.Unavailable unavailable) {
             problem = unavailable.getMessage();
         }
@@ -175,6 +181,11 @@ public class FxRates {
                     settings.chargeCurrency(), problem, settings.vietcombank().maxAge());
             bankFailure = problem;
         }
+    }
+
+    // Payment and Booking both store numeric(20,8). Never price with digits that would be lost.
+    private static boolean storable(BigDecimal rate) {
+        return rate.signum() > 0 && rate.stripTrailingZeros().scale() <= 8 && rate.precision() - rate.scale() <= 12;
     }
 
     /** 25400.00000000 → 25400, without scientific notation. */

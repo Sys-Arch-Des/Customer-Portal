@@ -73,6 +73,12 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
             {refusalMessage(order?.refusalCode)}
           </Notice>}
         {view.problem && <div role="alert" className="bk-problem">{view.problem}</div>}
+        {view.canResume && payment?.fxQuote && <Notice title="Review your PayPal payment">
+          <PaymentAmount payment={payment} />
+        </Notice>}
+        {view.missingRate && !view.holdExpired && <Notice title="Payment amount unavailable" tone="warning">
+          Check status to reload the locked exchange rate before opening PayPal.
+        </Notice>}
         {confirm && canCancel ? <Notice tone="warning" title="Request cancellation?" actions={<>
           <Action loading={busy || loading} onPress={() => void view.cancel()}>Send cancellation request</Action>
           <Action loading={busy} onPress={() => setConfirm(false)}>Keep booking</Action>
