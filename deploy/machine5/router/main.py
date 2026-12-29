@@ -1,6 +1,5 @@
 """At-least-once delivery. Commit input only after the routing transaction."""
 
-import json
 import logging
 import os
 import signal
@@ -8,17 +7,46 @@ import time
 import traceback
 from pathlib import Path
 
-from confluent_kafka import Consumer, Producer
+from confluent_kafka import Consumer, KafkaError, KafkaException, Producer
+
+import wire
 from router import Router
 from transport import database, kafka_config
 
 ready = Path("/tmp/ready")
 running = True
+PERMANENT_RECORD_ERRORS = {
+    KafkaError.MSG_SIZE_TOO_LARGE,
+    KafkaError.INVALID_MSG_SIZE,
+    KafkaError.RECORD_LIST_TOO_LARGE,
+    KafkaError.INVALID_RECORD,
+}
 
 
 def stop(*_):
     global running
     running = False
+
+
+def publish(producer, topic, key, body, timeout):
+    raw = wire.encode(body)
+    if len(raw) > wire.MAX_ENVELOPE_BYTES:
+        return KafkaError(KafkaError.MSG_SIZE_TOO_LARGE)
+    delivery = []
+    try:
+        producer.produce(
+            topic,
+            raw,
+            key=key.encode(),
+            on_delivery=lambda error, _: delivery.append(error),
+        )
+        producer.flush(timeout)
+    except KafkaException as exc:
+        return exc.args[0]
+    except BufferError:
+        return KafkaError(KafkaError._QUEUE_FULL)
+    # Only the callback for this row can acknowledge it.
+    return delivery[0] if delivery else KafkaError(KafkaError._MSG_TIMED_OUT)
 
 
 def drain(db, producer):
@@ -29,19 +57,30 @@ def drain(db, producer):
         rows = db.execute(
             "SELECT seq,topic,message_key,envelope FROM router_outbox ORDER BY seq LIMIT 50"
         )
-        ids, errors = [], []
+        deadline = time.monotonic() + 8
         for seq, topic, key, body in rows:
-            producer.produce(
-                topic,
-                json.dumps(body).encode(),
-                key=key.encode(),
-                on_delivery=lambda e, _: errors.append(e) if e else None,
-            )
-            ids.append(seq)
-        if ids:
-            if producer.flush(8) or errors:
-                raise RuntimeError("publish failed")
-            db.execute("DELETE FROM router_outbox WHERE seq=ANY(%s)", (ids,))
+            # Wait for this row before advancing. A transient failure leaves it
+            # and all later rows queued, without undoing earlier progress.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            error = publish(producer, topic, key, body, remaining)
+            if error is not None:
+                if error.code() not in PERMANENT_RECORD_ERRORS:
+                    logging.getLogger(__name__).warning(
+                        "Delivery deferred seq=%s topic=%s reason=%s", seq, topic, error.name()
+                    )
+                    break
+                db.execute(
+                    """INSERT INTO router_quarantine(seq,topic,message_key,envelope,reason)
+                       SELECT seq,topic,message_key,envelope,%s FROM router_outbox WHERE seq=%s""",
+                    (error.name(), seq),
+                )
+                logging.getLogger(__name__).error(
+                    "Quarantined seq=%s topic=%s messageId=%s correlationId=%s reason=%s",
+                    seq, topic, body.get("messageId"), body.get("correlationId"), error.name(),
+                )
+            db.execute("DELETE FROM router_outbox WHERE seq=%s", (seq,))
 
 
 def run():
@@ -102,6 +141,7 @@ def run():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO)
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     try:

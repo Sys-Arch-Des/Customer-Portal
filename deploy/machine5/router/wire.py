@@ -1,9 +1,20 @@
 """Team 14 v1.0 wire allowlists. Unknown extensions never cross the broker."""
 
+import json
+
 from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+
+# Leave room for the Kafka key and framing below the producer's 1 MB limit.
+MAX_ENVELOPE_BYTES = 980_000
+MAX_PAGE_BYTES = 950_000
+MAX_PUBLICATION_BYTES = 900_000
+
+
+def encode(value):
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
 
 
 def day(s):
@@ -156,6 +167,7 @@ class Release(Scope):
 
 class Create(QuoteRequest):
     orderId: Id
+    leadGuestName: str | None = None
     quote: Ref
     provider: Ref
     branch: Ref

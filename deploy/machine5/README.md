@@ -1,8 +1,20 @@
 # Machine 5 on AWS Mumbai
 
 Team 14's PMS infrastructure for [M2-28](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
-The technical baseline is the [24 December Squad 1 agreement](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3–5 and 14.
-**D-01 still names Squad 1 as host.** Record Team 14's takeover and D-03 access decision on #52 before treating this as an agreed shared endpoint.
+The technical baseline is the [24 December V0.1 signed by Team 14](https://github.com/Sys-Arch-Des/Customer-Portal/blob/936a411947ceb1465b416b10d05fcee27e777e26/docs/pms/PMS-Squad-1-PP-V0.1-Team-14-signed-2026-12-24.pdf), sections 3–5 and 14.
+Team 14 deployed Machine 5 on AWS Mumbai on 28 December 2026. The 29 December V0.2
+amendment assigns hosting to Team 14 and the Joint software to Squad 1. The signed
+V0.1 still names Squad 1 as host. Fresh approval and the D-03 access record remain
+on [#52](https://github.com/Sys-Arch-Des/Customer-Portal/issues/52).
+
+| Listener | Purpose |
+| --- | --- |
+| `machine5:9094` | Team 14 router and broker in this directory |
+| `machine5:9095` | Isolated practice fixtures with their own CA, credentials, volumes and database |
+| `machine5:9096` | Joint instance of Squad 1 software on the same AWS host, managed separately. Restrict pre-signature tests to approved read-only checks. |
+
+Use the [deployment and data model](architecture.md) to identify which services a
+change affects. Running this directory's scripts does not deploy the Joint application.
 
 | Boundary | Configuration |
 | --- | --- |
@@ -70,16 +82,29 @@ For each enabled code, the six topics have three partitions, replication factor 
 
 Only `pms` and `platform-14` are enabled by default. The registry reserves `platform-sq1-pp` and `platform-sq1-cp` as inactive. No partner grant is seeded. Team 9's code remains unassigned. Any future partner needs confirmed D-02/D-03, independent credentials, ACLs, a reviewed registry change and operation-specific grants. Test fixtures cannot establish live partner acceptance.
 
+### Grant first, then publish or republish
+
+On the Team 14 router, the operator provisions the exact `partner_grant` operations
+before the PP publishes. For discovery, enable both platforms in different squads,
+grant `pms.rooms.search` and `pms.rooms.get`, then include the CP in
+`allowedOriginPlatformIds`. The router stores the intersection with the search
+grants. `PUBLISHED` acknowledges the version, even if that intersection is empty.
+Check the authorized CP can search and open the room before marking T01 complete.
+If the grant was missing at publication time, add it and republish with a **higher**
+`publicationVersion`. Replaying the same version returns the previous acknowledgement.
+New searches check the operation grant again. The router role cannot create grants.
+This is the Team 14 installation policy. Confirm §6.2 behaviour separately with the Joint operator.
+
 PostgreSQL initializes the six section 3 tables only on an empty volume. The app role cannot grant access or overwrite an order pin. Keep routing and deduplication records for at least 14 days and until reconciliation completes. A new schema revision requires a migration for existing installations.
 
 ## Deploy the router
 
-Use a root shell in /opt/machine5 after installing the checked source and initializing the private services. Keep router.env local. Set a new image tag for each release. The SQL migration adds router_pending for multi-hop requests and router_outbox for messages queued in the same transaction as their routing decisions. It grants the application access only to these additional tables. Existing data and platform grants are preserved.
+Use a root shell in /opt/machine5 after installing the checked source and initializing the private services. Keep router.env local. Set a new image tag for each release. Run the additive `001-router.sql` script even on existing installations before switching images. It creates `router_pending`, `router_outbox` and `router_quarantine` if absent and preserves existing rows and grants.
 
 ~~~bash
 set -eu
 umask 077
-image=roomscanner-pms:cp14-v1
+image=roomscanner-pms:cp14-v2
 docker build -t "$image" router
 backup=$(mktemp -d /opt/machine5/before-router-XXXXXXXX)
 docker compose exec -T postgres pg_dump -Fc -U postgres pms > "$backup/pms.dump"
@@ -93,6 +118,21 @@ bash verify-host.sh
 The router uses an at-least-once outbox. Consumers must deduplicate message IDs. Correlation IDs, order routes and mutation results are stored in PostgreSQL. No automatic purge runs. Monitor disk usage and preserve records for at least 14 days and through reconciliation. A restart refreshes subscriptions after registry changes. The broker ACL must be provisioned first. Each grant uses the exact operation stem, for example pms.rooms.search. Publication eligibility and active platform records further restrict routing.
 
 To stop just the router, use `docker compose --env-file router.env -f compose.yaml -f compose.pms.yaml stop pms`. Leave the database and pending messages intact. To roll back an upgrade, restore the previous image tag in router.env and rerun the same Compose up command after verifying schema compatibility.
+
+### Delivery failures and recovery
+
+The router uses compact UTF-8. It rejects publications over 900,000 encoded bytes
+with `VALIDATION_ERROR`. Search pages stop at 950,000 payload bytes or the requested
+limit, whichever comes first. Follow `nextCursor` even for short pages.
+
+Transient failures leave the current and later rows queued for ordered retry.
+An envelope above 980,000 bytes or a permanent Kafka record error such as `MSG_SIZE_TOO_LARGE` moves the row to
+`router_quarantine` in the same transaction as its removal from the outbox.
+Check the error log and query only `seq, topic, reason, failed_at` as a database
+operator. Quarantined envelopes can contain private fields. Do not copy them to logs
+or issues. Reconcile the message ID and downstream state before any replay. Correct
+the size problem first, retain the original message ID for redelivery and never
+recreate a capture or refund just because delivery failed.
 
 ### Smoke test before enabling any provider
 

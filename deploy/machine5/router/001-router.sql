@@ -15,6 +15,15 @@ CREATE TABLE IF NOT EXISTS router_outbox (
     message_key text NOT NULL,
     envelope jsonb NOT NULL
 );
+CREATE TABLE IF NOT EXISTS router_quarantine (
+    seq bigint PRIMARY KEY,
+    topic text NOT NULL,
+    message_key text NOT NULL,
+    envelope jsonb NOT NULL,
+    reason text NOT NULL,
+    failed_at timestamptz NOT NULL DEFAULT now()
+);
+GRANT INSERT ON router_quarantine TO pms_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON router_pending TO pms_app;
 GRANT SELECT, INSERT, DELETE ON router_outbox TO pms_app;
 COMMIT;

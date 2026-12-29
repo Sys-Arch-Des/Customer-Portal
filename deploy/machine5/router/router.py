@@ -37,6 +37,26 @@ def now():
     return datetime.now(UTC)
 
 
+def trace(msg, actor, status):
+    # Never interpolate an unchecked object, customer fields or payment references.
+    data = msg.payload.get("data", msg.payload)
+    if not isinstance(data, dict):
+        data = {}
+
+    def identifier(field):
+        value = data.get(field)
+        if isinstance(value, str) and len(value) <= 256 and value.isprintable():
+            return value
+        return None
+
+    logging.getLogger(__name__).log(
+        logging.INFO if status == "accepted" else logging.WARNING,
+        "%s actor=%s source=%s origin=%s type=%s messageId=%s correlationId=%s orderId=%s operationId=%s",
+        status, actor, msg.sourcePlatformId, identifier("originPlatformId"), msg.type,
+        msg.messageId, msg.correlationId, identifier("orderId"), identifier("operationId"),
+    )
+
+
 def failure(code):
     return {
         "error": {
@@ -166,6 +186,9 @@ class Router:
         }
         if corr is not None:
             msg.update(correlationId=corr, attempt=attempt)
+        if kind == "response" and len(wire.encode(msg)) > wire.MAX_ENVELOPE_BYTES:
+            # Also protect replays of oversized responses cached by older routers.
+            msg["payload"] = failure("UPSTREAM_UNAVAILABLE")
         self.query(
             "INSERT INTO router_outbox(topic,message_key,envelope) VALUES(%s,%s,%s)",
             topic,
@@ -283,11 +306,11 @@ class Router:
             OverflowError,
         ) as e:
             code = str(e) if isinstance(e, Refused) else "VALIDATION_ERROR"
-            logging.getLogger(__name__).warning(
-                "Rejected %s from %s: %s", kind, actor, code
-            )
+            trace(msg, actor, "rejected " + code)
             if request and op in wire.REQUESTS:
                 self.reply(ctx, failure(code))
+        else:
+            trace(msg, actor, "accepted")
 
     def request(self, ctx, p):
         actor, op, corr = ctx["actor"], ctx["op"], ctx["corr"]
@@ -435,14 +458,16 @@ class Router:
         if op == "booking.cancel":
             self.check_order(actor, dest, p)
         if op == "booking.quote":
-            listing = self.one(
-                """SELECT listing FROM catalog_listing WHERE source=%s AND room_id=%s
-                AND state='PUBLISHED' AND entitlement_valid_until>now()""",
+            row = self.query(
+                """SELECT listing, entitlement_valid_until > now() FROM catalog_listing
+                WHERE source=%s AND room_id=%s AND state='PUBLISHED'""",
                 dest,
                 p["room"]["entityId"],
-            )
-            require(listing, "ROOM_NOT_FOUND")
+            ).fetchone()
+            require(row, "ROOM_NOT_FOUND")
+            listing, entitled = row
             require(actor in listing["allowedOriginPlatformIds"])
+            require(entitled, "ENTITLEMENT_REQUIRED")
             self.valid_date(p, listing)
         return dest
 
@@ -473,7 +498,7 @@ class Router:
             cp = p["originPlatformId"]
             require(self.granted(cp, actor, op))
             self.check_order(cp, actor, p)
-            if not self.snapshot(cp, p):
+            if not self.snapshot(cp, p, event=True):
                 return
             target = cp
         else:
@@ -484,12 +509,15 @@ class Router:
             require(binding and all(p[k] == v for k, v in binding.items()))
         self.send(target, op, "events", key, p)
 
-    def snapshot(self, cp, p):
+    def snapshot(self, cp, p, *, event=False):
         order = p["orderId"]
         if self.remember(cp, "snapshot", order, digest(p["booking"]), p):
             return True
         old = self.cached(cp, "snapshot", order)
-        if old["reservationVersion"] >= p["reservationVersion"]:
+        if old["reservationVersion"] == p["reservationVersion"]:
+            # A reply may precede its event. Do not overwrite the snapshot.
+            return event
+        if old["reservationVersion"] > p["reservationVersion"]:
             return False
         self.complete(cp, "snapshot", order, p)
         return True
@@ -512,6 +540,7 @@ class Router:
             return ack
         until = listing = None
         if state == "PUBLISHED":
+            require(len(wire.encode(p)) <= wire.MAX_PUBLICATION_BYTES, "VALIDATION_ERROR")
             require(all(p[k]["platformId"] == actor for k in ("provider", "branch")))
             require(CITIES.get(p["country"]) == p["cityCode"], "VALIDATION_ERROR")
             ZoneInfo(p["propertyTimeZone"])
@@ -640,31 +669,31 @@ class Router:
                 ctx, {"data": items[0]} if items else failure("ROOM_NOT_FOUND")
             )
         items.sort(key=lambda x: (x["room"]["platformId"], x["room"]["entityId"]))
-        token = None
-        limit = ctx["limit"]
-        if len(items) > limit:
-            last = items[limit - 1]["room"]
-            token = uid()
+        page = {"items": [], "nextCursor": uid(), "unavailableSourcePlatformIds": sorted(missing)}
+        # Reserve the cursor up front. Count encoded bytes, including list separators.
+        size = len(wire.encode({"data": page}))
+        for item in items[:ctx["limit"]]:
+            size += len(wire.encode(item)) + bool(page["items"])
+            if size > wire.MAX_PAGE_BYTES:
+                break
+            page["items"].append(item)
+        if len(page["items"]) < len(items):
+            if not page["items"]:
+                return self.finish(ctx, failure("UPSTREAM_UNAVAILABLE"))
+            last = page["items"][-1]["room"]
             self.remember(
                 ctx["actor"],
                 "cursor",
-                token,
+                page["nextCursor"],
                 ctx["query"],
                 {
                     "query": ctx["query"],
                     "after": [last["platformId"], last["entityId"]],
                 },
             )
-        self.finish(
-            ctx,
-            {
-                "data": {
-                    "items": items[:limit],
-                    "nextCursor": token,
-                    "unavailableSourcePlatformIds": sorted(missing),
-                }
-            },
-        )
+        else:
+            page["nextCursor"] = None
+        self.finish(ctx, {"data": page})
 
     def forward(self, ctx, requests):
         actor, op, corr, attempt = (ctx[k] for k in ("actor", "op", "corr", "attempt"))
