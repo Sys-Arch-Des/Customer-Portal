@@ -23,8 +23,12 @@ services:
 ```
 
 The PMS client reads all response partitions on each replica starting at the end before sending.
-Each pending call accepts only its request key, correlation ID, operation, attempt, contract version
-and PMS source. Calls expire after five seconds. The client's connection loop runs separately from PP.
+Search and details use the PMS §4.4 reply window of five seconds per attempt. A missing reply,
+retryable send failure or retryable PMS error allows at most two resends. Each resend keeps the
+Kafka key, correlation ID and payload, increments the attempt and generates a fresh message ID.
+The first success or non-retryable error from any issued attempt wins after the key, correlation ID,
+operation, contract version and PMS source match. The total deadline is 15 seconds including queue
+and reconnect time. The client's connection loop runs separately from PP.
 Search failures preserve PP results. Opening a partner room never falls back to a local room with the same ID.
 
 | Field | Meaning |
