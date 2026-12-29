@@ -9,6 +9,19 @@ beside the client file. Keep both outside Git. Use the dedicated fixture bundle 
 `machine5:9095`, SASL_SSL, SCRAM-SHA-512 and hostname verification. No client file means PP only.
 Use the advertised broker hostname, including when testing via a private tunnel.
 
+For a container on a host with private Machine 5 access, add a local Compose override like the
+following. Replace the example path with a directory containing only the client bundle. Keep the
+override outside Git and omit it to run the ordinary PP-only stack.
+
+```yaml
+services:
+  search-catalogue-service:
+    volumes:
+      - /absolute/path/to/client-bundle:/run/pms:ro
+    environment:
+      JAVA_TOOL_OPTIONS: "-Dcp.pms.client-file=/run/pms/platform-14.properties"
+```
+
 The PMS client reads all response partitions on each replica starting at the end before sending.
 Each pending call accepts only its request key, correlation ID, operation, attempt, contract version
 and PMS source. Calls expire after five seconds. The client's connection loop runs separately from PP.

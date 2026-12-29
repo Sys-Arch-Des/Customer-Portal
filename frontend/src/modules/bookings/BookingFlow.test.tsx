@@ -80,6 +80,14 @@ async function requestQuote() {
   await act(async () => document.querySelector<HTMLFormElement>('.bk-form')!.requestSubmit());
 }
 
+it('never opens a local quote for a partner room with the same ID', async () => {
+  await open('/rooms/r-1/book?' + query + '&platformId=platform-sq1-pp');
+  expect(text()).toContain('Partner bookings are not available yet');
+  expect(byText('a', 'Back to room')?.getAttribute('href')).toBe('/rooms/r-1?' + query + '&platformId=platform-sq1-pp');
+  expect(calls('GET', '/api/v1/rooms/r-1')).toHaveLength(0);
+  expect(document.querySelector('.bk-form')).toBeNull();
+});
+
 it('offers booking from the room and asks a guest to sign in first', async () => {
   await open('/rooms/r-1?' + query, false);
   const select = byText('a', 'Select rooms and guests') as HTMLAnchorElement;

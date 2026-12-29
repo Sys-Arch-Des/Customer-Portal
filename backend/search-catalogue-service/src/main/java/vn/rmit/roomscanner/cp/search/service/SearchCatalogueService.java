@@ -4,9 +4,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderSummary;
-import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Listing;
-import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Ref;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -16,14 +13,17 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestOutcome;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderPage;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderRooms;
+import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderSummary;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.RoomDetail;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.ProviderRoomsRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.ProviderSearchRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.RoomDetailsRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.SearchCriteriaPayload;
+import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Listing;
+import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Ref;
 import vn.rmit.roomscanner.cp.search.dto.SearchCriteria;
 
-/** Maps HTTP-15 to PP-01, HTTP-16 to PP-02, and HTTP-17 to PP-03. */
+/** HTTP-15 combines PP-01 and PMS. HTTP-16 is local. HTTP-17 selects one source by platform. */
 @Service
 public class SearchCatalogueService {
 

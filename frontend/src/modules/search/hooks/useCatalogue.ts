@@ -80,7 +80,7 @@ export function useProviderSearch(criteria: Criteria) {
   useEffect(() => {
     if (!button.current || !more || loading || error || typeof IntersectionObserver === 'undefined') return;
     const observer = new IntersectionObserver(([entry]) => {
-      if (entry.isIntersecting && next.current) void load();
+      if (entry.isIntersecting && (next.current || partnerNext.current)) void load();
     }, { rootMargin: '120px' });
     observer.observe(button.current);
     return () => observer.disconnect();

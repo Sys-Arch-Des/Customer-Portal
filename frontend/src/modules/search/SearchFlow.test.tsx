@@ -77,7 +77,7 @@ it('searches as a guest and carries the stay to provider rooms and dated room de
   expect(document.querySelector<HTMLAnchorElement>('.stay-back')?.pathname).toBe('/providers/p-1/rooms');
 });
 
-it('loads on intersection, preserves an opaque cursor and stops on a repeated cursor', async () => {
+function observeMore() {
   let intersect!: () => void;
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
@@ -86,6 +86,11 @@ it('loads on intersection, preserves an opaque cursor and stops on a repeated cu
     observe() {}
     disconnect() {}
   });
+  return () => intersect();
+}
+
+it('loads on intersection, preserves an opaque cursor and stops on a repeated cursor', async () => {
+  const intersect = observeMore();
   const nextCursor = 'a+b/c==&d';
   request.mockResolvedValueOnce(result({ items: [provider], nextCursor }))
     .mockResolvedValueOnce(result({ items: [provider, { ...provider, providerId: 'p-2' }], nextCursor }));
@@ -243,6 +248,27 @@ it('keeps PP results and explains the outage when partner search fails', async (
   await open('/search?' + query);
   expect(document.body.textContent).toContain('Some partner rooms are temporarily unavailable');
   expect(document.body.textContent).toContain(provider.name);
+  expect(document.body.textContent).not.toContain('No more results');
+});
+
+it('does not report a complete empty search when PMS is unavailable', async () => {
+  request.mockResolvedValueOnce(result({ items: [], partnersUnavailable: true }));
+  await open('/search?' + query.replace('hcmc', 'da-nang'));
+  expect(document.body.textContent).toContain('Some partner rooms are temporarily unavailable');
+  expect(document.body.textContent).not.toContain('No providers found');
+});
+
+it('loads a PMS-only continuation automatically after an empty filtered page', async () => {
+  const intersect = observeMore();
+  request.mockResolvedValueOnce(result({ items: [], partnerRooms: [], partnerNextCursor: 'page/2' }))
+    .mockResolvedValueOnce(result({ items: [], partnerRooms: [partner], partnerNextCursor: 'page/2' }));
+  await open('/search?' + query.replace('hcmc', 'da-nang'));
+  await act(async () => { intersect(); intersect(); });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(url(1).searchParams.get('partnerCursor')).toBe('page/2');
+  expect(url(1).searchParams.has('cursor')).toBe(false);
+  expect(document.querySelector('.stay-partner')?.textContent).toContain('Garden Hotel');
+  expect(document.querySelector('.stay-more')).toBeNull();
 });
 
 it('advances only the remaining cursor and deduplicates by platform and room together', async () => {

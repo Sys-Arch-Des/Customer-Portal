@@ -93,6 +93,7 @@ public class PmsCatalogue {
 
     private static boolean partner(Ref ref) {
         return ref != null && ref.platformId() != null && !ref.platformId().isBlank()
+                && ref.platformId().equals(ref.platformId().strip())
                 && !LOCAL.contains(ref.platformId().toLowerCase(Locale.ROOT))
                 && ref.entityId() != null && !ref.entityId().isBlank();
     }

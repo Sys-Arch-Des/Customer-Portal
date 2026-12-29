@@ -47,6 +47,12 @@ export function StayDetailsPage() {
   const { roomId = '' } = useParams();
   const { search, state } = useLocation();
   const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
+  // Partner IDs are scoped to their PP. A bookmarked link must never quote a same-ID local room.
+  if (new URLSearchParams(search).has('platformId')) {
+    return <CatalogueLayout><p role="alert">Partner bookings are not available yet.{' '}
+      <Link to={'/rooms/' + encodeURIComponent(roomId) + search}>Back to room</Link>
+    </p></CatalogueLayout>;
+  }
   // Check the dates before mounting the room, so a past or over-long stay never calls HTTP-17.
   if (!validStay(criteria)) {
     return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;

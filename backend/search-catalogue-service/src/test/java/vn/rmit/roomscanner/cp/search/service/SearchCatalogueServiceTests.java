@@ -494,7 +494,7 @@ class SearchCatalogueServiceTests {
     void partnerPagesUseScopedKeysAndCannotLeakLocalRoomsOrRestartPp() throws Exception {
         var data = MAPPER.createObjectNode();
         var items = data.putArray("items");
-        for (String source : List.of("platform-13", "platform-14", "partner-a", "partner-a", "partner-b")) {
+        for (String source : List.of("platform-13", "platform-14", " PLATFORM-13 ", "partner-a", "partner-a", "partner-b")) {
             var item = items.addObject().put("roomName", "Double").put("providerName", "Hotel")
                     .put("country", "VN").put("cityCode", "vn-da-nang").put("roomType", "DOUBLE_BED")
                     .put("capacity", 2).put("availableQuantity", 3);
@@ -515,6 +515,50 @@ class SearchCatalogueServiceTests {
             assertThat(page.partnerRooms()).extracting(item -> item.room().platformId())
                     .containsExactly("partner-a", "partner-b");
             assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    void bangkokSearchCombinesBothSourcesAndOpensTheScopedRoom() throws Exception {
+        var listing = MAPPER.readTree("""
+                {"room":{"platformId":"platform-sq1-pp","entityId":"r-3"},
+                 "branch":{"platformId":"platform-sq1-pp","entityId":"b-1"},
+                 "provider":{"platformId":"platform-sq1-pp","entityId":"p-1"},
+                 "country":"TH","cityCode":"th-bangkok","cityName":"Bangkok",
+                 "roomName":"Garden","providerName":"Riverside","roomType":"DOUBLE_BED",
+                 "capacity":2,"availableQuantity":2,"propertyTimeZone":"Asia/Bangkok",
+                 "priceHintPerNight":{"amount":6000,"currency":"USD"},
+                 "bookingRules":{"maxNights":30},"address":{"line":"River Road"},
+                 "allowedOriginPlatformIds":["platform-14"]}
+                """);
+        var pms = new PmsCatalogue(java.util.Optional.of((op, payload) -> {
+            assertThat(payload).containsEntry("adults", 2).containsEntry("quantity", 1);
+            var reply = MAPPER.createObjectNode();
+            if ("pms.rooms.search".equals(op)) {
+                assertThat(payload).containsEntry("country", "TH").containsEntry("cityCode", "th-bangkok");
+                reply.putObject("data").putArray("items").add(listing);
+            } else {
+                assertThat(op).isEqualTo("pms.rooms.get");
+                JsonNode requestedRoom = MAPPER.valueToTree(payload.get("room"));
+                assertThat(requestedRoom).isEqualTo(listing.path("room"));
+                reply.set("data", listing);
+            }
+            return CompletableFuture.completedFuture(reply);
+        }), MAPPER);
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            var mvc = catalogueMvc(harness);
+            var page = perform(mvc, get("/api/v1/providers").param("city", "BKK").param("country", "TH")
+                    .param("checkIn", "2027-01-10").param("checkOut", "2027-01-12").param("adults", "2"));
+            var data = MAPPER.readTree(page.getResponse().getContentAsByteArray()).path("data");
+            assertThat(data.path("items").size()).isOne();
+            assertThat(data.at("/partnerRooms/0/room")).isEqualTo(listing.path("room"));
+            assertThat(data.at("/partnerRooms/0").has("allowedOriginPlatformIds")).isFalse();
+            var response = perform(mvc, roomDetailQuery().param("platformId", "platform-sq1-pp"));
+            var detail = MAPPER.readTree(response.getResponse().getContentAsByteArray()).path("data");
+            assertThat(detail.at("/bookingRules/maxNights").asInt()).isEqualTo(30);
+            assertThat(detail.at("/address/line").asText()).isEqualTo("River Road");
+            assertThat(detail.has("allowedOriginPlatformIds")).isFalse();
+            assertThat(harness.responder().sent()).hasSize(1);
         }
     }
 

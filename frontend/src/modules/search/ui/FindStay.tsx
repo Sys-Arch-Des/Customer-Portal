@@ -102,7 +102,7 @@ export function ProviderResults({ criteria }: { criteria: Criteria }) {
       {error && <Problem error={error} retry={load} />}
       {!loading && !error && (more
         ? <button ref={button} className="stay-more" onClick={load}>Load more stays</button>
-        : <p role="status">{hasResults ? 'No more results' : 'No providers found. Try other dates or fewer filters.'}</p>)}
+        : !partnersUnavailable && <p role="status">{hasResults ? 'No more results' : 'No providers found. Try other dates or fewer filters.'}</p>)}
     </section>
   );
 }
