@@ -20,7 +20,9 @@ docker run --rm --network "$net" --read-only \
 dc=(docker compose -f compose.yaml -f compose.pms.yaml)
 "${dc[@]}" up -d --no-deps --wait --wait-timeout 90 pms
 probe() {
-    docker run --rm --network "$net" --read-only --user 0:0 --cap-drop ALL \
+    # init.sh writes the private client file as the runner. With all capabilities
+    # dropped, even container root cannot read another user's mode-0600 file.
+    docker run --rm --network "$net" --read-only --user "$(id -u):$(id -g)" --cap-drop ALL \
       -v "$work/runtime/platform-14.properties:/run/secrets/cp_client:ro" \
       -v "$work/runtime/broker/ca.crt:/run/secrets/machine5_ca:ro" "$PMS_IMAGE" python smoke.py
 }
