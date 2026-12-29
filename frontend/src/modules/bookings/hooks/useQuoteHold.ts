@@ -1,3 +1,5 @@
+import { useSession } from '../../../state/session/useSession';
+import { rememberCheckout } from './useRecentCheckout';
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { bookingService, type Quote } from '../services/bookingService';
@@ -34,6 +36,7 @@ function isOver(quote: Quote) {
 
 /** Watches the hold expiry and starts the PayPal checkout for a held quote. */
 export function useQuoteHold(quote: Quote | null) {
+  const customer = useSession().user?.id;
   const [expired, setExpired] = useState(() => (quote ? isOver(quote) : false));
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -87,6 +90,7 @@ export function useQuoteHold(quote: Quote | null) {
     setProblem(null);
     try {
       const order = await bookingService.createOrder(quote, checkoutKey(quote.quoteId));
+      rememberCheckout(customer, order.cpPaymentId);
       openPayPal(order.checkoutUrl);
     } catch (cause) {
       if (cause instanceof HttpError && cause.error.code === 'QUOTE_EXPIRED') {
@@ -103,7 +107,7 @@ export function useQuoteHold(quote: Quote | null) {
     } finally {
       setStarting(false);
     }
-  }, [expired, quote, starting, paypal]);
+  }, [customer, expired, quote, starting, paypal]);
 
   return { expired, problem, starting, checkout, providers, paypal, released, release,
     choose: () => setChoosing(true), choosing };

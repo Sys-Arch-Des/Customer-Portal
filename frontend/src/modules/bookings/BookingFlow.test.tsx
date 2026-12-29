@@ -208,6 +208,25 @@ it('replaces an expired hold with a new-quote prompt', async () => {
   expect(byText('button', 'Continue to checkout')).toBeNull();
 });
 
+it('requires explicit release before returning to the room and keeps the stay after a retry', async () => {
+  routes['POST /api/v1/booking-quotes'] = () => result(quote());
+  const release = 'POST /api/v1/booking-quotes/q-1/release';
+  routes[release] = () => failure(503, 'UNAVAILABLE');
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+  expect(byText('a', 'Back to room')).toBeNull();
+  expect(calls('POST', '/api/v1/booking-quotes/q-1/release')).toHaveLength(0);
+  await click(byText('button', 'Release room hold'));
+  expect(text()).toContain('confirm the release');
+  expect(byText('a', 'Back to room')).toBeNull();
+  routes[release] = () => result({ holdStatus: 'RELEASE_REQUESTED' }, 202);
+  await click(byText('button', 'Release room hold'));
+  expect(byText('button', 'Continue to checkout')).toBeNull();
+  await click(byText('a', 'Back to room'));
+  expect(location.pathname + location.search).toBe('/rooms/r-1?' + query);
+  expect(calls('POST', '/api/v1/bookings')).toHaveLength(0);
+});
+
 it('explains an unavailable provider and releases the hold without creating an order', async () => {
   routes['POST /api/v1/booking-quotes'] = () => result(quote());
   routes['GET /api/v1/payments/providers'] = () => result({ items: [], unavailableReason: 'AMOUNT_BELOW_MINIMUM' });
@@ -314,6 +333,43 @@ function pendingAttempt(status: string, expiresAt: string) {
   routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry', status, expiresAt,
     checkoutUrl: status === 'PAYER_ACTION_REQUIRED' ? 'https://www.sandbox.paypal.com/checkoutnow?token=T' : null });
 }
+
+it('reopens the latest failed attempt from My bookings without adding a reservation or starting a payment', async () => {
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['GET /api/v1/bookings'] = () => result({ items: [], nextCursor: null });
+  await open('/payments/retry');
+  await click(byText('a', 'My bookings'));
+  expect(text()).toContain('Pending and Active 0');
+  await click(byText('a', 'Review payment'));
+  expect(location.pathname).toBe('/payments/retry');
+  expect(byText('button', 'Try PayPal again')).not.toBeNull();
+  expect(calls('POST', '/api/v1/bookings/o-1/payment-attempts')).toHaveLength(0);
+  routes['GET /api/v1/bookings/o-1'] = () => result(order);
+  await click(byText('a', 'My bookings'));
+  expect(byText('a', 'Review payment')).toBeNull();
+});
+
+it('keeps the list available when the last payment cannot be checked', async () => {
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['GET /api/v1/bookings'] = () => result({ items: [order], nextCursor: null });
+  await open('/payments/retry');
+  routes['GET /api/v1/payments/retry'] = () => failure(503, 'UNAVAILABLE');
+  await click(byText('a', 'My bookings'));
+  expect(text()).toContain('Pine House');
+  expect(byText('a', 'Review payment')).toBeNull();
+});
+
+it('never offers a payment from another customer or an expired checkout', async () => {
+  pendingAttempt('FAILED', new Date(Date.now() - 1000).toISOString());
+  routes['GET /api/v1/bookings'] = () => result({ items: [], nextCursor: null });
+  sessionStorage.setItem('rs.last-checkout.other-user', 'pay-1');
+  await open('/payments/retry');
+  const reads = calls('GET', '/api/v1/payments/retry').length;
+  await click(byText('a', 'My bookings'));
+  expect(calls('GET', '/api/v1/payments/pay-1')).toHaveLength(0);
+  expect(calls('GET', '/api/v1/payments/retry').length).toBeGreaterThan(reads);
+  expect(byText('a', 'Review payment')).toBeNull();
+});
 
 it('keeps the return attempt while the pending order still links to the first payment', async () => {
   pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());

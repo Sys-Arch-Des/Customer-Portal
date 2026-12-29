@@ -18,7 +18,10 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
   const member = quote.discountAmount.amount > 0;
 
   if (released) {
-    return <Notice title="Release requested" role="status" actions={<ActionLink to={searchPath}>Find a stay</ActionLink>}>
+    return <Notice title="Release requested" role="status" actions={<>
+      <ActionLink to={roomPath} primary>Back to room</ActionLink>
+      <ActionLink to={searchPath}>Find a stay</ActionLink>
+    </>}>
       We’ve asked the property to release your room hold.
     </Notice>;
   }
@@ -104,10 +107,10 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
           ]} />}
         {problem && <div className="bk-problem" role="alert">{problem}</div>}
         <Notice title={'Room held until ' + until} tone="warning" actions={<>
-          <Action primary loading={choosing} onPress={choose}>
+          <Action primary loading={choosing || starting} onPress={choose}>
             {choosing ? 'Loading payment options…' : 'Continue to checkout'}
           </Action>
-          <ActionLink to={roomPath}>Back to room</ActionLink>
+          <Action loading={starting || choosing} onPress={() => void release()}>Release room hold</Action>
         </>}>
           {member
             ? 'The discounted price is included in this quote.'
