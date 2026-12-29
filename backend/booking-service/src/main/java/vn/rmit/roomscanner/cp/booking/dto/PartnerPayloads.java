@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.booking.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -40,7 +41,7 @@ public final class PartnerPayloads {
                                        LocalDate checkIn, LocalDate checkOut, int quantity, int adults, int children,
                                        Money totalAmount, String paymentProvider, String cpPaymentId,
                                        String paymentStatus, String captureReference, String merchantReference,
-                                       Money baseAmount, Money gatewayAmount, String fxQuoteId, String fxRate,
+                                       Money baseAmount, Money gatewayAmount, String fxQuoteId, BigDecimal fxRate,
                                        Instant paidAt, String idempotencyKey) {
     }
 

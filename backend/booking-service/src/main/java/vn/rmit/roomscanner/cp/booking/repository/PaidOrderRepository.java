@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.booking.repository;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -31,12 +32,13 @@ public class PaidOrderRepository {
                             String merchantReference, Long gatewayAmountMinor, String gatewayCurrency, Instant paidAt,
                             String reservationId, String reservationStatus, long reservationVersion,
                             String rejectionCode, String compensationOperationId, int reconcileAttempts,
-                            int compensationAttempts) {
+                            int compensationAttempts, BigDecimal fxRate, String fxQuoteId) {
     }
 
-    /** The winner Payment reported (payment.attempt.succeeded). */
+    /** The winner Payment reported (payment.attempt.succeeded), with the rate it locked for a VND quote (D28). */
     public record VerifiedPayment(UUID paymentId, String captureReference, String merchantReference,
-                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt) {
+                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt, BigDecimal fxRate,
+                                  String fxQuoteId) {
     }
 
     /** A reservation snapshot that passed the version check. */
@@ -50,7 +52,8 @@ public class PaidOrderRepository {
             check_out_date, room_quantity, adult_count, child_count, currency, total_minor, payment_provider,
             payment_id, payment_capture_reference, payment_merchant_reference, gateway_amount_minor,
             gateway_currency, paid_at, pp_reservation_id, pp_reservation_status, last_pp_outcome_version,
-            rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts""";
+            rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts, fx_rate,
+            fx_quote_id""";
 
     private final JdbcClient db;
 
@@ -83,11 +86,12 @@ public class PaidOrderRepository {
     public boolean verifyPayment(UUID orderId, VerifiedPayment payment, String sourceMessageId) {
         int updated = db.sql("""
                 UPDATE booking_order SET payment_id = ?, payment_capture_reference = ?, payment_merchant_reference = ?,
-                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?, status = 'PAYMENT_VERIFIED',
-                    version = version + 1, updated_at = now()
+                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?, fx_rate = ?, fx_quote_id = ?,
+                    status = 'PAYMENT_VERIFIED', version = version + 1, updated_at = now()
                 WHERE booking_id = ? AND status = 'PAYMENT_PENDING' AND closed_at IS NULL
                 """).params(payment.paymentId(), payment.captureReference(), payment.merchantReference(),
-                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()), orderId)
+                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()),
+                        payment.fxRate(), payment.fxQuoteId(), orderId)
                 .update();
         if (updated == 1) {
             history(orderId, "PAYMENT_PENDING", "PAYMENT_VERIFIED", "SYSTEM", "Winning payment verified by Payment",
@@ -215,7 +219,16 @@ public class PaidOrderRepository {
                 instant(rs, "paid_at"), rs.getString("pp_reservation_id"), rs.getString("pp_reservation_status"),
                 rs.getLong("last_pp_outcome_version"), rs.getString("rejection_code"),
                 rs.getString("compensation_operation_id"), rs.getInt("reconcile_attempts"),
-                rs.getInt("compensation_attempts"));
+                rs.getInt("compensation_attempts"), rate(rs.getBigDecimal("fx_rate")), rs.getString("fx_quote_id"));
+    }
+
+    /** 25400.00000000 → 25400: PP-04 sends the rate as a plain JSON number. */
+    private static BigDecimal rate(BigDecimal stored) {
+        if (stored == null) {
+            return null;
+        }
+        BigDecimal stripped = stored.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

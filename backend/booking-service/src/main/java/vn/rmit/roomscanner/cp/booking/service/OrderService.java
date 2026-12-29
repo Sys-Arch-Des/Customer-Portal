@@ -205,12 +205,9 @@ public class OrderService {
             return new BookingException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
                     "This room hold has ended. Request a new quote.");
         }
-        if (!"USD".equals(quote.currency())) {
-            releases.enqueue(quote, Reason.ORDER_CLOSED_NO_PAYMENT);
-            return new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENCY_NOT_SUPPORTED",
-                    "PayPal can't charge this currency.");
-        }
-        if (quote.totalMinor() < PAYPAL_MINIMUM_USD_MINOR) {
+        // Another currency is converted by Payment (D28), which also checks the minimum on the USD it would charge
+        // and refuses a currency it has no rate for; that refusal closes the order and releases the hold below.
+        if ("USD".equals(quote.currency()) && quote.totalMinor() < PAYPAL_MINIMUM_USD_MINOR) {
             releases.enqueue(quote, Reason.ORDER_CLOSED_NO_PAYMENT);
             return new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "AMOUNT_BELOW_MINIMUM",
                     "This total is below the US$1.00 PayPal minimum.");

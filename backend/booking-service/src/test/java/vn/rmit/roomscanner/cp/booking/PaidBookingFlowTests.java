@@ -150,11 +150,14 @@ class PaidBookingFlowTests {
     final List<KafkaEnvelope<JsonNode>> pp = new CopyOnWriteArrayList<>();
     /** PP's answer to PP-04 and PP-06b for the current test; null stays silent. */
     volatile Function<KafkaEnvelope<JsonNode>, ReplyPayload<?>> decide = this::accept;
+    /** PP-08 quotes in this currency: USD 50.00 − 5.00 = 45.00, or VND 1,270,000 − 127,000 = 1,143,000. */
+    volatile String quoteCurrency = "USD";
     KafkaMessageListenerContainer<String, String> partner;
 
     @BeforeEach
     void startPartner() throws Exception {
         decide = this::accept;
+        quoteCurrency = "USD";
         STUBS.reset();
         ContainerProperties properties = new ContainerProperties(REQUESTS);
         properties.setGroupId("pp-booking-" + UUID.randomUUID());
@@ -299,6 +302,9 @@ class PaidBookingFlowTests {
         assertThat(sent.path("merchantReference").asText()).isEqualTo(order.id());
         assertThat(sent.path("totalAmount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
         assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(sent.path("gatewayAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(sent.path("fxRate").isNull()).as("a USD quote is not converted").isTrue();
+        assertThat(sent.path("fxQuoteId").isNull()).isTrue();
         assertThat(sent.path("paidAt").asText()).isEqualTo("2027-01-05T03:03:58Z");
         assertThat(sent.path("idempotencyKey").asText()).isEqualTo("booking-" + order.id() + "-v1");
         assertThat(quoteStatus(order)).isEqualTo("CONVERTED");
@@ -335,6 +341,44 @@ class PaidBookingFlowTests {
         assertThat(jdbc.queryForObject("SELECT last_pp_outcome_version FROM booking_order WHERE booking_id = ?::uuid",
                 Long.class, order.id())).isEqualTo(3);
         assertThat(STUBS.refunds).isEmpty();
+    }
+
+    @Test
+    void aVndQuoteIsOrderedAndPp04CarriesTheUsdChargeAndItsRate() throws Exception {
+        quoteCurrency = "VND";
+        Order order = paidOrder();
+        assertThat(jdbc.queryForMap("SELECT currency, total_minor, status FROM booking_order WHERE booking_id = ?::uuid",
+                order.id())).containsEntry("currency", "VND").containsEntry("total_minor", 1_143_000L)
+                .containsEntry("status", "PAYMENT_PENDING");
+        JsonNode checkout = STUBS.checkouts.getLast();
+        assertThat(checkout.path("amount").toString()).as("Payment converts, Booking sends the quote")
+                .isEqualTo("{\"amount\":1143000,\"currency\":\"VND\"}");
+
+        pay(order, money(1_143_000, "VND"), new java.math.BigDecimal("25400"));
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+
+        JsonNode sent = requests(order, "booking.create.request").getFirst().payload();
+        assertThat(sent.path("totalAmount").toString()).isEqualTo("{\"amount\":1143000,\"currency\":\"VND\"}");
+        assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(sent.path("gatewayAmount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
+        assertThat(sent.path("fxRate").isNumber()).as("PP v0.6.9 §4.5 sends the rate as a number").isTrue();
+        assertThat(sent.path("fxRate").toString()).isEqualTo("25400");
+        assertThat(sent.path("fxQuoteId").isNull()).as("the fixed rate has no PayPal fx_id").isTrue();
+    }
+
+    @Test
+    void aRejectedVndBookingIsRefundedInTheUsdThatWasCaptured() throws Exception {
+        quoteCurrency = "VND";
+        Order order = paidOrder();
+        decide = request -> ReplyPayload.ok(json.createObjectNode().put("orderId", order.id())
+                .put("orderDecision", "REJECTED").putNull("bookingId")
+                .set("error", json.createObjectNode().put("code", "QUOTE_EXPIRED")
+                        .put("message", "The hold expired.").put("retryable", false)));
+        pay(order, money(1_143_000, "VND"), new java.math.BigDecimal("25400"));
+        waitUntil(() -> "COMPENSATED".equals(status(order)), "refund confirmed");
+
+        assertThat(STUBS.refunds).isNotEmpty().allSatisfy(refund -> assertThat(refund.path("body").path("amount")
+                .toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}"));
     }
 
     @Test
@@ -523,9 +567,10 @@ class PaidBookingFlowTests {
         reply.remove("customerId");
         reply.put("quoteId", "q-" + request.payload().path("quoteRequestId").asText());
         reply.put("providerId", "p-1").put("branchId", "br-1").put("membership", "PREMIUM").put("discountPackageId", "d-1");
-        reply.set("subtotalAmount", money(5000));
-        reply.set("discountAmount", money(500));
-        reply.set("totalAmount", money(4500));
+        boolean vnd = "VND".equals(quoteCurrency);
+        reply.set("subtotalAmount", vnd ? money(1_270_000, "VND") : money(5000));
+        reply.set("discountAmount", vnd ? money(127_000, "VND") : money(500));
+        reply.set("totalAmount", vnd ? money(1_143_000, "VND") : money(4500));
         reply.put("expiresAt", Instant.now().plus(Duration.ofMinutes(10)).toString());
         reply.put("inventoryHoldStatus", "HELD");
         reply.put("providerName", "Pine House Đà Lạt").put("roomName", "Garden Double");
@@ -533,7 +578,11 @@ class PaidBookingFlowTests {
     }
 
     private JsonNode money(long amount) {
-        return json.createObjectNode().put("amount", amount).put("currency", "USD");
+        return money(amount, "USD");
+    }
+
+    private JsonNode money(long amount, String currency) {
+        return json.createObjectNode().put("amount", amount).put("currency", currency);
     }
 
     // ---------------------------------------------------------------- helpers
@@ -563,12 +612,18 @@ class PaidBookingFlowTests {
 
     /** Payment's {@code payment.attempt.succeeded} for the order's attempt. */
     private void pay(Order order) throws Exception {
+        pay(order, money(4500), null);
+    }
+
+    /** As {@link #pay(Order)}; a converted attempt (D28) captured US$45.00 at {@code fxRate} VND per USD. */
+    private void pay(Order order, JsonNode amount, java.math.BigDecimal fxRate) throws Exception {
         ObjectNode payload = json.createObjectNode().put("paymentId", order.paymentId()).put("purpose", "BOOKING")
                 .put("purposeRefId", order.id()).put("customerId", order.customer()).put("paymentProvider", "PAYPAL")
                 .put("paymentStatus", "SUCCEEDED").put("captureReference", "CAP-" + order.id())
                 .put("merchantReference", order.id()).put("paidAt", "2027-01-05T03:03:58Z");
-        payload.set("amount", money(4500));
+        payload.set("amount", amount);
         payload.set("gatewayAmount", money(4500));
+        payload.put("fxRate", fxRate).putNull("fxQuoteId");
         kafka.send(PAYMENT_EVENTS, order.id(), codec.encode(KafkaEnvelope.event("payment.attempt.succeeded",
                 order.id(), payload))).get(10, TimeUnit.SECONDS);
     }
@@ -679,6 +734,7 @@ class PaidBookingFlowTests {
         final Queue<String> refundAnswers = new ConcurrentLinkedQueue<>();
         final Queue<Integer> identity = new ConcurrentLinkedQueue<>();
         final List<String> contacts = new CopyOnWriteArrayList<>();
+        final List<JsonNode> checkouts = new CopyOnWriteArrayList<>();
 
         Stubs() {
             try {
@@ -700,6 +756,7 @@ class PaidBookingFlowTests {
             refundAnswers.clear();
             identity.clear();
             contacts.clear();
+            checkouts.clear();
         }
 
         long contactReads(String customer) {
@@ -717,6 +774,7 @@ class PaidBookingFlowTests {
                 send(exchange, 200, answer);
                 return;
             }
+            checkouts.add(request);
             answer = """
                     {"cpPaymentId":"%s","paymentProvider":"PAYPAL","paymentStatus":"PAYER_ACTION_REQUIRED",
                      "checkoutUrl":"https://www.sandbox.paypal.com/checkoutnow?token=ORDER-1","expiresAt":"%s"}"""

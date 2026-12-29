@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.booking.service;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -108,8 +109,8 @@ public class PaidBookingService {
         Money gateway = event.gatewayAmount() != null ? event.gatewayAmount() : event.amount();
         orders.verifyPayment(order.orderId(), new VerifiedPayment(event.paymentId(), event.captureReference(),
                 event.merchantReference() != null ? event.merchantReference() : order.orderId().toString(),
-                gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now()),
-                messageId);
+                gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now(),
+                event.fxRate(), event.fxQuoteId()), messageId);
         orders.move(order.orderId(), OrderStatus.PAYMENT_VERIFIED, OrderStatus.BOOKING_SUBMISSION_PENDING,
                 "PP-04 queued", null);
         partnerRequests.insertForOrder(UUID.randomUUID(), Type.CREATE_BOOKING, order.orderId(),
@@ -176,12 +177,14 @@ public class PaidBookingService {
         Money gateway = new Money(order.gatewayAmountMinor() != null ? order.gatewayAmountMinor() : order.totalMinor(),
                 order.gatewayCurrency() != null ? order.gatewayCurrency() : order.currency());
         String orderId = order.orderId().toString();
-        // customerName is null: CP collects no display name (PP v0.6 §4.5 allows it). baseAmount is the quoted total.
+        // customerName is null: CP collects no display name (PP v0.6 §4.5 allows it). baseAmount is the quoted total;
+        // gatewayAmount, fxRate and fxQuoteId are what Payment charged and locked (D28, null rate for a USD quote).
         return new CreateBookingRequest(orderId, order.quoteId(), order.quoteRequestId().toString(),
                 order.customerId().toString(), null, email, order.platformCode(), order.providerId(), order.branchId(),
                 order.roomId(), order.membership(), order.checkIn(), order.checkOut(), order.quantity(), order.adults(),
                 order.children(), total, order.paymentProvider(), order.paymentId().toString(), "SUCCEEDED",
-                order.captureReference(), order.merchantReference(), total, gateway, null, null, order.paidAt(),
+                order.captureReference(), order.merchantReference(), total, gateway, order.fxQuoteId(),
+                order.fxRate(), order.paidAt(),
                 "booking-" + orderId + "-v1");
     }
 
@@ -377,6 +380,7 @@ public class PaidBookingService {
     /** Payload of {@code payment.attempt.succeeded} (Payment {@code PaymentEvents.Succeeded}). */
     public record PaymentSucceeded(UUID paymentId, String purpose, UUID purposeRefId, UUID customerId,
                                    String paymentProvider, String paymentStatus, Money amount, Money gatewayAmount,
-                                   String captureReference, String merchantReference, Instant paidAt) {
+                                   String captureReference, String merchantReference, Instant paidAt,
+                                   BigDecimal fxRate, String fxQuoteId) {
     }
 }
