@@ -99,7 +99,7 @@ public class FxRates {
     }
 
     /** Fetches a PayPal rate for every convertible currency. A failure keeps the fixed rate in use. */
-    @Scheduled(fixedDelayString = "${cp.payment.fx.refresh:15m}")
+    @Scheduled(fixedDelayString = "${cp.payment.fx.refresh:1m}")
     public void refresh() {
         if (!settings.paypalQuotes() || !paypal.configured()) {
             return;

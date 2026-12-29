@@ -49,7 +49,7 @@ cp:
     fx:
       charge-currency: USD
       paypal-quotes: ${FX_PAYPAL_QUOTES:true}
-      refresh: ${FX_REFRESH:15m}
+      refresh: ${FX_REFRESH:1m}
       fixed-rates:
         VND: ${FX_FIXED_VND_PER_USD:25400}
     # HTTP-28 for a booking reads the stored quote from Booking (Eureka).

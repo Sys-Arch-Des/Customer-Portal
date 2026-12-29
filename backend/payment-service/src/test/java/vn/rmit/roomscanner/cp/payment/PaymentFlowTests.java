@@ -478,7 +478,7 @@ class PaymentFlowTests {
 
         mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("Cache-Control", "max-age=300, public"))
+                .andExpect(header().string("Cache-Control", "max-age=60, public"))
                 .andExpect(jsonPath("$.data.baseCurrency").value("USD"))
                 .andExpect(jsonPath("$.data.currency").value("VND"))
                 .andExpect(jsonPath("$.data.rate").value(25400))

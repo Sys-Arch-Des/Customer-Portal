@@ -54,7 +54,7 @@ public record PaymentProperties(
             @DefaultValue("USD") String chargeCurrency,
             Map<String, BigDecimal> fixedRates,
             @DefaultValue("true") boolean paypalQuotes,
-            @DefaultValue("15m") Duration refresh) {
+            @DefaultValue("1m") Duration refresh) {
 
         public Fx {
             fixedRates = fixedRates == null ? Map.of() : Map.copyOf(fixedRates);

@@ -10,10 +10,10 @@ export interface ExchangeRate {
   expiresAt: string | null;
 }
 
-const TTL_MS = 5 * 60_000;
+const TTL_MS = 60_000;
 const cache = new Map<string, { at: number; rate: Promise<ExchangeRate | null> }>();
 
-/** One shared read per currency and five minutes; a failed read is forgotten so the next screen asks again. */
+/** One shared read per currency and minute; a failed read is forgotten so the next screen asks again. */
 export function exchangeRate(currency: string, now = Date.now()): Promise<ExchangeRate | null> {
   const cached = cache.get(currency);
   if (cached && now - cached.at < TTL_MS) return cached.rate;

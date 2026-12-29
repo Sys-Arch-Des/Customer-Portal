@@ -51,7 +51,7 @@ public class PaymentController {
      */
     @GetMapping("/exchange-rates")
     public ResponseEntity<Envelope<ExchangeRate>> exchangeRate(@RequestParam(required = false) String currency) {
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic())
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(1)).cachePublic())
                 .body(new Envelope<>(queries.exchangeRate(currency)));
     }
 
