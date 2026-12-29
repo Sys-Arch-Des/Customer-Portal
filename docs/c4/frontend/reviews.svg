@@ -1,0 +1,311 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1740 1500" width="1740" height="1500" font-family="Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">RoomScanner Customer Portal - Frontend Component Diagram: Reviews module</title><desc id="desc">Business-domain components and the headless controls they use</desc>
+<defs>
+<marker id="arrow-call" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="12" refY="7" orient="auto-start-reverse"><path d="M2 2L12 7L2 12" fill="none" stroke="#728879" stroke-width="1.2"/></marker>
+<marker id="arrow-live" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="12" refY="7" orient="auto-start-reverse"><path d="M2 2L12 7L2 12" fill="none" stroke="#68519a" stroke-width="2"/></marker>
+<marker id="arrow-callback" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="12" refY="7" orient="auto-start-reverse"><path d="M2 2L12 7L2 12" fill="none" stroke="#f08400" stroke-width="2"/></marker>
+<marker id="arrow-change" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="12" refY="7" orient="auto-start-reverse"><path d="M2 2L12 7L2 12" fill="none" stroke="#9070df" stroke-width="2"/></marker>
+<marker id="arrow-planned" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" refX="12" refY="7" orient="auto-start-reverse"><path d="M2 2L12 7L2 12" fill="none" stroke="#996d22" stroke-width="2"/></marker>
+</defs><rect width="100%" height="100%" fill="white"/>
+<text x="18" y="36" font-size="24" font-weight="700" fill="#1c3029" text-anchor="start">RoomScanner Customer Portal - Frontend Component Diagram: Reviews module</text>
+<text x="18" y="65" font-size="17" font-weight="400" fill="#65499a" text-anchor="start">C4 Level 3 · Business-domain components and the headless controls they use</text>
+<text x="1720" y="64" font-size="14" font-weight="400" fill="#526658" text-anchor="end">M2-58  ·  7c7a3b1</text>
+<rect x="14" y="96" width="1712" height="1376" fill="#fafbf6" stroke="#b3c9a0" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="30" y="122" font-size="15" font-weight="700" fill="#456a4f" text-anchor="start">CUSTOMER PORTAL (CP)</text>
+<text x="30" y="142" font-size="13" font-weight="400" fill="#456a4f" text-anchor="start">Software system boundary</text>
+<rect x="36" y="168" width="1668" height="1016" fill="#f8faf2" stroke="#b3c9a0" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="52" y="194" font-size="15" font-weight="700" fill="#456a4f" text-anchor="start">FRONTEND</text>
+<text x="52" y="214" font-size="13" font-weight="400" fill="#456a4f" text-anchor="start">Container · React + Vite · Customer browser</text>
+<rect x="356" y="240" width="924" height="685" fill="#f8faf2" stroke="#b3c9a0" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="372" y="266" font-size="15" font-weight="700" fill="#456a4f" text-anchor="start">REVIEW FLOW</text>
+<text x="372" y="286" font-size="13" font-weight="400" fill="#456a4f" text-anchor="start">Reviews module and Booking client</text>
+<rect x="1320" y="240" width="360" height="685" fill="#fbf8ef" stroke="#e5cc94" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="1336" y="266" font-size="15" font-weight="700" fill="#926c27" text-anchor="start">HEADLESS COMPONENTS</text>
+<text x="1336" y="286" font-size="13" font-weight="400" fill="#926c27" text-anchor="start">src/headless</text>
+<rect x="356" y="950" width="924" height="206" fill="#f7f5fb" stroke="#c8b8e8" stroke-width="1.3" stroke-dasharray="7 5"/>
+<text x="372" y="976" font-size="15" font-weight="700" fill="#68519a" text-anchor="start">SHARED</text>
+<text x="372" y="996" font-size="13" font-weight="400" fill="#68519a" text-anchor="start">src/shared and src/state/session</text>
+<g id="pages" class="node"><title>Pages</title>
+<rect x="58" y="322" width="241" height="150" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
+<text x="178" y="363" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Pages</text>
+<text x="178" y="383" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React Router]</text>
+<text x="178" y="404" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">/reviews/new</text>
+<text x="178" y="424" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">/reviews/me</text>
+<text x="178" y="444" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">/providers/:providerId/reviews</text>
+</g>
+<g id="write" class="node"><title>WriteReview</title>
+<rect x="386" y="326" width="254" height="130" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="513" y="367" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">WriteReview</text>
+<text x="513" y="387" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React UI]</text>
+<text x="513" y="408" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Filters eligible stays and</text>
+<text x="513" y="428" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">opens the form for one stay</text>
+</g>
+<g id="mine" class="node"><title>MyReviewsList</title>
+<rect x="690" y="326" width="254" height="130" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="817" y="367" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">MyReviewsList</text>
+<text x="817" y="387" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React UI]</text>
+<text x="817" y="408" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Filters loaded reviews, edits</text>
+<text x="817" y="428" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">and confirms archive</text>
+</g>
+<g id="public" class="node"><title>ProviderReviews</title>
+<rect x="994" y="326" width="254" height="130" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="1121" y="367" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">ProviderReviews</text>
+<text x="1121" y="387" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React UI]</text>
+<text x="1121" y="408" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Displays public reviews</text>
+<text x="1121" y="428" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">without owner actions</text>
+</g>
+<g class="edge"><title>pages → write · Renders</title>
+<path d="M299,392 L386,392" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="342" y="397" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Renders</text>
+</g></g>
+<g class="edge"><title>pages → mine · My reviews</title>
+<path d="M250,322 L250,317 Q250,312 260,312 L730,312 Q740,312 740,319 L740,326" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="650" y="317" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">My reviews</text>
+</g></g>
+<g class="edge"><title>pages → public · Provider reviews</title>
+<path d="M196,322 L196,308 Q196,298 206,298 L1030,298 Q1040,298 1040,308 L1040,326" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="950" y="303" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Provider reviews</text>
+</g></g>
+<g id="form" class="node"><title>ReviewForm</title>
+<rect x="650" y="534" width="334" height="128" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="817" y="574" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">ReviewForm</text>
+<text x="817" y="594" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React UI]</text>
+<text x="817" y="615" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Overall and three optional scores</text>
+<text x="817" y="635" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Presets, comment and save actions</text>
+</g>
+<g class="edge"><title>write → form · Selected stay</title>
+<path d="M562,456 L562,490 Q562,500 572,500 L690,500 Q700,500 700,510 L700,534" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="631" y="505" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Selected stay</text>
+</g></g>
+<g class="edge"><title>mine → form · Edit in place</title>
+<path d="M817,456 L817,534" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="817" y="500" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Edit in place</text>
+</g></g>
+<g id="stayHook" class="node"><title>useReviewStays</title>
+<rect x="384" y="550" width="226" height="102" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="497" y="587" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">useReviewStays</text>
+<text x="497" y="607" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React hook]</text>
+<text x="497" y="628" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Follows list cursors</text>
+</g>
+<g class="edge"><title>write → stayHook · Loads stays</title>
+<path d="M466,456 L466,550" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="466" y="508" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Loads stays</text>
+</g></g>
+<g id="lists" class="node"><title>List hooks</title>
+<rect x="1020" y="546" width="236" height="116" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="1138" y="580" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">List hooks</text>
+<text x="1138" y="600" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React hooks]</text>
+<text x="1138" y="621" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">useMyReviews</text>
+<text x="1138" y="641" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">useProviderReviews</text>
+</g>
+<g class="edge"><title>public → lists · Public list</title>
+<path d="M1150,456 L1150,546" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1150" y="520" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Public list</text>
+</g></g>
+<g class="edge"><title>mine → lists · Owner list</title>
+<path d="M896,456 L896,490 Q896,500 906,500 L1054,500 Q1064,500 1064,510 L1064,546" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="980" y="505" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Owner list</text>
+</g></g>
+<g id="bookings" class="node"><title>listBookings</title>
+<rect x="384" y="760" width="226" height="120" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="497" y="796" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">listBookings</text>
+<text x="497" y="816" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Booking API client]</text>
+<text x="497" y="837" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">GET /bookings</text>
+<text x="497" y="857" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Mixed groups and cursor</text>
+</g>
+<g class="edge"><title>stayHook → bookings · HTTP-20</title>
+<path d="M494,652 L494,760" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="494" y="711" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">HTTP-20</text>
+</g></g>
+<g id="hooks" class="node"><title>useReviewForm</title>
+<rect x="650" y="760" width="298" height="120" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="799" y="796" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">useReviewForm</text>
+<text x="799" y="816" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React hook]</text>
+<text x="799" y="837" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Owns scores and validates input</text>
+<text x="799" y="857" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">usePresets loads options</text>
+</g>
+<g class="edge"><title>form → hooks · Values and callbacks</title>
+<path d="M800,662 L800,760" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="800" y="716" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Values and callbacks</text>
+</g></g>
+<g id="service" class="node"><title>reviewService</title>
+<rect x="1040" y="746" width="216" height="148" rx="4" fill="#edf2fc" stroke="#95afe3" stroke-width="1.2"/>
+<text x="1148" y="786" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">reviewService</text>
+<text x="1148" y="806" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[TypeScript API client]</text>
+<text x="1148" y="827" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Reads lists and presets</text>
+<text x="1148" y="847" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Creates, edits and</text>
+<text x="1148" y="867" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">archives reviews</text>
+</g>
+<g class="edge"><title>lists → service · HTTP-23, 26, 27</title>
+<path d="M1180,662 L1180,746" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1180" y="718" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">HTTP-23, 26, 27</text>
+</g></g>
+<g class="edge"><title>hooks → service · HTTP-24,|25, 27</title>
+<path d="M948,820 L1040,820" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="994" y="817" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">HTTP-24,</text>
+<text x="994" y="833" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">25, 27</text>
+</g></g>
+<g id="card" class="node"><title>ReviewCardUI</title>
+<rect x="1352" y="326" width="296" height="130" rx="4" fill="#f8f2e6" stroke="#d5b36e" stroke-width="1.2"/>
+<text x="1500" y="367" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">ReviewCardUI</text>
+<text x="1500" y="387" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React + useReviewCard]</text>
+<text x="1500" y="408" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Renders one overall score</text>
+<text x="1500" y="428" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">and expandable review text</text>
+</g>
+<g id="stars" class="node"><title>RatingInputUI</title>
+<rect x="1352" y="534" width="296" height="128" rx="4" fill="#f8f2e6" stroke="#d5b36e" stroke-width="1.2"/>
+<text x="1500" y="574" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">RatingInputUI</text>
+<text x="1500" y="594" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React + useRatingInput]</text>
+<text x="1500" y="615" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Editable form or read-only stars</text>
+<text x="1500" y="635" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">See FE-3 for the callback path</text>
+</g>
+<g id="controls" class="node"><title>List controls</title>
+<rect x="1352" y="750" width="296" height="136" rx="4" fill="#f8f2e6" stroke="#d5b36e" stroke-width="1.2"/>
+<text x="1500" y="794" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">List controls</text>
+<text x="1500" y="814" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React hooks]</text>
+<text x="1500" y="835" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">useTextField and useSelect filter</text>
+<text x="1500" y="855" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">useButton handles list actions</text>
+</g>
+<g class="edge"><title>public → card · Renders</title>
+<path d="M1248,396 L1352,396" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1300" y="401" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Renders</text>
+</g></g>
+<g class="edge"><title>mine → card · Owner actions</title>
+<path d="M852,326 L852,280 Q852,270 862,270 L1284,270 Q1294,270 1294,280 L1294,342 Q1294,352 1304,352 L1352,352" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1156" y="275" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Owner actions</text>
+</g></g>
+<g class="edge"><title>card → stars · Read-only score</title>
+<path d="M1500,456 L1500,534" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1500" y="500" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Read-only score</text>
+</g></g>
+<g class="edge"><title>form → stars · Four form controls</title>
+<path d="M916,662 L916,671 Q916,680 926,680 L1284,680 Q1294,680 1294,670 L1294,606 Q1294,596 1304,596 L1352,596" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1044" y="685" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Four form controls</text>
+</g></g>
+<g class="edge"><title>mine → controls · Filters and actions</title>
+<path d="M932,456 L932,468 Q932,478 942,478 L1296,478 Q1306,478 1306,488 L1306,802 Q1306,812 1316,812 L1352,812" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1200" y="483" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Filters and actions</text>
+</g></g>
+<g id="http" class="node"><title>httpClient</title>
+<rect x="386" y="1020" width="248" height="106" rx="4" fill="#f1eef8" stroke="#c0afe4" stroke-width="1.2"/>
+<text x="510" y="1059" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">httpClient</text>
+<text x="510" y="1079" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[TypeScript · Fetch]</text>
+<text x="510" y="1100" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Unwraps the data envelope</text>
+</g>
+<g id="session" class="node"><title>SessionProvider</title>
+<rect x="748" y="1020" width="216" height="106" rx="4" fill="#f1eef8" stroke="#c0afe4" stroke-width="1.2"/>
+<text x="856" y="1059" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">SessionProvider</text>
+<text x="856" y="1079" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[React context]</text>
+<text x="856" y="1100" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">In-memory access JWE</text>
+</g>
+<g id="api" class="node"><title>API paths</title>
+<rect x="1064" y="1020" width="190" height="106" rx="4" fill="#f1eef8" stroke="#c0afe4" stroke-width="1.2"/>
+<text x="1159" y="1059" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">API paths</text>
+<text x="1159" y="1079" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[TypeScript]</text>
+<text x="1159" y="1100" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Gateway routes</text>
+</g>
+<g class="edge"><title>bookings → http · GET</title>
+<path d="M555,880 L555,1020" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="555" y="955" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">GET</text>
+</g></g>
+<g class="edge"><title>bookings → api · Booking path</title>
+<path d="M580,880 L580,976 Q580,986 590,986 L1088,986 Q1098,986 1098,996 L1098,1020" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="826" y="991" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Booking path</text>
+</g></g>
+<g class="edge"><title>service → http · GET, POST, PATCH, DELETE</title>
+<path d="M1086,894 L1086,930 Q1086,940 1076,940 L614,940 Q604,940 604,950 L604,1020" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="826" y="945" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">GET, POST, PATCH, DELETE</text>
+</g></g>
+<g class="edge"><title>service → api · Uses paths</title>
+<path d="M1160,894 L1160,1020" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="1160" y="962" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Uses paths</text>
+</g></g>
+<g class="edge"><title>session → http · Supplies|token reader</title>
+<path d="M748,1073 L634,1073" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="691" y="1070" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Supplies</text>
+<text x="691" y="1086" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">token reader</text>
+</g></g>
+<g id="gateway" class="node"><title>API Gateway</title>
+<rect x="386" y="1272" width="248" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
+<text x="510" y="1314" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">API Gateway</text>
+<text x="510" y="1334" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Spring Cloud Gateway]</text>
+<text x="510" y="1355" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Routes by path</text>
+</g>
+<g class="edge"><title>http → gateway · JSON via Nginx</title>
+<path d="M510,1126 L510,1272" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="510" y="1204" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">JSON via Nginx</text>
+</g></g>
+<g id="booking" class="node"><title>Booking</title>
+<rect x="58" y="1272" width="214" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
+<text x="165" y="1314" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Booking</text>
+<text x="165" y="1334" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Spring Boot]</text>
+<text x="165" y="1355" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Customer stay groups</text>
+</g>
+<g id="rating" class="node"><title>Rating</title>
+<rect x="796" y="1272" width="250" height="112" rx="4" fill="#eef4e7" stroke="#94b477" stroke-width="1.2"/>
+<text x="921" y="1314" font-size="18" font-weight="700" fill="#1f372d" text-anchor="middle">Rating</text>
+<text x="921" y="1334" font-size="14" font-weight="400" fill="#4f6257" text-anchor="middle">[Spring Boot]</text>
+<text x="921" y="1355" font-size="15" font-weight="400" fill="#4f6257" text-anchor="middle">Provider-sharded reviews</text>
+</g>
+<g class="edge"><title>gateway → booking · HTTP-20</title>
+<path d="M386,1328 L272,1328" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="329" y="1333" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">HTTP-20</text>
+</g></g>
+<g class="edge"><title>gateway → rating · HTTP-23–27</title>
+<path d="M634,1328 L796,1328" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="715" y="1333" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">HTTP-23–27</text>
+</g></g>
+<g class="edge"><title>booking ↔ rating · Eligibility →    •    ← Creation and archive    [Kafka]</title>
+<path d="M165,1384 L165,1420 Q165,1430 175,1430 L911,1430 Q921,1430 921,1420 L921,1384" fill="none" stroke="#728879" stroke-width="1.2" marker-end="url(#arrow-call)" marker-start="url(#arrow-call)"/>
+<g stroke="white" stroke-width="5" stroke-linejoin="round" paint-order="stroke">
+<text x="543" y="1435" font-size="14" font-weight="400" fill="#41594a" text-anchor="middle">Eligibility →    •    ← Creation and archive    [Kafka]</text>
+</g></g>
+<rect x="58" y="548" width="268" height="133" rx="4" fill="#fffdf6" stroke="#e5cc94"/>
+<text x="72" y="573" font-size="15" font-weight="700" fill="#795c27" text-anchor="start">WRITE FLOW</text>
+<text x="72" y="595" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">1   Pick a NOT_REVIEWED stay.</text>
+<text x="72" y="615" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">2   Check eligibility and the date.</text>
+<text x="72" y="635" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">3   Send the PP booking ID as</text>
+<text x="72" y="655" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">     sourceBookingId on HTTP-25.</text>
+<rect x="58" y="742" width="268" height="133" rx="4" fill="#fffdf6" stroke="#e5cc94"/>
+<text x="72" y="767" font-size="15" font-weight="700" fill="#795c27" text-anchor="start">EDIT AND ARCHIVE</text>
+<text x="72" y="789" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Edit reuses the selected review.</text>
+<text x="72" y="809" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">PATCH sends all editable values.</text>
+<text x="72" y="829" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">DELETE follows confirmation.</text>
+<text x="72" y="849" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">The owner list removes the card.</text>
+<rect x="1320" y="979" width="360" height="113" rx="4" fill="#fffdf6" stroke="#e5cc94"/>
+<text x="1334" y="1004" font-size="15" font-weight="700" fill="#795c27" text-anchor="start">PRESETS</text>
+<text x="1334" y="1026" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">HTTP-24 supplies options by category</text>
+<text x="1334" y="1046" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">and score group. Choose at most two.</text>
+<text x="1334" y="1066" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Changing groups clears the selection.</text>
+<rect x="1120" y="1250" width="548" height="133" rx="4" fill="#fffdf6" stroke="#e5cc94"/>
+<text x="1134" y="1275" font-size="15" font-weight="700" fill="#795c27" text-anchor="start">REVIEW ELIGIBILITY</text>
+<text x="1134" y="1297" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Rating checks the booking snapshot before accepting a new review.</text>
+<text x="1134" y="1317" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Booking publishes eligibility changes on rs.cp.booking.events.</text>
+<text x="1134" y="1337" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Rating publishes creation and archive events on rs.cp.rating.events.</text>
+<text x="1134" y="1357" font-size="14" font-weight="400" fill="#433e35" text-anchor="start">Booking updates its local projection for the next HTTP-20 read.</text>
+</svg>
