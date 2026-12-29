@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.dto;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -43,11 +44,30 @@ public final class Payments {
 
     /**
      * HTTP-29 {@code data}. {@code failureCode} and {@code failureMessage} give the exact cause of a failed or
-     * expired attempt; {@code checkoutUrl} is present only while PayPal waits for the buyer.
+     * expired attempt; {@code checkoutUrl} is present only while PayPal waits for the buyer. {@code gatewayAmount}
+     * is what PayPal charges, also before the capture; {@code fxQuote} is the rate locked for this attempt, or null
+     * when nothing is converted (D28).
      */
     public record PaymentView(UUID paymentId, String businessType, UUID businessId, String provider, String status,
                               Money baseAmount, Money gatewayAmount, Instant authorizedAt, Instant capturedAt,
-                              String failureCode, String failureMessage, String checkoutUrl, Instant expiresAt) {
+                              String failureCode, String failureMessage, String checkoutUrl, Instant expiresAt,
+                              FxQuote fxQuote) {
+    }
+
+    /**
+     * {@code rate} units of {@code baseCurrency} per 1 {@code gatewayCurrency}. {@code source} is {@code PAYPAL} or
+     * {@code FIXED}; {@code fxQuoteId} is PayPal's {@code fx_id}, null for the fixed rate.
+     */
+    public record FxQuote(String baseCurrency, String gatewayCurrency, BigDecimal rate, String source,
+                          String fxQuoteId) {
+    }
+
+    /**
+     * Public display rate (D28 §4.5): an estimate for showing a price in the other currency. It is never charged;
+     * a checkout locks its own rate.
+     */
+    public record ExchangeRate(String baseCurrency, String currency, BigDecimal rate, String source,
+                               Instant expiresAt) {
     }
 
     /** Booking's refund request after a definitive PP-04 rejection (M2-30). */

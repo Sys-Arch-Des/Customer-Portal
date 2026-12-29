@@ -27,6 +27,8 @@ final class PublicRoutes {
             rule(HttpMethod.GET, "/api/v1/rooms/*"),
             rule(HttpMethod.GET, "/api/v1/providers/*/reviews"),
             rule(HttpMethod.GET, "/api/v1/review-options"),
+            // D28 display estimate next to search prices, shown before sign-in.
+            rule(HttpMethod.GET, "/api/v1/payments/exchange-rates"),
 
             rule(null, "/api/v1/payment-callbacks/**"),
 

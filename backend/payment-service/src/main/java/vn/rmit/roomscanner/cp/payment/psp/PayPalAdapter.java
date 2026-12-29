@@ -5,6 +5,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.Currency;
 import java.util.List;
@@ -305,6 +306,47 @@ public class PayPalAdapter implements PspAdapter {
             }
         }
         return fallback;
+    }
+
+    /** A PayPal Currency Exchange quote: {@code rate} units of the quote currency per 1 unit of the base currency. */
+    public record ExchangeRate(BigDecimal rate, String fxId, Instant expiresAt) {
+    }
+
+    /**
+     * {@code POST /v2/pricing/quote-exchange-rates} for one pair, without an amount. The account needs an FX
+     * pricing contract with PayPal; without one PayPal answers {@code 422 CONTRACT_NOT_FOUND} ({@link PspRejected}).
+     */
+    public ExchangeRate quoteExchangeRate(String baseCurrency, String quoteCurrency) {
+        ObjectNode body = json.createObjectNode();
+        body.putArray("quote_items").addObject()
+                .put("base_currency", baseCurrency)
+                .put("quote_currency", quoteCurrency);
+        JsonNode reply = send("quote exchange rate", () -> paypal.post().uri("/v2/pricing/quote-exchange-rates")
+                .headers(h -> {
+                    h.setBearerAuth(token());
+                    h.setContentType(MediaType.APPLICATION_JSON);
+                })
+                .body(body.toString()).retrieve().body(String.class));
+        JsonNode quote = reply.path("exchange_rate_quotes").path(0);
+        BigDecimal rate;
+        try {
+            rate = new BigDecimal(quote.path("exchange_rate").asText(""));
+        } catch (NumberFormatException unreadable) {
+            throw new PspUnavailable("PayPal exchange rate reply has no exchange_rate", unreadable);
+        }
+        if (rate.signum() <= 0) {
+            throw new PspUnavailable("PayPal exchange rate is not positive", null);
+        }
+        String fxId = quote.path("fx_id").asText("");
+        // PayPal may omit the seconds ("2026-12-29T15:00Z"); ISO offset date-times allow that.
+        String expiry = quote.path("expiry_time").asText("");
+        Instant expiresAt;
+        try {
+            expiresAt = expiry.isBlank() ? null : OffsetDateTime.parse(expiry).toInstant();
+        } catch (RuntimeException unreadable) {
+            expiresAt = null;
+        }
+        return new ExchangeRate(rate, fxId.isBlank() ? null : fxId, expiresAt);
     }
 
     static String decimal(long minor, String currency) {

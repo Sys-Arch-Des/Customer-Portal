@@ -43,6 +43,15 @@ cp:
         # D23: USD 1.00, to be confirmed in the sandbox.
         minimum-amounts:
           USD: 100
+    # D28: a VND quote is charged in USD. PayPal's Currency Exchange API is asked first (refreshed in the
+    # background); the fixed rate is used whenever PayPal has no valid rate, as for an account without an FX
+    # contract (sandbox answers 422 CONTRACT_NOT_FOUND). Rates are VND per 1 USD.
+    fx:
+      charge-currency: USD
+      paypal-quotes: ${FX_PAYPAL_QUOTES:true}
+      refresh: ${FX_REFRESH:15m}
+      fixed-rates:
+        VND: ${FX_FIXED_VND_PER_USD:25400}
     # HTTP-28 for a booking reads the stored quote from Booking (Eureka).
     booking:
       base-url: ${BOOKING_SERVICE_URL:http://booking-service}

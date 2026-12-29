@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.repository;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Repository;
 import vn.rmit.roomscanner.cp.payment.domain.FailureCause;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
+import vn.rmit.roomscanner.cp.payment.fx.FxRates;
 
 /** {@code payment_transaction}. Callers hold a transaction for every method that locks or writes. */
 @Repository
@@ -29,13 +31,14 @@ public class PaymentRepository {
                                 String pspCaptureReference,
                                 Long gatewayAmountMinor, String gatewayCurrency, String failureCode,
                                 String failureMessage, boolean winner, Instant capturedAt, Instant createdAt,
-                                Instant updatedAt) {
+                                Instant updatedAt, long chargeAmountMinor, String chargeCurrency, BigDecimal fxRate,
+                                String fxSource, String fxQuoteId) {
     }
 
-    /** A new attempt before it reaches the PSP. */
+    /** A new attempt before it reaches the PSP. {@code charge} is what PayPal is asked to charge (D28). */
     public record NewPayment(UUID paymentId, UUID customerId, PaymentPurpose purpose, UUID purposeRefId,
                              long amountMinor, String currency, String gateway, String idempotencyKey,
-                             String requestHash, Instant payBy) {
+                             String requestHash, Instant payBy, FxRates.Charge charge) {
     }
 
     private static final String COLUMNS = """
@@ -43,7 +46,8 @@ public class PaymentRepository {
             idempotency_key, request_hash, pay_by, psp_order_reference, checkout_url, capture_requested_at,
             capture_lease_id,
             psp_capture_reference, gateway_amount_minor, gateway_currency, failure_code, failure_message, winner,
-            captured_at, created_at, updated_at""";
+            captured_at, created_at, updated_at, charge_amount_minor, charge_currency, fx_rate, fx_source,
+            fx_quote_id""";
 
     private final JdbcClient db;
 
@@ -58,9 +62,10 @@ public class PaymentRepository {
     public boolean insertIfAbsent(NewPayment payment) {
         return db.sql("""
                         INSERT INTO payment_transaction (payment_id, customer_id, purpose, purpose_ref_id, amount_minor,
-                            currency, gateway, status, idempotency_key, request_hash, pay_by)
+                            currency, gateway, status, idempotency_key, request_hash, pay_by, charge_amount_minor,
+                            charge_currency, fx_rate, fx_source, fx_quote_id)
                         VALUES (:id, :customer, :purpose, :ref, :amount, :currency, :gateway, 'CREATED', :key, :hash,
-                            :payBy)
+                            :payBy, :chargeAmount, :chargeCurrency, :fxRate, :fxSource, :fxQuoteId)
                         ON CONFLICT DO NOTHING""")
                 .param("id", payment.paymentId())
                 .param("customer", payment.customerId())
@@ -72,6 +77,11 @@ public class PaymentRepository {
                 .param("key", payment.idempotencyKey())
                 .param("hash", payment.requestHash())
                 .param("payBy", utc(payment.payBy()))
+                .param("chargeAmount", payment.charge().amountMinor())
+                .param("chargeCurrency", payment.charge().currency())
+                .param("fxRate", payment.charge().rate())
+                .param("fxSource", payment.charge().source())
+                .param("fxQuoteId", payment.charge().fxQuoteId())
                 .update() == 1;
     }
 
@@ -283,7 +293,16 @@ public class PaymentRepository {
                 rs.getBoolean("winner"),
                 instant(rs, "captured_at"),
                 instant(rs, "created_at"),
-                instant(rs, "updated_at"));
+                instant(rs, "updated_at"),
+                rs.getLong("charge_amount_minor"),
+                rs.getString("charge_currency"),
+                fxRate(rs.getBigDecimal("fx_rate")),
+                rs.getString("fx_source"),
+                rs.getString("fx_quote_id"));
+    }
+
+    private static BigDecimal fxRate(BigDecimal stored) {
+        return stored == null ? null : FxRates.normal(stored);
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

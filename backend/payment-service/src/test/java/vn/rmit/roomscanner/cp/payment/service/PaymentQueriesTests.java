@@ -61,9 +61,10 @@ class PaymentQueriesTests {
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
                 new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
-                new PaymentProperties.Price(10_000, "USD"));
+                new PaymentProperties.Price(10_000, "USD"),
+                new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(15)));
         return new PaymentQueries(new AdapterRegistry(List.of(new ConfiguredPayPal()), properties), null, null,
-                Clock.systemUTC(), properties);
+                Clock.systemUTC(), properties, null);
     }
 
     /** Only {@code provider()} and {@code configured()} matter for HTTP-28. */

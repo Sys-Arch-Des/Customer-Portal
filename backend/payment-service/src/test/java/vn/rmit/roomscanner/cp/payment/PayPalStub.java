@@ -52,6 +52,13 @@ final class PayPalStub {
     /** {@code GET /v2/payments/captures/{id}} answers 500, as during a PayPal outage. */
     volatile boolean captureReadsFail = false;
     private final Map<String, String> refundedByRequestId = new ConcurrentHashMap<>();
+    /**
+     * {@code POST /v2/pricing/quote-exchange-rates}: null answers {@code 422 CONTRACT_NOT_FOUND}, as the CP sandbox
+     * account does (29 Dec 2026); otherwise this rate, {@code fxId} and {@code fxExpiry} for every pair.
+     */
+    volatile String fxRate = null;
+    volatile String fxId = "FX-1";
+    volatile String fxExpiry = "2099-01-01T00:00Z";
 
     PayPalStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -71,6 +78,9 @@ final class PayPalStub {
         tokenDelayMillis = 0;
         refund = "COMPLETED";
         captureReadsFail = false;
+        fxRate = null;
+        fxId = "FX-1";
+        fxExpiry = "2099-01-01T00:00Z";
     }
 
     long count(String method, String pathPrefix) {
@@ -143,6 +153,18 @@ final class PayPalStub {
                 send(exchange, 200, captured == null ? "{\"id\":\"" + orderId + "\",\"status\":\"APPROVED\"}"
                         : "{\"id\":\"" + orderId + "\",\"status\":\"COMPLETED\",\"purchase_units\":[{"
                                 + "\"payments\":{\"captures\":[" + captured + "]}}]}");
+            } else if (method.equals("POST") && path.equals("/v2/pricing/quote-exchange-rates")) {
+                JsonNode item = json.readTree(body).path("quote_items").path(0);
+                if (fxRate == null) {
+                    send(exchange, 422, "{\"name\":\"UNPROCESSABLE_ENTITY\",\"details\":[{\"issue\":"
+                            + "\"CONTRACT_NOT_FOUND\"}]}");
+                } else {
+                    send(exchange, 200, "{\"exchange_rate_quotes\":[{\"base_amount\":{\"currency_code\":\""
+                            + item.path("base_currency").asText() + "\",\"value\":\"1.00\"},\"quote_amount\":"
+                            + "{\"currency_code\":\"" + item.path("quote_currency").asText() + "\",\"value\":\""
+                            + fxRate + "\"},\"exchange_rate\":\"" + fxRate + "\",\"fx_id\":\"" + fxId
+                            + "\",\"expiry_time\":\"" + fxExpiry + "\"}]}");
+                }
             } else if (method.equals("POST") && path.equals("/v1/notifications/verify-webhook-signature")) {
                 JsonNode request = json.readTree(body);
                 boolean valid = VALID_SIGNATURE.equals(request.path("transmission_sig").asText())

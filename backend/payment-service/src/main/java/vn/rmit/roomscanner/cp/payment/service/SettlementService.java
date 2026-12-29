@@ -32,7 +32,8 @@ import vn.rmit.roomscanner.cp.payment.repository.RefundRepository;
  * <ul>
  *   <li>CP captures only an approved order, only before {@code payBy}, and always with the same
  *       {@code PayPal-Request-Id}. Concurrent triggers therefore capture once.</li>
- *   <li>Only a {@code COMPLETED} capture with the expected amount and currency is {@code SUCCEEDED}. A timeout or
+ *   <li>Only a {@code COMPLETED} capture of the attempt's charge (amount and currency PayPal was asked for, after
+ *       any D28 conversion) is {@code SUCCEEDED}. A timeout or
  *       5xx leaves {@code UNKNOWN_REQUIRES_RECONCILIATION}; it is never read as success or failure.</li>
  *   <li>The first success of an order is its winner. Payment queues {@code payment.attempt.succeeded} in the same
  *       transaction, so Booking learns of it exactly once even after a crash.</li>
@@ -315,7 +316,7 @@ public class SettlementService {
             if (!sameMoney(payment, result)) {
                 log.error("PayPal shows capture {} of closed payment {} as {} {}, expected {} {}; left for a manual "
                                 + "check", result.captureReference(), paymentId, result.amountMinor(), result.currency(),
-                        payment.amountMinor(), payment.currency());
+                        payment.chargeAmountMinor(), payment.chargeCurrency());
                 return LateCapture.AMOUNT_MISMATCH;
             }
             log.error("PayPal confirmed capture {} for payment {}, which CP had closed as {}; recording it",
@@ -326,14 +327,14 @@ public class SettlementService {
     }
 
     private static boolean sameMoney(PaymentRecord payment, CaptureResult result) {
-        return result.amountMinor() != null && result.amountMinor() == payment.amountMinor()
-                && payment.currency().equals(result.currency());
+        return result.amountMinor() != null && result.amountMinor() == payment.chargeAmountMinor()
+                && payment.chargeCurrency().equals(result.currency());
     }
 
     private void completed(PaymentRecord payment, CaptureResult result) {
         if (!sameMoney(payment, result)) {
             log.error("Payment {} captured {} {} but expected {} {}; kept for reconciliation", payment.paymentId(),
-                    result.amountMinor(), result.currency(), payment.amountMinor(), payment.currency());
+                    result.amountMinor(), result.currency(), payment.chargeAmountMinor(), payment.chargeCurrency());
             payments.unknown(payment.paymentId(), FailureCause.AMOUNT_MISMATCH, result.captureReference());
             return;
         }
@@ -357,7 +358,8 @@ public class SettlementService {
             PaymentEvents.Succeeded event = new PaymentEvents.Succeeded(payment.paymentId(), payment.purpose().name(),
                     payment.purposeRefId(), payment.customerId(), payment.gateway(), PaymentStatus.SUCCEEDED.name(),
                     amount, new PaymentEvents.Money(result.amountMinor(), result.currency()),
-                    result.captureReference(), payment.purposeRefId().toString(), result.capturedAt());
+                    result.captureReference(), payment.purposeRefId().toString(), result.capturedAt(),
+                    payment.fxRate(), payment.fxQuoteId());
             outbox.enqueue(PaymentEvents.TOPIC, payment.purposeRefId().toString(),
                     KafkaEnvelope.event(PaymentEvents.SUCCEEDED, payment.paymentId().toString(), event));
             log.info("Payment {} succeeded and won order {}", payment.paymentId(), payment.purposeRefId());

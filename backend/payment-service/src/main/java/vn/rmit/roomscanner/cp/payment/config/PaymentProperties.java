@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.config;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -27,6 +28,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
  * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
  *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
+ * @param fx               how a quote in another currency is charged in USD (PP contract D28, §4.5)
  */
 @ConfigurationProperties("cp.payment")
 public record PaymentProperties(
@@ -38,7 +40,26 @@ public record PaymentProperties(
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking,
-        @DefaultValue Price premiumPrice) {
+        @DefaultValue Price premiumPrice,
+        @DefaultValue Fx fx) {
+
+    /**
+     * @param chargeCurrency the currency PayPal charges
+     * @param fixedRates     units of each convertible currency per 1 {@code chargeCurrency}, used whenever PayPal
+     *                       has no valid rate. Only currencies listed here are converted
+     * @param paypalQuotes   ask PayPal's Currency Exchange API first ({@code /v2/pricing/quote-exchange-rates})
+     * @param refresh        how often the PayPal rates are fetched in the background; checkout never waits for it
+     */
+    public record Fx(
+            @DefaultValue("USD") String chargeCurrency,
+            Map<String, BigDecimal> fixedRates,
+            @DefaultValue("true") boolean paypalQuotes,
+            @DefaultValue("15m") Duration refresh) {
+
+        public Fx {
+            fixedRates = fixedRates == null ? Map.of() : Map.copyOf(fixedRates);
+        }
+    }
 
     /** An amount in minor units and its ISO 4217 currency. */
     public record Price(@DefaultValue("10000") long amount, @DefaultValue("USD") String currency) {

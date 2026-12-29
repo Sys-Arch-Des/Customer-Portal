@@ -1,4 +1,4 @@
-# Payment core (M2-19, M2-30, M2-31)
+# Payment core (M2-19, M2-30, M2-31, M2-71)
 
 Payment owns the PayPal merchant integration. It opens pay-now checkouts for Booking, captures approved PayPal
 orders server-side, verifies webhooks and tells Booking about the one winning payment of each order. PayPal is the
@@ -7,7 +7,8 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 | Route | Contract | Caller | Behaviour |
 | --- | --- | --- | --- |
 | GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
-| GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. |
+| GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. `fxQuote` is the rate locked for a converted attempt (D28). |
+| GET `/api/v1/payments/exchange-rates?currency=VND` | PP §4.5 (D28) | SPA (public) | Display rate, VND per 1 USD, `source` `PAYPAL` or `FIXED`. `Cache-Control: max-age=300`. An estimate, never charged. Unknown currency: `404 CURRENCY_NOT_SUPPORTED`. |
 | POST `/internal/v1/booking-payments` | booking-service README | Booking via Eureka | First pay-now attempt of an order. Not routed by the Gateway. |
 | POST `/api/v1/bookings/{orderId}/payment-attempts` | HTTP-30 | SPA (customer), `Idempotency-Key` | A new PayPal attempt for the same unpaid order and hold (M2-31, below). The Gateway routes it here before the Booking route. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
@@ -29,7 +30,27 @@ browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_E
 `503 BOOKING_TEMPORARILY_UNAVAILABLE`. MEMBERSHIP is priced from `cp.payment.premium-price` (USD 100.00,
 CP-SUB-S01), with `currency` only as a filter. An empty list carries `unavailableReason`, checked in this order:
 `COUNTRY_NOT_SUPPORTED`, `CURRENCY_NOT_SUPPORTED`, `AMOUNT_BELOW_MINIMUM` (below USD 1.00, D23). The UI then offers HTTP-31 to release the hold; checkout itself still
-refuses with `422 AMOUNT_BELOW_MINIMUM`.
+refuses with `422 AMOUNT_BELOW_MINIMUM`. A VND quote is listed by the USD it would be charged at the current rate
+(below), so the USD 1.00 minimum applies to the converted amount.
+
+## Paying a VND quote in USD (D28, M2-71)
+
+A room keeps the currency of its city and PayPal charges USD only (VND is not a PayPal REST currency). `FxRates`
+converts a quote in any currency listed under `cp.payment.fx.fixed-rates`; any other currency stays
+`CURRENCY_NOT_SUPPORTED`.
+
+- **Rate.** PayPal's Currency Exchange API (`POST /v2/pricing/quote-exchange-rates`, base USD, quote VND) is asked
+  in the background every `cp.payment.fx.refresh`, so checkout never waits for it. Its rate and `fx_id` are used
+  until PayPal's `expiry_time`. Otherwise the fixed rate applies, with no `fxQuoteId`. The CP sandbox app has the
+  pricing scope but no FX contract: PayPal answers `422 CONTRACT_NOT_FOUND` for every pair (checked 29 Dec 2026),
+  so the fixed rate is what runs today.
+- **Amount.** `gatewayAmount = ceil(baseAmount / rate)` to the cent in exact decimal arithmetic: 1,143,000 VND at
+  25,400 is US$45.00, 1,000,000 VND is US$39.38.
+- **Lock.** The new attempt stores `charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source` and
+  `fx_quote_id`. A retry with the same `attemptKey` and total reuses them; HTTP-30 starts a new attempt and takes
+  the current rate.
+- **Settlement and refunds.** A capture is verified against the stored charge. The winner event carries
+  `fxRate` and `fxQuoteId`, refunds return the USD captured, and Booking forwards both in PP-04.
 
 ## Booking checkout
 
@@ -97,8 +118,11 @@ In the transaction that records the winner, Payment writes `payment.attempt.succ
 { "paymentId": "…", "purpose": "BOOKING", "purposeRefId": "<orderId>", "customerId": "…",
   "paymentProvider": "PAYPAL", "paymentStatus": "SUCCEEDED", "amount": { "amount": 4500, "currency": "USD" },
   "gatewayAmount": { "amount": 4500, "currency": "USD" }, "captureReference": "<PayPal capture ID>",
-  "merchantReference": "<orderId>", "paidAt": "2026-12-19T05:00:00Z" }
+  "merchantReference": "<orderId>", "paidAt": "2026-12-19T05:00:00Z", "fxRate": null, "fxQuoteId": null }
 ```
+
+For a VND quote `amount` is the quote (`1143000 VND`), `gatewayAmount` the USD captured (`4500 USD`) and `fxRate`
+the locked rate as a JSON number (`25400`).
 
 The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
 together with the Booking consumer in M2-30. A second verified success for an order is recorded with
@@ -212,7 +236,7 @@ Only this path moves `FAILED`/`EXPIRED → SUCCEEDED` (`PaymentStatus.acceptsVer
   `max-backoff` (10 min); `batch` (20) items per run. An attempt with `HOLD_ENDED_BEFORE_CAPTURE` is asked every
   10 min until PayPal shows a capture or a person closes it.
 
-## Physical data model (`payment_db`, Flyway V2–V4)
+## Physical data model (`payment_db`, Flyway V2–V5)
 
 | Table | Purpose |
 | --- | --- |
@@ -234,6 +258,9 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 - New table `payment_gateway_event` replaces `payment_operation.gateway_event_id` for webhook deduplication.
 - V4 (M2-31): `payment_transaction.reconcile_attempts` and `next_reconcile_at` for the sweep (partial index on the
   open capture statuses); `payment_refund.reason_code` CHECK and a partial index on pending refunds.
+- V5 (M2-71, D28): `payment_transaction.charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source`
+  (`PAYPAL`/`FIXED`) and `fx_quote_id`, backfilled from the amount for existing rows. A CHECK keeps an unconverted
+  attempt without a rate and a converted one with a positive rate and its source.
 
 ## Configuration
 
@@ -247,6 +274,8 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.frontend-base-url` | `FRONTEND_BASE_URL` | Target of the return redirect |
 | `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
+| `cp.payment.fx.fixed-rates.VND` | `FX_FIXED_VND_PER_USD` | `25400` VND per 1 USD (matches the Figma examples). Used whenever PayPal has no valid rate |
+| `cp.payment.fx.paypal-quotes` / `refresh` | `FX_PAYPAL_QUOTES` / `FX_REFRESH` | `true` / `15m`: background PayPal Currency Exchange reads |
 | `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
 | `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture |
 | `cp.payment.reconciliation.interval` / `backoff` / `max-backoff` / `batch` | | `15s` / `10s` / `10m` / `20` (M2-31 sweep) |

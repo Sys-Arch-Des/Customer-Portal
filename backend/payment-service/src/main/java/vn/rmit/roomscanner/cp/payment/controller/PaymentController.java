@@ -1,9 +1,12 @@
 package vn.rmit.roomscanner.cp.payment.controller;
 
+import java.time.Duration;
 import java.util.UUID;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -13,11 +16,15 @@ import org.springframework.web.bind.annotation.RestController;
 
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Envelope;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.ExchangeRate;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.PaymentView;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.ProviderList;
 import vn.rmit.roomscanner.cp.payment.service.PaymentQueries;
 
-/** HTTP-28 and HTTP-29. Requests arrive through the Gateway, which injects the verified customer. */
+/**
+ * HTTP-28, HTTP-29 and the display exchange rate. Requests arrive through the Gateway, which injects the verified
+ * customer.
+ */
 @RestController
 @RequestMapping("/api/v1/payments")
 public class PaymentController {
@@ -36,6 +43,16 @@ public class PaymentController {
                                             @RequestParam(required = false) String currency,
                                             @RequestParam(required = false) String country) {
         return new Envelope<>(queries.providers(customer(headers), purpose, quoteId, currency, country));
+    }
+
+    /**
+     * Public display rate for showing a price in the other currency (D28 §4.5). The Gateway lets guests call it,
+     * because search shows the estimate before sign-in.
+     */
+    @GetMapping("/exchange-rates")
+    public ResponseEntity<Envelope<ExchangeRate>> exchangeRate(@RequestParam(required = false) String currency) {
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofMinutes(5)).cachePublic())
+                .body(new Envelope<>(queries.exchangeRate(currency)));
     }
 
     /** HTTP-29: the customer's own payment attempt. */
