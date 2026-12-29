@@ -34,7 +34,7 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.payment.fx.vietcombank.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
 class PaymentApplicationTests {
 
     private static final String OWN_PASSWORD = "payment-test-password";

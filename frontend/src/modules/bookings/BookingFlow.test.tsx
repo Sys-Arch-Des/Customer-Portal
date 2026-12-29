@@ -325,6 +325,15 @@ it('shows the VND total and the USD PayPal charged at the locked rate', async ()
   expect(text()).toContain('Payment amount1,143,000 VNDCharged US$45.00 · 1 USD = 25,400 VND');
 });
 
+it('names the Vietcombank rate locked for the attempt', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, gatewayAmount: { amount: 4436, currency: 'USD' },
+    baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25770, source: 'VIETCOMBANK', fxQuoteId: null } });
+  await open('/payments/pay-1');
+  expect(text()).toContain('1,143,000 VNDCharged US$44.36 · 1 USD = 25,770 VND, Vietcombank transfer rate');
+});
+
 it('does not call an unpaid converted attempt charged', async () => {
   liveView();
   routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', failureMessage: 'Cancelled',

@@ -8,7 +8,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md) and is n
 | --- | --- | --- | --- |
 | GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
 | GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. `fxQuote` is the rate locked for a converted attempt (D28). |
-| GET `/api/v1/payments/exchange-rates?currency=VND` | PP §4.5 (D28) | SPA (public) | Display rate, VND per 1 USD, `source` `PAYPAL` or `FIXED`. `Cache-Control: max-age=60`. An estimate, never charged. Unknown currency: `404 CURRENCY_NOT_SUPPORTED`. |
+| GET `/api/v1/payments/exchange-rates?currency=VND` | PP §4.5 (D28) | SPA (public) | Display rate, VND per 1 USD, `source` `PAYPAL`, `VIETCOMBANK` or `FIXED`. `Cache-Control: max-age=60`. An estimate, never charged. Unknown currency: `404 CURRENCY_NOT_SUPPORTED`. |
 | POST `/internal/v1/booking-payments` | booking-service README | Booking via Eureka | First pay-now attempt of an order. Not routed by the Gateway. |
 | POST `/api/v1/bookings/{orderId}/payment-attempts` | HTTP-30 | SPA (customer), `Idempotency-Key` | A new PayPal attempt for the same unpaid order and hold (M2-31, below). The Gateway routes it here before the Booking route. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
@@ -39,13 +39,17 @@ A room keeps the currency of its city and PayPal charges USD only (VND is not a 
 converts a quote in any currency listed under `cp.payment.fx.fixed-rates`; any other currency stays
 `CURRENCY_NOT_SUPPORTED`.
 
-- **Rate.** PayPal's Currency Exchange API (`POST /v2/pricing/quote-exchange-rates`, base USD, quote VND) is asked
-  in the background every `cp.payment.fx.refresh` (1 min), so checkout never waits for it. Its rate and `fx_id` are used
-  until PayPal's `expiry_time`. Otherwise the fixed rate applies, with no `fxQuoteId`. The CP sandbox app has the
-  pricing scope but no FX contract: PayPal answers `422 CONTRACT_NOT_FOUND` for every pair (checked 29 Dec 2026),
-  so the fixed rate is what runs today.
+- **Rate.** VND per 1 USD, read in the background so checkout never waits:
+  1. PayPal's Currency Exchange API (`POST /v2/pricing/quote-exchange-rates`, base USD, quote VND) every
+     `cp.payment.fx.refresh` (1 min), used until PayPal's `expiry_time`; the attempt keeps its `fx_id`. The CP
+     sandbox app has the pricing scope but no FX contract: PayPal answers `422 CONTRACT_NOT_FOUND` for every pair
+     (checked 29 Dec 2026), so this step gives no rate today.
+  2. Vietcombank's public list (`pXML.aspx`), USD **Transfer** rate (the bank's buying rate for a USD transfer, so
+     the USD paid converts back to at least the quoted VND), every 5 min (the bank allows one read per five
+     minutes), used for `max-age` (30 min) after the last good read. 25,770 on 29 Dec 2026, 22:00.
+  3. The fixed rate `FX_FIXED_VND_PER_USD`.
 - **Amount.** `gatewayAmount = ceil(baseAmount / rate)` to the cent in exact decimal arithmetic: 1,143,000 VND at
-  25,400 is US$45.00, 1,000,000 VND is US$39.38.
+  25,400 is US$45.00 and at 25,770 is US$44.36; 1,000,000 VND at 25,400 is US$39.38.
 - **Lock.** The new attempt stores `charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source` and
   `fx_quote_id`. A retry with the same `attemptKey` and total reuses them; HTTP-30 starts a new attempt and takes
   the current rate.
@@ -275,6 +279,7 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
 | `cp.payment.fx.fixed-rates.VND` | `FX_FIXED_VND_PER_USD` | `25400` VND per 1 USD (matches the Figma examples). Used whenever PayPal has no valid rate |
+| `cp.payment.fx.vietcombank.enabled` / `max-age` | `FX_VIETCOMBANK_ENABLED` / `FX_VIETCOMBANK_MAX_AGE` | `true` / `30m`: Vietcombank USD transfer rate between PayPal and the fixed rate; read every 5 min |
 | `cp.payment.fx.paypal-quotes` / `refresh` | `FX_PAYPAL_QUOTES` / `FX_REFRESH` | `true` / `1m`: background PayPal Currency Exchange reads, so a new attempt locks PayPal's current rate |
 | `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
 | `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture |

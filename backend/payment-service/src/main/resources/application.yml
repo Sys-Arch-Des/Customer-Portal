@@ -43,15 +43,20 @@ cp:
         # D23: USD 1.00, to be confirmed in the sandbox.
         minimum-amounts:
           USD: 100
-    # D28: a VND quote is charged in USD. PayPal's Currency Exchange API is asked first (refreshed in the
-    # background); the fixed rate is used whenever PayPal has no valid rate, as for an account without an FX
-    # contract (sandbox answers 422 CONTRACT_NOT_FOUND). Rates are VND per 1 USD.
+    # D28: a VND quote is charged in USD. Rates are VND per 1 USD, read in the background: PayPal's Currency
+    # Exchange API first (the sandbox has no FX contract and answers 422 CONTRACT_NOT_FOUND), then Vietcombank's
+    # USD transfer rate, then the fixed rate.
     fx:
       charge-currency: USD
       paypal-quotes: ${FX_PAYPAL_QUOTES:true}
       refresh: ${FX_REFRESH:1m}
       fixed-rates:
         VND: ${FX_FIXED_VND_PER_USD:25400}
+      vietcombank:
+        enabled: ${FX_VIETCOMBANK_ENABLED:true}
+        # The bank allows one read every five minutes.
+        refresh: 5m
+        max-age: ${FX_VIETCOMBANK_MAX_AGE:30m}
     # HTTP-28 for a booking reads the stored quote from Booking (Eureka).
     booking:
       base-url: ${BOOKING_SERVICE_URL:http://booking-service}

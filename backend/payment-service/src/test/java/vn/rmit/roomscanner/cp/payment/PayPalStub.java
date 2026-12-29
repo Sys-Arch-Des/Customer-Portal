@@ -59,6 +59,8 @@ final class PayPalStub {
     volatile String fxRate = null;
     volatile String fxId = "FX-1";
     volatile String fxExpiry = "2099-01-01T00:00Z";
+    /** {@code GET /vietcombank/pXML.aspx}: null answers 503, as when the bank is unreachable. */
+    volatile String vietcombankXml = null;
 
     PayPalStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -81,6 +83,7 @@ final class PayPalStub {
         fxRate = null;
         fxId = "FX-1";
         fxExpiry = "2099-01-01T00:00Z";
+        vietcombankXml = null;
     }
 
     long count(String method, String pathPrefix) {
@@ -117,6 +120,11 @@ final class PayPalStub {
         String requestId = exchange.getRequestHeaders().getFirst("PayPal-Request-Id");
         calls.add(new Call(method, path, requestId, body));
         try {
+            if (path.equals("/vietcombank/pXML.aspx")) {
+                String xml = vietcombankXml;
+                send(exchange, xml == null ? 503 : 200, xml == null ? "<error/>" : xml);
+                return;
+            }
             if (path.equals("/v1/oauth2/token")) {
                 String expected = "Basic " + Base64.getEncoder().encodeToString(
                         (CLIENT_ID + ":" + CLIENT_SECRET).getBytes(StandardCharsets.UTF_8));

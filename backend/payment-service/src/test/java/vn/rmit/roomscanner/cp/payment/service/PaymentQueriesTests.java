@@ -62,7 +62,9 @@ class PaymentQueriesTests {
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
                 new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
                 new PaymentProperties.Price(10_000, "USD"),
-                new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(15)));
+                new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(1),
+                        new PaymentProperties.Vietcombank(false, URI.create("http://localhost"), Duration.ofMinutes(5),
+                                Duration.ofMinutes(30), Duration.ofSeconds(1))));
         return new PaymentQueries(new AdapterRegistry(List.of(new ConfiguredPayPal()), properties), null, null,
                 Clock.systemUTC(), properties, null);
     }

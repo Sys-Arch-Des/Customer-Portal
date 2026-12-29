@@ -49,16 +49,34 @@ public record PaymentProperties(
      *                       has no valid rate. Only currencies listed here are converted
      * @param paypalQuotes   ask PayPal's Currency Exchange API first ({@code /v2/pricing/quote-exchange-rates})
      * @param refresh        how often the PayPal rates are fetched in the background; checkout never waits for it
+     * @param vietcombank    the VND rate used when PayPal has none, before the fixed rate
      */
     public record Fx(
             @DefaultValue("USD") String chargeCurrency,
             Map<String, BigDecimal> fixedRates,
             @DefaultValue("true") boolean paypalQuotes,
-            @DefaultValue("1m") Duration refresh) {
+            @DefaultValue("1m") Duration refresh,
+            @DefaultValue Vietcombank vietcombank) {
 
         public Fx {
             fixedRates = fixedRates == null ? Map.of() : Map.copyOf(fixedRates);
         }
+    }
+
+    /**
+     * Vietcombank's public rate list. It allows one request every five minutes.
+     *
+     * @param url     XML list ({@code ExrateList/Exrate[@CurrencyCode]}), VND per 1 unit of each currency
+     * @param refresh how often it is read; keep at least 5 minutes
+     * @param maxAge  a rate older than this (failed reads) is no longer used; the fixed rate applies
+     * @param timeout connect and read timeout for one read
+     */
+    public record Vietcombank(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx") URI url,
+            @DefaultValue("5m") Duration refresh,
+            @DefaultValue("30m") Duration maxAge,
+            @DefaultValue("3s") Duration timeout) {
     }
 
     /** An amount in minor units and its ISO 4217 currency. */

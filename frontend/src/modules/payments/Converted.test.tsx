@@ -14,6 +14,8 @@ it('writes VND and USD as in the Figma payment frames', () => {
   expect(formatMoney({ amount: 4500, currency: 'USD' })).toBe('US$45.00');
   expect(formatMoney({ amount: 500, currency: 'USD' }, '−')).toBe('−US$5.00');
   expect(rateText(rate)).toBe('1 USD = 25,400 VND');
+  expect(rateText({ ...rate, rate: 25770, source: 'VIETCOMBANK' })).toBe('1 USD = 25,770 VND, Vietcombank transfer rate');
+  expect(rateText({ ...rate, rate: 25500.5, source: 'PAYPAL' })).toBe('1 USD = 25,500.5 VND, PayPal rate');
 });
 
 it('estimates VND in USD rounded up to the cent, as Payment charges it, and USD in whole dong', () => {

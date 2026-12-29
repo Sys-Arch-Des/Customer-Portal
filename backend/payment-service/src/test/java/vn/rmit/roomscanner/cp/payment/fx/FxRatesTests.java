@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.payment.fx;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -52,7 +53,8 @@ class FxRatesTests {
         paypal.next = new PayPalAdapter.ExchangeRate(new BigDecimal("25123.45670000"), "FX-9",
                 NOW.plusSeconds(3600));
         MovableClock clock = new MovableClock();
-        FxRates rates = new FxRates(properties(), paypal, clock);
+        FakeBank bank = new FakeBank();
+        FxRates rates = new FxRates(properties(), paypal, bank, clock);
         rates.refresh();
 
         FxRates.Rate rate = rates.rate("VND").orElseThrow();
@@ -86,13 +88,59 @@ class FxRatesTests {
     }
 
     @Test
+    void vietcombankComesBetweenPayPalAndTheFixedRateAndLapsesAfterMaxAge() {
+        FakePayPal paypal = new FakePayPal();
+        paypal.failure = new PspRejected(FailureCause.paypal("CONTRACT_NOT_FOUND"));
+        FakeBank bank = new FakeBank();
+        bank.next = new BigDecimal("25770.00");
+        MovableClock clock = new MovableClock();
+        FxRates rates = new FxRates(properties(), paypal, bank, clock);
+        rates.refresh();
+        rates.refreshVietcombank();
+
+        FxRates.Rate rate = rates.rate("VND").orElseThrow();
+        assertThat(rate.source()).isEqualTo(FxRates.VIETCOMBANK);
+        assertThat(rate.rate()).isEqualTo(new BigDecimal("25770"));
+        assertThat(rate.fxQuoteId()).isNull();
+        assertThat(rates.charge(1_143_000, "VND").orElseThrow().amountMinor()).isEqualTo(4436);
+
+        // The bank stops answering: its last rate is kept for max-age (30 min), then the fixed rate applies.
+        bank.failure = new VietcombankRates.Unavailable("Vietcombank rates got no answer", null);
+        rates.refreshVietcombank();
+        clock.now = NOW.plus(Duration.ofMinutes(29));
+        assertThat(rates.rate("VND").orElseThrow().source()).isEqualTo(FxRates.VIETCOMBANK);
+        clock.now = NOW.plus(Duration.ofMinutes(30));
+        assertThat(rates.rate("VND").orElseThrow().source()).isEqualTo(FxRates.FIXED);
+
+        // Once PayPal gives a rate, it comes first.
+        paypal.failure = null;
+        paypal.next = new PayPalAdapter.ExchangeRate(new BigDecimal("25500"), "FX-1", NOW.plusSeconds(7200));
+        rates.refresh();
+        assertThat(rates.rate("VND").orElseThrow().source()).isEqualTo(FxRates.PAYPAL);
+    }
+
+    @Test
+    void theVietcombankListGivesTheUsdTransferRateAndRefusesADoctype() throws Exception {
+        byte[] xml = FxRatesTests.class.getResourceAsStream("/vietcombank-2026-12-29.xml").readAllBytes();
+        assertThat(VietcombankRates.parse(xml, "USD")).contains(new BigDecimal("25770.00"));
+        assertThat(VietcombankRates.parse(xml, "XYZ")).isEmpty();
+        assertThatThrownBy(() -> VietcombankRates.parse("<?xml version=\"1.0\"?>"
+                + "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>"
+                + "<ExrateList><Exrate CurrencyCode=\"USD\" Transfer=\"&e;\"/></ExrateList>", "USD"))
+                .isInstanceOf(VietcombankRates.Unavailable.class);
+        assertThatThrownBy(() -> VietcombankRates.parse(
+                "<ExrateList><Exrate CurrencyCode=\"USD\" Transfer=\"-\"/></ExrateList>", "USD"))
+                .isInstanceOf(VietcombankRates.Unavailable.class);
+    }
+
+    @Test
     void ratesAreWrittenWithoutScientificNotation() {
         assertThat(FxRates.normal(new BigDecimal("25400.00000000")).toString()).isEqualTo("25400");
         assertThat(FxRates.normal(new BigDecimal("0.76508641343")).toString()).isEqualTo("0.76508641343");
     }
 
     private static FxRates rates(PayPalAdapter paypal) {
-        return new FxRates(properties(), paypal, Clock.fixed(NOW, ZoneOffset.UTC));
+        return new FxRates(properties(), paypal, new FakeBank(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private static final class MovableClock extends Clock {
@@ -122,7 +170,26 @@ class FxRatesTests {
                 new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
                 new PaymentProperties.Price(10_000, "USD"),
                 new PaymentProperties.Fx("USD", Map.of("VND", new BigDecimal("25400")), true,
-                        Duration.ofMinutes(15)));
+                        Duration.ofMinutes(1), new PaymentProperties.Vietcombank(true,
+                        URI.create("http://localhost/vcb"), Duration.ofMinutes(5), Duration.ofMinutes(30),
+                        Duration.ofSeconds(1))));
+    }
+
+    private static final class FakeBank extends VietcombankRates {
+        BigDecimal next;
+        RuntimeException failure;
+
+        FakeBank() {
+            super(RestClient.create(), properties());
+        }
+
+        @Override
+        public java.util.Optional<BigDecimal> vndPer(String currency) {
+            if (failure != null) {
+                throw failure;
+            }
+            return java.util.Optional.ofNullable(next);
+        }
     }
 
     private static final class FakePayPal extends PayPalAdapter {

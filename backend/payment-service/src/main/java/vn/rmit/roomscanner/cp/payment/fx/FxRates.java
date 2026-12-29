@@ -23,16 +23,23 @@ import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.PspUnavailable;
  * Converts a quote in another currency into the amount PayPal charges (PP contract D28, §4.5). A room keeps the
  * currency of its city; PayPal charges USD only. The rate is the number of quote-currency units for 1 USD.
  *
- * <p>PayPal's Currency Exchange API is asked in the background every {@code cp.payment.fx.refresh}, so a checkout
- * never waits for it. A PayPal rate is used until its {@code expiry_time}; without one CP uses the fixed rate from
- * {@code cp.payment.fx.fixed-rates} and the attempt has no {@code fxQuoteId}. Only currencies with a fixed rate are
- * converted.
+ * <p>Rates are read in the background, so a checkout never waits for them. In order:
+ * <ol>
+ *   <li>PayPal's Currency Exchange API, every {@code cp.payment.fx.refresh}, used until its {@code expiry_time}. The
+ *       attempt keeps PayPal's {@code fx_id}.</li>
+ *   <li>Vietcombank's USD transfer rate for VND, every {@code cp.payment.fx.vietcombank.refresh} (the bank allows one
+ *       read per five minutes), used for {@code max-age} after a successful read.</li>
+ *   <li>The fixed rate from {@code cp.payment.fx.fixed-rates}.</li>
+ * </ol>
+ * Only currencies with a fixed rate are converted. Without PayPal the attempt has no {@code fxQuoteId}.
  */
 @Component
 public class FxRates {
 
     public static final String PAYPAL = "PAYPAL";
+    public static final String VIETCOMBANK = "VIETCOMBANK";
     public static final String FIXED = "FIXED";
+    private static final String VND = "VND";
     private static final Logger log = LoggerFactory.getLogger(FxRates.class);
 
     /** {@code rate} units of {@code currency} per 1 unit of {@code chargeCurrency}. */
@@ -53,13 +60,17 @@ public class FxRates {
 
     private final PaymentProperties.Fx settings;
     private final PayPalAdapter paypal;
+    private final VietcombankRates bank;
     private final Clock clock;
     private final Map<String, Rate> paypalRates = new ConcurrentHashMap<>();
     private final Map<String, String> lastFailure = new ConcurrentHashMap<>();
+    private volatile Rate bankRate;
+    private volatile String bankFailure;
 
-    public FxRates(PaymentProperties properties, PayPalAdapter paypal, Clock clock) {
+    public FxRates(PaymentProperties properties, PayPalAdapter paypal, VietcombankRates bank, Clock clock) {
         this.settings = properties.fx();
         this.paypal = paypal;
+        this.bank = bank;
         this.clock = clock;
     }
 
@@ -76,6 +87,10 @@ public class FxRates {
         Rate quoted = paypalRates.get(currency);
         if (quoted != null && (quoted.expiresAt() == null || clock.instant().isBefore(quoted.expiresAt()))) {
             return Optional.of(quoted);
+        }
+        Rate banked = bankRate;
+        if (banked != null && banked.currency().equals(currency) && clock.instant().isBefore(banked.expiresAt())) {
+            return Optional.of(banked);
         }
         return Optional.of(new Rate(currency, settings.chargeCurrency(), fixed, FIXED, null, null));
     }
@@ -127,8 +142,38 @@ public class FxRates {
         paypalRates.computeIfPresent(currency, (code, rate) -> rate.expiresAt() == null
                 || !clock.instant().isBefore(rate.expiresAt()) ? null : rate);
         if (!problem.equals(lastFailure.put(currency, problem))) {
-            log.warn("No PayPal {}→{} rate ({}); using the fixed rate {}", settings.chargeCurrency(), currency,
-                    problem, settings.fixedRates().get(currency));
+            log.warn("No PayPal {}→{} rate ({}); using the next source", settings.chargeCurrency(), currency,
+                    problem);
+        }
+    }
+
+    /** Reads Vietcombank's VND rate for the charge currency. A failure keeps the last rate until it is too old. */
+    @Scheduled(fixedDelayString = "${cp.payment.fx.vietcombank.refresh:5m}")
+    public void refreshVietcombank() {
+        if (!bank.enabled() || !settings.fixedRates().containsKey(VND)) {
+            return;
+        }
+        String problem;
+        try {
+            Optional<BigDecimal> rate = bank.vndPer(settings.chargeCurrency());
+            if (rate.isPresent()) {
+                bankRate = new Rate(VND, settings.chargeCurrency(), normal(rate.get()), VIETCOMBANK, null,
+                        clock.instant().plus(settings.vietcombank().maxAge()));
+                if (bankFailure != null) {
+                    log.info("Vietcombank {}→VND rate is available again: {}", settings.chargeCurrency(),
+                            bankRate.rate());
+                    bankFailure = null;
+                }
+                return;
+            }
+            problem = "no " + settings.chargeCurrency() + " row";
+        } catch (VietcombankRates.Unavailable unavailable) {
+            problem = unavailable.getMessage();
+        }
+        if (!problem.equals(bankFailure)) {
+            log.warn("No Vietcombank {}→VND rate ({}); the last rate stays until it is {} old",
+                    settings.chargeCurrency(), problem, settings.vietcombank().maxAge());
+            bankFailure = problem;
         }
     }
 

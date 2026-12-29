@@ -6,7 +6,7 @@ cancellation frames.
 
 | Gateway request | Behaviour |
 | --- | --- |
-| `GET /api/v1/payments/exchange-rates?currency=VND` | Public display rate (VND per 1 USD), read at most once a minute. |
+| `GET /api/v1/payments/exchange-rates?currency=VND` | Public display rate (VND per 1 USD; PayPal, Vietcombank transfer or fixed), read at most once a minute. |
 
 The display amount is an estimate and is never charged. The rate PayPal charges is locked by Payment when the
 checkout opens and is returned by HTTP-29 as `fxQuote`. When the rate cannot be read, only the room currency is

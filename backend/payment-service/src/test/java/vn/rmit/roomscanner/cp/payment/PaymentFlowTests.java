@@ -62,7 +62,9 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
         "cp.payment.paypal.connect-timeout=1s",
         // The tests ask PayPal for a rate themselves (FxRates.refresh), never in the background.
         "cp.payment.fx.paypal-quotes=false",
-        "cp.payment.fx.fixed-rates.VND=25400"})
+        "cp.payment.fx.fixed-rates.VND=25400",
+        // The bank rate lapses quickly, so the other tests see the fixed rate again.
+        "cp.payment.fx.vietcombank.max-age=1s"})
 class PaymentFlowTests {
 
     @Container
@@ -95,6 +97,7 @@ class PaymentFlowTests {
         registry.add("PAYMENT_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("PAYMENT_DB_PASSWORD", () -> "payment-test-password");
         registry.add("cp.payment.paypal.base-url", PAYPAL::url);
+        registry.add("cp.payment.fx.vietcombank.url", () -> PAYPAL.url() + "/vietcombank/pXML.aspx");
         registry.add("cp.payment.booking.base-url", BOOKING::url);
         registry.add("cp.payment.booking.load-balanced", () -> "false");
     }
@@ -469,6 +472,36 @@ class PaymentFlowTests {
         mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
                 .andExpect(jsonPath("$.data.source").value("FIXED"))
                 .andExpect(jsonPath("$.data.rate").value(25400));
+    }
+
+    @Test
+    void withoutAPayPalRateTheVietcombankTransferRateIsLockedAndLapsesToTheFixedRate() throws Exception {
+        PAYPAL.vietcombankXml = new String(getClass().getResourceAsStream("/vietcombank-2026-12-29.xml")
+                .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        fxRates.refresh("VND");
+        fxRates.refreshVietcombank();
+        try {
+            mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                    .andExpect(jsonPath("$.data.rate").value(25770))
+                    .andExpect(jsonPath("$.data.source").value("VIETCOMBANK"));
+            // 1,143,000 / 25,770 = 44.354… USD → US$44.36
+            String paymentId = tree(checkout(1_143_000, "VND").andExpect(status().isCreated()).andReturn()
+                    .getResponse().getContentAsString()).path("cpPaymentId").asText();
+            assertThat(tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                    .findFirst().orElseThrow().body()).at("/purchase_units/0/amount/value").asText())
+                    .isEqualTo("44.36");
+            mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                    .andExpect(jsonPath("$.data.fxQuote.rate").value(25770))
+                    .andExpect(jsonPath("$.data.fxQuote.source").value("VIETCOMBANK"))
+                    .andExpect(jsonPath("$.data.fxQuote.fxQuoteId").isEmpty());
+        } finally {
+            PAYPAL.vietcombankXml = null;
+            Thread.sleep(1_100);
+        }
+        // The bank stopped answering and its last rate is older than max-age.
+        fxRates.refreshVietcombank();
+        mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                .andExpect(jsonPath("$.data.source").value("FIXED"));
     }
 
     @Test

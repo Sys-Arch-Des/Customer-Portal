@@ -55,8 +55,8 @@ public final class Payments {
     }
 
     /**
-     * {@code rate} units of {@code baseCurrency} per 1 {@code gatewayCurrency}. {@code source} is {@code PAYPAL} or
-     * {@code FIXED}; {@code fxQuoteId} is PayPal's {@code fx_id}, null for the fixed rate.
+     * {@code rate} units of {@code baseCurrency} per 1 {@code gatewayCurrency}. {@code source} is {@code PAYPAL},
+     * {@code VIETCOMBANK} or {@code FIXED}; {@code fxQuoteId} is PayPal's {@code fx_id}, null for the other sources.
      */
     public record FxQuote(String baseCurrency, String gatewayCurrency, BigDecimal rate, String source,
                           String fxQuoteId) {

@@ -6,7 +6,7 @@ export interface ExchangeRate {
   baseCurrency: string;
   currency: string;
   rate: number;
-  source: 'PAYPAL' | 'FIXED';
+  source: 'PAYPAL' | 'VIETCOMBANK' | 'FIXED';
   expiresAt: string | null;
 }
 

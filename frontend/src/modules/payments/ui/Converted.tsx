@@ -38,8 +38,12 @@ export function Converted({ value, suffix = '' }: { value: Money; suffix?: strin
   return other ? <span className="money-converted">≈ {formatMoney(other)}{suffix}</span> : null;
 }
 
-/** "1 USD = 25,400 VND" */
-export function rateText(rate: { rate: number; baseCurrency?: string; currency?: string }, base = 'USD', quote = 'VND') {
+const SOURCES: Record<string, string> = { PAYPAL: 'PayPal rate', VIETCOMBANK: 'Vietcombank transfer rate' };
+
+/** "1 USD = 25,770 VND, Vietcombank transfer rate"; the fixed fallback names no source. */
+export function rateText(rate: { rate: number; baseCurrency?: string; currency?: string; source?: string },
+  base = 'USD', quote = 'VND') {
+  const source = rate.source ? SOURCES[rate.source] : undefined;
   return '1 ' + (rate.baseCurrency ?? base) + ' = ' + new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 })
-    .format(rate.rate) + ' ' + (rate.currency ?? quote);
+    .format(rate.rate) + ' ' + (rate.currency ?? quote) + (source ? ', ' + source : '');
 }

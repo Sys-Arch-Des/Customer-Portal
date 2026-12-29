@@ -112,7 +112,7 @@ function PaymentAmount({ payment }: { payment: Payment }) {
     return <>{money(payment.baseAmount)}
       <span className="money-converted">{CHARGED.includes(payment.status) ? 'Charged' : 'PayPal amount'}{' '}
         {money(payment.gatewayAmount)} · {rateText({
-        rate: fx.rate, baseCurrency: fx.gatewayCurrency, currency: fx.baseCurrency })}</span></>;
+        rate: fx.rate, baseCurrency: fx.gatewayCurrency, currency: fx.baseCurrency, source: fx.source })}</span></>;
   }
   return <>{money(payment.gatewayAmount)}<Converted value={payment.gatewayAmount} /></>;
 }

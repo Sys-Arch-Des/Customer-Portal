@@ -5,7 +5,7 @@ ALTER TABLE payment_transaction
     ADD COLUMN charge_amount_minor bigint,
     ADD COLUMN charge_currency     char(3),
     ADD COLUMN fx_rate             numeric(20, 8),
-    ADD COLUMN fx_source           varchar(10),
+    ADD COLUMN fx_source           varchar(16),
     ADD COLUMN fx_quote_id         varchar(4000);
 
 UPDATE payment_transaction SET charge_amount_minor = amount_minor, charge_currency = currency;
@@ -13,7 +13,7 @@ UPDATE payment_transaction SET charge_amount_minor = amount_minor, charge_curren
 ALTER TABLE payment_transaction
     ALTER COLUMN charge_amount_minor SET NOT NULL,
     ALTER COLUMN charge_currency SET NOT NULL,
-    ADD CONSTRAINT payment_transaction_fx_source CHECK (fx_source IN ('PAYPAL', 'FIXED')),
+    ADD CONSTRAINT payment_transaction_fx_source CHECK (fx_source IN ('PAYPAL', 'VIETCOMBANK', 'FIXED')),
     -- A converted attempt has a positive rate and its source; an unconverted one has neither.
     ADD CONSTRAINT payment_transaction_fx_locked CHECK (
         (charge_currency = currency AND charge_amount_minor = amount_minor

@@ -313,6 +313,7 @@ services:
       # D28: VND per 1 USD when PayPal gives no rate (the sandbox has no FX contract).
       FX_FIXED_VND_PER_USD: ${FX_FIXED_VND_PER_USD:-25400}
       FX_PAYPAL_QUOTES: ${FX_PAYPAL_QUOTES:-true}
+      FX_VIETCOMBANK_ENABLED: ${FX_VIETCOMBANK_ENABLED:-true}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
       PAYMENT_CALLBACK_BASE_URL: ${PAYMENT_CALLBACK_BASE_URL:-${FRONTEND_BASE_URL:-http://localhost:5173}}
     healthcheck:
