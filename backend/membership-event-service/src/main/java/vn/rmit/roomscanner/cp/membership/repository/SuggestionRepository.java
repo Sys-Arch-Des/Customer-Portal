@@ -20,6 +20,11 @@ public class SuggestionRepository {
     public record DueFavourite(UUID favoriteId, UUID eventId) {
     }
 
+    // How a request ended: PP's reply was used, it was no longer wanted, or PP refused it.
+    public enum Outcome {
+        ANSWERED, SKIPPED, FAILED
+    }
+
     // The favourite is active, its event is still open and the customer is Premium now (D13).
     private static final String ELIGIBLE = """
             AND f.removed_at IS NULL
@@ -85,6 +90,14 @@ public class SuggestionRepository {
                 .params(utc(nextAttemptAt), correlationId).update();
     }
 
+    // Ends a waiting request. A later reply to it is ignored.
+    public void close(UUID correlationId, Outcome outcome, String reason, Instant now) {
+        db.sql("""
+                        UPDATE suggestion_request SET status = ?, closed_reason = ?, closed_at = ?
+                        WHERE correlation_id = ? AND status = 'PENDING'""")
+                .params(outcome.name(), reason, utc(now), correlationId).update();
+    }
+    
     private static SuggestionRequest request(ResultSet rs, int rowNumber) throws SQLException {
         return new SuggestionRequest(rs.getObject("correlation_id", UUID.class),
                 rs.getObject("favorite_id", UUID.class), rs.getObject("event_id", UUID.class),
