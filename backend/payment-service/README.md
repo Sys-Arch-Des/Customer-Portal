@@ -240,7 +240,7 @@ Only this path moves `FAILED`/`EXPIRED → SUCCEEDED` (`PaymentStatus.acceptsVer
   `max-backoff` (10 min); `batch` (20) items per run. An attempt with `HOLD_ENDED_BEFORE_CAPTURE` is asked every
   10 min until PayPal shows a capture or a person closes it.
 
-## Physical data model (`payment_db`, Flyway V2–V5)
+## Physical data model (`payment_db`, Flyway through V8)
 
 | Table | Purpose |
 | --- | --- |
@@ -262,8 +262,9 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 - New table `payment_gateway_event` replaces `payment_operation.gateway_event_id` for webhook deduplication.
 - V4 (M2-31): `payment_transaction.reconcile_attempts` and `next_reconcile_at` for the sweep (partial index on the
   open capture statuses); `payment_refund.reason_code` CHECK and a partial index on pending refunds.
-- V5 (M2-71, D28): `payment_transaction.charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source`
-  (`PAYPAL`/`FIXED`) and `fx_quote_id`, backfilled from the amount for existing rows. A CHECK keeps an unconverted
+- Apply the operation and escrow migrations V5–V7 (#138, #139, #143) before rolling out V8 to shared databases.
+- V8 (M2-71, D28): `payment_transaction.charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source`
+  (`PAYPAL`/`VIETCOMBANK`/`FIXED`) and `fx_quote_id`, backfilled from the amount for existing rows. A CHECK keeps an unconverted
   attempt without a rate and a converted one with a positive rate and its source.
 
 ## Configuration

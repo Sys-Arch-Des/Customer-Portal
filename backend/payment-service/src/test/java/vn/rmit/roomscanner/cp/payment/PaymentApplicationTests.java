@@ -81,7 +81,7 @@ class PaymentApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndThePaymentCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4", "5");
+                String.class)).containsExactly("1", "2", "3", "4", "8");
         assertThat(jdbc.queryForList("SELECT to_regclass('payment_transaction')::text, "
                 + "to_regclass('payment_gateway_event')::text, to_regclass('payment_refund')::text")).singleElement()
                 .satisfies(row -> assertThat(row.values()).doesNotContainNull());

@@ -82,7 +82,7 @@ class BookingApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndBookingCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "3.1", "4");
+                String.class)).containsExactly("1", "2", "3", "3.1", "6");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_active_review", Integer.class)).isZero();
         assertThat(jdbc.queryForList("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' "
                 + "AND table_name IN ('booking_quote', 'booking_order', 'booking_status_history', "

@@ -60,6 +60,9 @@ and V3.1 is missing, default Flyway validation stops startup with
 `Detected resolved migration not applied to database`. Test a migration plan
 for that database before deploying Booking.
 
+Apply V4 and V5 before rolling out V6 (D28) to shared databases. V6 stores the locked
+`fx_rate` and optional PayPal `fx_quote_id` on `booking_order` for PP-04.
+
 ## HTTP-18 · quote and hold
 
 Request: `roomId`, `checkIn`, `checkOut`, `quantity`, `adults`, `children` (default 0) and an optional
