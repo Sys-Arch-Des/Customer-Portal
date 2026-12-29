@@ -7,6 +7,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -18,6 +19,10 @@ import vn.rmit.roomscanner.cp.membership.domain.SuggestionRequest;
 public class SuggestionRepository {
     // A favourite whose suggestions are due and were not requested yet.
     public record DueFavourite(UUID favoriteId, UUID eventId) {
+    }
+
+    // A request that PP just answered, with the customer who saved the favourite. removed: no longer a favourite.
+    public record WaitingRequest(SuggestionRequest request, UUID customerId, boolean removed) {
     }
 
     // How a request ended: PP's reply was used, it was no longer wanted, or PP refused it.
@@ -88,6 +93,37 @@ public class SuggestionRepository {
                         UPDATE suggestion_request SET attempt = attempt + 1, next_attempt_at = ?
                         WHERE correlation_id = ? AND status = 'PENDING'""")
                 .params(utc(nextAttemptAt), correlationId).update();
+    }
+
+    // Empty when CP never sent this request or it has already ended.
+    public Optional<WaitingRequest> lockWaiting(UUID correlationId) {
+        return db.sql("""
+                        SELECT s.correlation_id, s.favorite_id, f.event_id, s.event_version, s.attempt,
+                            f.customer_id, f.removed_at IS NOT NULL AS removed
+                        FROM suggestion_request s
+                        JOIN event_favorite f ON f.favorite_id = s.favorite_id
+                        WHERE s.correlation_id = ? AND s.status = 'PENDING'
+                        FOR UPDATE OF s, f""")
+                .params(correlationId)
+                .query((rs, row) -> new WaitingRequest(request(rs, row), rs.getObject("customer_id", UUID.class),
+                        rs.getBoolean("removed"))).optional();
+    }
+
+    // The customer gets the suggestions now.
+    public void markDelivered(UUID favoriteId, Instant now) {
+        db.sql("UPDATE event_favorite SET notify_status = 'DELIVERED', notified_at = ? WHERE favorite_id = ?")
+                .params(utc(now), favoriteId).update();
+    }
+
+    public void markFailed(UUID favoriteId) {
+        db.sql("UPDATE event_favorite SET notify_status = 'FAILED' WHERE favorite_id = ?")
+                .params(favoriteId).update();
+    }
+
+    // The favourite is due again, so the next run asks PP with the current details.
+    public void reschedule(UUID favoriteId) {
+        db.sql("UPDATE event_favorite SET notify_status = 'SCHEDULED' WHERE favorite_id = ?")
+                .params(favoriteId).update();
     }
 
     // Ends a waiting request. A later reply to it is ignored.
