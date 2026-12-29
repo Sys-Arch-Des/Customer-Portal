@@ -1,0 +1,35 @@
+/* Header bell, notification centre and toast. The toast also appears on pages without `.catalogue`. */
+.stay-header .nt-bell { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-left: auto; border-radius: 6px; }
+.stay-header .nt-bell:hover { background: #f5f5ed; }
+.stay-header .nt-bell[aria-current] { height: 40px; border: 0; background: #f4f0ca; }
+.nt-bell + .stay-account { margin-left: 0; }
+.nt-bell > span { position: absolute; top: 1px; right: 0; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #a33326; color: white; font: 600 11px/18px Inter, sans-serif; text-align: center; }
+
+.nt-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
+.nt-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 14px; border-top: 1px solid var(--bk-rule); }
+.nt-list li > div:first-child { flex: 1 1 320px; }
+.nt-list .nt-unread { background: #fcfae9; }
+.catalogue .nt-list h2 { margin: 0; font: 600 16px/22px Inter, sans-serif; }
+.nt-list h2 span { margin-left: 8px; padding: 2px 7px; border-radius: 10px; background: #f4f0ca; color: #554b10; font-size: 11px; }
+.catalogue .nt-list p { margin: 4px 0; font-size: 15px; }
+.nt-list time { color: var(--muted); font-size: 13px; }
+
+.nt-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: min(360px, calc(100vw - 32px)); }
+.nt-toast { padding: 16px; border: 1px solid #dfe0d9; border-left: 4px solid #bfb21a; border-radius: 6px; background: white; box-shadow: 0 8px 24px rgb(0 0 0 / 16%); color: #171714; font: 14px/20px Inter, sans-serif; overflow-wrap: anywhere; }
+.nt-toast p { margin: 4px 0 8px; color: #5b5a55; }
+.nt-toast div { display: flex; gap: 18px; }
+.nt-toast button { padding: 6px 0; border: 0; background: none; color: inherit; font: 600 14px/20px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
+.nt-toast button:focus-visible { outline: 2px solid #655b00; outline-offset: 3px; }
+
+/* Five links and the bell share one row until the links move to the bottom at 580px. The badge is decoration. */
+@media (min-width: 581px) and (max-width: 660px) {
+  .catalogue .stay-premium { display: none; }
+  .catalogue .stay-header > div, .catalogue .stay-header nav { gap: 6px; }
+  .catalogue .stay-header nav { font-size: 10.5px; }
+  .catalogue .stay-brand { padding-right: 6px; font-size: 14px; }
+  .catalogue .stay-header .nt-bell { width: 32px; }
+  .catalogue .stay-account { padding-inline: 7px; }
+}
+@media (max-width: 580px) {
+  .nt-toast-region { right: 16px; bottom: 72px; }
+}

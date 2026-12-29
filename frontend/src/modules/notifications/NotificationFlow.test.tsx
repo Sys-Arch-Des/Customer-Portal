@@ -1,0 +1,195 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { App } from '../../App';
+
+// Stands in for the STOMP connection of the shared queue listener.
+const queue = vi.hoisted(() => ({ connect: () => {}, message: (_body: string) => {}, stop: vi.fn(), started: 0 }));
+vi.mock('../../shared/realtime/bookingQueue', () => ({
+  listenToBookingQueue: ({ onConnect, onMessage }: { onConnect: () => void; onMessage: (body: string) => void }) => {
+    Object.assign(queue, { connect: onConnect, message: onMessage, started: queue.started + 1 });
+    return queue.stop;
+  },
+}));
+
+const request = vi.fn<typeof fetch>();
+let root: Root;
+let routes: Record<string, () => Response>;
+
+const result = (data: unknown, status = 200) => Response.json({ data }, { status });
+const failure = (status: number) =>
+  Response.json({ error: { code: 'E', message: 'E', retryable: status === 503 } }, { status });
+const item = (id: string, overrides: object = {}) => ({ notificationId: id, type: 'BOOKING_CONFIRMED',
+  sourceType: 'BOOKING', sourceId: 'pp-' + id, title: 'Booking confirmed', message: 'Stay ' + id + ' is confirmed.',
+  isRead: false, createdAt: '2026-12-2' + id + 'T03:00:00Z', ...overrides });
+
+const LIST = 'GET /api/v1/notifications?limit=20';
+const bell = () => document.querySelector('.nt-bell');
+const toast = () => document.querySelector('.nt-toast');
+const rows = () => [...document.querySelectorAll('.nt-list p')].map(node => node.textContent);
+const text = () => document.querySelector('main')?.textContent ?? '';
+const called = (key: string) => request.mock.calls.filter(([url, init]) => (init?.method ?? 'GET') + ' ' + url === key);
+
+async function wait(ms = 0) {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+}
+
+async function press(copy: string, within = 'main') {
+  await act(async () => [...document.querySelectorAll<HTMLElement>(within + ' button, ' + within + ' a')]
+    .find(node => node.textContent === copy)!.click());
+  await wait();
+}
+
+async function push(notification: object | string) {
+  await act(async () => queue.message(typeof notification === 'string' ? notification : JSON.stringify(notification)));
+  await wait();
+}
+
+async function open(path: string) {
+  window.history.replaceState(null, '', path);
+  await act(async () => root.render(<App />));
+  await wait();
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  queue.stop.mockReset();
+  queue.started = 0;
+  routes = {
+    'POST /api/v1/auth/refresh': () => result({ accessToken: 'jwe',
+      accessTokenExpiresAt: new Date(Date.now() + 900_000).toISOString() }),
+    'GET /api/v1/customers/me': () => result({ customerId: 'c-1' }),
+    'GET /api/v1/memberships/me': () => result({ customerId: 'c-1', membership: 'STANDARD', premiumUntil: null }),
+    [LIST]: () => result({ items: [item('2'), item('1', { isRead: true })], nextCursor: null }),
+    'GET /api/v1/bookings?limit=50': () => result({ items: [], nextCursor: null }),
+  };
+  vi.stubGlobal('fetch', request.mockReset().mockImplementation(async (url, init) => {
+    const route = routes[(init?.method ?? 'GET') + ' ' + url];
+    if (!route) throw new Error('Unexpected request ' + url);
+    return route();
+  }));
+  sessionStorage.setItem('cp.refreshToken', 'refresh');
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  document.body.replaceChildren();
+  sessionStorage.clear();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+it('shows a guest no bell and asks for nothing', async () => {
+  sessionStorage.clear();
+  await open('/search');
+  expect(bell()).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  expect(queue.started).toBe(0);
+});
+
+it('counts unread notifications on the bell and marks one as read', async () => {
+  routes['PATCH /api/v1/notifications/2/read'] = () => result(item('2', { isRead: true }));
+  await open('/notifications');
+  expect(bell()?.getAttribute('aria-label')).toBe('Notifications, 1 unread');
+  expect(rows()).toEqual(['Stay 2 is confirmed.', 'Stay 1 is confirmed.']);
+  await press('Mark as read');
+  expect(bell()?.getAttribute('aria-label')).toBe('Notifications');
+  expect(text()).not.toContain('Unread');
+});
+
+it('keeps a notification unread when the server did not save it', async () => {
+  routes['PATCH /api/v1/notifications/2/read'] = () => failure(503);
+  await open('/notifications');
+  await press('Mark as read');
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('We couldn’t mark this notification as read');
+  expect(bell()?.textContent).toBe('1');
+});
+
+it('shows a push as a toast for 8 seconds and keeps it in the inbox', async () => {
+  await open('/notifications');
+  await push(item('3', { title: 'Booking cancelled' }));
+  expect(toast()?.textContent).toContain('Booking cancelled');
+  expect(bell()?.textContent).toBe('2');
+  await wait(7_900);
+  expect(toast()).not.toBeNull();
+  await wait(200);
+  expect(toast()).toBeNull();
+  expect(rows()[0]).toBe('Stay 3 is confirmed.');
+
+  await push(item('3')); // the same notification again
+  expect(rows()).toHaveLength(3);
+});
+
+it('opens the booking of a toast by its PP booking ID', async () => {
+  routes['PATCH /api/v1/notifications/3/read'] = () => result(item('3', { isRead: true }));
+  await open('/notifications');
+  routes['GET /api/v1/bookings?limit=50'] = () => result({ items: [
+    { orderId: 'o-8', bookingId: 'pp-8' }, { orderId: 'o-3', bookingId: 'pp-3' }], nextCursor: null });
+  await push(item('3'));
+  await press('View booking', '.nt-toast');
+  expect(window.location.pathname).toBe('/bookings/o-3');
+  expect(toast()).toBeNull();
+  expect(called('PATCH /api/v1/notifications/3/read')).toHaveLength(1);
+});
+
+it('opens My bookings when the booking cannot be found', async () => {
+  routes['PATCH /api/v1/notifications/2/read'] = () => result(item('2', { isRead: true }));
+  await open('/notifications');
+  await press('View booking');
+  expect(window.location.pathname).toBe('/bookings');
+});
+
+it('reads the inbox again after a reconnect or an unreadable push', async () => {
+  await open('/notifications');
+  routes[LIST] = () => result({ items: [item('4'), item('2')], nextCursor: null });
+  await act(async () => queue.connect());
+  await wait();
+  expect(rows()).toHaveLength(3);
+  expect(toast()).toBeNull();
+  const reads = called(LIST).length;
+  await push('not json');
+  expect(called(LIST)).toHaveLength(reads + 1);
+});
+
+it('loads older notifications', async () => {
+  routes[LIST] = () => result({ items: [item('2')], nextCursor: 'a+b' });
+  routes['GET /api/v1/notifications?limit=20&cursor=a%2Bb'] = () => result({ items: [item('1')], nextCursor: null });
+  await open('/notifications');
+  await press('Show older');
+  expect(rows()).toEqual(['Stay 2 is confirmed.', 'Stay 1 is confirmed.']);
+  expect(text()).not.toContain('Show older');
+});
+
+it('explains an outage and an empty inbox', async () => {
+  routes[LIST] = () => failure(503);
+  await open('/notifications');
+  expect(text()).toContain('We couldn’t load your notifications');
+  routes[LIST] = () => result({ items: [], nextCursor: null });
+  await press('Try again');
+  expect(text()).toContain('No notifications yet');
+  expect(document.querySelector('[role=alert]')).toBeNull();
+});
+
+it('hides the bell and stays offline when the server refuses the account', async () => {
+  routes[LIST] = () => failure(403);
+  await open('/search');
+  expect(bell()).toBeNull();
+  expect(queue.started).toBe(0);
+});
+
+it('keeps one connection across pages and drops everything on sign-out', async () => {
+  routes['POST /api/v1/auth/logout'] = () => new Response(null, { status: 204 });
+  await open('/notifications');
+  await push(item('3'));
+  await press('Find a stay', 'header');
+  expect(toast()).not.toBeNull();
+  expect(queue.started).toBe(1);
+  await press('Sign out', 'header');
+  await press('Sign out', 'main');
+  expect(queue.stop).toHaveBeenCalledOnce();
+  expect(toast()).toBeNull();
+  expect(bell()).toBeNull();
+});
