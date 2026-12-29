@@ -1,118 +1,94 @@
-.profile {
-  display: grid;
-  gap: 24px;
-  color: #172c45;
+/* Profile. Sizes follow the "Profile & notifications" frames (profile, profile-edit, avatar, avatar-error). */
+.catalogue .pf-saved {
+  margin: -9px 0 17px;
+  padding: 12px 15px;
+  border-radius: 6px;
+  background: #eef6ef;
+  color: #28613d;
 }
+.pf-edit { padding-top: 6px; }
+.catalogue .pf-edit .bk-button { min-width: 124px; }
+.pf-aside { display: grid; gap: 17px; justify-items: start; }
 
-.profile__header h1 {
-  margin: 8px 0 0;
-  font-size: clamp(2rem, 5vw, 3rem);
-}
-
-.profile__layout {
-  display: grid;
-  grid-template-columns: 280px 1fr;
-  gap: 40px;
-  align-items: start;
-}
-
-.profile__avatar {
-  display: grid;
-  gap: 12px;
-  justify-items: start;
-}
-
-.profile__avatar img,
-.profile__avatar-empty {
-  width: 160px;
-  height: 160px;
-  border-radius: 50%;
-  object-fit: cover;
-}
-
-.profile__avatar-empty {
+.pf-avatar { display: grid; justify-items: start; }
+.pf-avatar img, .pf-initials { width: 62px; height: 62px; margin-bottom: 5px; border-radius: 50%; object-fit: cover; }
+.pf-initials {
   display: grid;
   place-items: center;
-  background: #e3ebf3;
-  font-size: 3rem;
-  font-weight: 700;
+  background: #ede8b8;
+  color: #554b10;
+  font: 600 20px/24px Inter, sans-serif;
 }
+.pf-avatar strong { font: 600 18px/23px Inter, sans-serif; }
+.pf-avatar small { font-size: 14px; line-height: 19px; }
 
-.profile__upload {
-  cursor: pointer;
-  font-weight: 700;
-  color: #17654f;
-}
-
-.profile__upload input {
-  display: none;
-}
-
-.profile__form {
-  display: grid;
-  gap: 16px;
-  max-width: 480px;
-}
-
-.profile__form label {
+.catalogue .pf-google { padding-top: 10px; border-top: 1px solid var(--bk-rule); font-size: 14px; }
+.pf-form { margin: 17px 0 15px; }
+.pf-fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; max-width: 828px; }
+.pf-name { grid-column: 1 / -1; width: calc(50% - 8px); }
+.catalogue .pf-input {
   display: block;
-  margin-bottom: 4px;
-  font-weight: 600;
-}
-
-.profile__form input,
-.profile__form select {
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #c5d2df;
-  border-radius: 8px;
-  font: inherit;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--bk-rule);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font: 14px/20px Inter, sans-serif;
 }
+.pf-input::placeholder { color: #73726b; opacity: 1; }
+.pf-input[aria-invalid=true] { border-color: var(--bk-red); }
 
-.profile__form input[readonly] {
-  background: #f1f4f7;
+.pf-upload { margin-top: 17px; }
+.pf-upload .bk-field, .pf-upload .bk-problem { max-width: 828px; }
+/* The browser's file input covers the styled field, so clicking, dropping a file and the keyboard keep working. */
+.pf-file {
+  position: relative;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--bk-rule);
+  border-radius: 6px;
+  overflow: hidden;
+  font: 14px/42px Inter, sans-serif;
 }
+.pf-file--error { border-color: var(--bk-red); }
+.pf-file:focus-within { outline: 2px solid #655b00; outline-offset: 3px; }
+.pf-file span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 
-.profile__hint {
-  margin: 0;
-  color: #61738a;
-  font-size: 0.85rem;
+.pf-crop { display: flex; flex-wrap: wrap; align-items: end; gap: 16px 24px; margin-bottom: 17px; }
+.pf-crop > div:last-child { flex: 0 1 240px; }
+.catalogue .pf-crop p { margin-bottom: 12px; font-size: 14px; line-height: 19px; }
+.pf-crop label { display: block; font: 600 13px/18px Inter, sans-serif; }
+.pf-crop input { width: 100%; height: 28px; margin: 0; accent-color: #655b00; }
+.pf-square {
+  position: relative;
+  flex: none;
+  width: 256px;
+  height: 256px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--bk-neutral-bg);
+  cursor: grab;
+  touch-action: none;
 }
-
-.profile__notice {
-  margin: 0;
-  padding: 12px;
-  border: 1px dashed #8aa0b6;
-  border-radius: 8px;
+.pf-square:active { cursor: grabbing; }
+.pf-square img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
+/* The circle shows what stays visible in the round avatar. */
+.pf-square::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 200px rgb(255 255 255 / 45%);
+  pointer-events: none;
 }
+.catalogue .pf-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 14px; }
+.pf-progress progress { accent-color: var(--bk-olive); }
 
-.profile__error {
-  margin: 4px 0 0;
-  color: #b3261e;
-}
-
-.profile__saved {
-  margin: 0;
-  color: #17654f;
-}
-
-.profile__save {
-  justify-self: start;
-  padding: 10px 20px;
-  border: 0;
-  border-radius: 8px;
-  background: #17654f;
-  color: #fff;
-  font-weight: 700;
-}
-
-.profile__save:disabled {
-  opacity: 0.5;
-}
-
-/* Mobile: avatar on top, one field per row (CP-UI-12 responsive notes) */
-@media (max-width: 760px) {
-  .profile__layout {
-    grid-template-columns: 1fr;
-  }
+@media (max-width: 580px) {
+  .pf-fields { grid-template-columns: 1fr; }
+  .pf-name { width: 100%; }
+  .pf-edit .bk-button { width: 100%; }
 }

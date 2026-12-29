@@ -145,6 +145,7 @@ public class AccountMigrationService {
         account.put("phone_number", changes.phoneNumber());
         account.put("country_of_residence", changes.countryOfResidence());
         account.put("birthday", changes.birthday());
+        account.put("display_name", changes.displayName());
         if (!changes.keepPassport()) {
             account.put("passport_ciphertext", changes.passportCiphertext());
         }

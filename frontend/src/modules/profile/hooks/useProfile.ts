@@ -1,115 +1,72 @@
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { profileService, type CustomerProfile, type ProfileUpdate } from '../services/profileService';
-import { checkAvatarFile, validateProfile } from './profileValidation';
+import { validateProfile } from './profileValidation';
 
-export interface ProfileDraft {
-  phone: string;
-  countryOfResidence: string;
-  birthday: string;
-  passportNumber: string;
-}
-
-type AvatarState =
-  | { status: 'idle' }
-  | { status: 'uploading'; percent: number }
-  | { status: 'error'; message: string };
-
-function draftOf(profile: CustomerProfile): ProfileDraft {
-  // HTTP-07 never returns the passport number, so an empty field means "keep the saved one"
-  return { phone: profile.phone, countryOfResidence: profile.countryOfResidence, birthday: profile.birthday, passportNumber: '' };
-}
-
-/* Profile state and service calls for CP-UI-12. The UI only renders what this hook returns. */
+// The signed-in customer's profile (HTTP-07 GET).
 export function useProfile() {
   const [profile, setProfile] = useState<CustomerProfile | null>(null);
-  const [draft, setDraft] = useState<ProfileDraft | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [avatar, setAvatar] = useState<AvatarState>({ status: 'idle' });
-
-  const load = useCallback(async () => {
-    setLoadError(null);
-    try {
-      const loaded = await profileService.get();
-      setProfile(loaded);
-      setDraft(draftOf(loaded));
-    } catch {
-      setLoadError('Could not load your profile. Retry');
-    }
-  }, []);
+  const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let left = false;
+    profileService.get().then(loaded => {
+      if (!left) setProfile(loaded);
+    }).catch(() => {
+      if (!left) setError('We couldn’t load your profile.');
+    });
+    return () => { left = true; };
+  }, [attempt]);
 
-  const edit = useCallback((field: keyof ProfileDraft, value: string) => {
-    setDraft((current) => (current ? { ...current, [field]: value } : current));
-    setSaved(false);
+  const retry = useCallback(() => {
+    setError('');
+    setAttempt(count => count + 1);
   }, []);
+  return { profile, error, retry };
+}
 
-  const changed = Boolean(profile && draft && (
-    draft.phone !== profile.phone
-    || draft.countryOfResidence !== profile.countryOfResidence
-    || draft.birthday !== profile.birthday
-    || draft.passportNumber.trim() !== ''));
-  // CP-UI-12 item 7: the country is the shard key, so a new country moves the account
-  const movesAccount = Boolean(profile && draft && draft.countryOfResidence !== profile.countryOfResidence);
+export type ProfileDraft = Required<ProfileUpdate>;
 
-  const save = useCallback(async () => {
-    if (!draft || saving) return;
+// The edit form. HTTP-07 never returns the passport number, so an empty field keeps the saved one.
+export function useProfileForm(profile: CustomerProfile, onSaved: () => void) {
+  const [draft, setDraft] = useState<ProfileDraft>({
+    displayName: profile.displayName ?? '', phone: profile.phone, countryOfResidence: profile.countryOfResidence,
+    birthday: profile.birthday, passportNumber: '',
+  });
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [problem, setProblem] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const edit = (field: keyof ProfileDraft, value: string) => {
+    setDraft(current => ({ ...current, [field]: value }));
+    setErrors(({ [field]: _fixed, ...others }) => others);
+  };
+
+  async function save() {
+    if (saving) return;
+    const passportNumber = draft.passportNumber.trim();
     const input: ProfileUpdate = {
-      phone: draft.phone.trim(),
-      countryOfResidence: draft.countryOfResidence,
-      birthday: draft.birthday,
-      ...(draft.passportNumber.trim() ? { passportNumber: draft.passportNumber.trim() } : {}),
+      displayName: draft.displayName.trim(), phone: draft.phone.trim(),
+      countryOfResidence: draft.countryOfResidence, birthday: draft.birthday,
+      ...(passportNumber && { passportNumber }),
     };
-    const errors = validateProfile(input);
-    setFieldErrors(errors);
-    setFormError(null);
-    if (Object.keys(errors).length > 0) return;
+    const found = validateProfile(input);
+    setErrors(found);
+    setProblem('');
+    if (Object.keys(found).length > 0) return;
 
     setSaving(true);
     try {
-      const updated = await profileService.update(input);
-      setProfile(updated);
-      setDraft(draftOf(updated));
-      setSaved(true);
+      await profileService.update(input);
+      onSaved();
     } catch (cause) {
-      if (cause instanceof HttpError && cause.error.fieldErrors?.length) {
-        setFieldErrors(Object.fromEntries(cause.error.fieldErrors.map((error) => [error.field, error.message])));
-      } else {
-        setFormError('Could not save your changes. Retry');
-      }
-    } finally {
+      const fields = cause instanceof HttpError ? cause.error.fieldErrors : undefined;
+      if (fields?.length) setErrors(Object.fromEntries(fields.map(({ field, message }) => [field, message])));
+      else setProblem('We couldn’t save your changes. Try again.');
       setSaving(false);
     }
-  }, [draft, saving]);
+  }
 
-  const uploadAvatar = useCallback(async (file: File) => {
-    const problem = checkAvatarFile(file);
-    if (problem) {
-      setAvatar({ status: 'error', message: problem });   // the old avatar stays
-      return;
-    }
-    setAvatar({ status: 'uploading', percent: 0 });
-    try {
-      const signed = await profileService.getAvatarSignature();
-      const uploaded = await profileService.uploadToCloudinary(signed, file,
-        (percent) => setAvatar({ status: 'uploading', percent }));
-      const updated = await profileService.saveAvatar(uploaded);
-      setProfile(updated);
-      setAvatar({ status: 'idle' });
-    } catch {
-      setAvatar({ status: 'error', message: 'Upload failed. Try again' });
-    }
-  }, []);
-
-  return {
-    profile, draft, loadError, load, edit, changed, movesAccount,
-    save, saving, saved, fieldErrors, formError, avatar, uploadAvatar,
-  };
+  return { draft, edit, errors, problem, saving, save };
 }

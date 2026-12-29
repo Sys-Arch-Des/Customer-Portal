@@ -7,7 +7,7 @@ import type { Criteria } from '../criteria';
 import '../../../shared/styles/auth-fonts.css';
 import './catalogue.css';
 
-export function CatalogueLayout({ children, active }: { children: ReactNode; active?: 'membership' }) {
+export function CatalogueLayout({ children, active }: { children: ReactNode; active?: 'membership' | 'profile' }) {
   const { isAuthenticated } = useSession();
   const { pathname } = useLocation();
   const admin = pathname.startsWith('/admin/');

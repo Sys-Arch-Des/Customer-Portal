@@ -8,16 +8,18 @@ export interface CustomerProfile {
   phone: string;
   countryOfResidence: string;
   birthday: string;
+  displayName: string | null;
   passportNumber: string | null;
   avatarUrl: string | null;
   signInMethod: 'LOCAL' | 'GOOGLE';
 }
 
-/** HTTP-07 PATCH. Leave passportNumber out to keep the saved one. */
+/** HTTP-07 PATCH. Leave displayName or passportNumber out to keep the saved one. An empty name removes it. */
 export interface ProfileUpdate {
   phone: string;
   countryOfResidence: string;
   birthday: string;
+  displayName?: string;
   passportNumber?: string;
 }
 
@@ -51,14 +53,14 @@ const CLOUDINARY_UPLOAD = 'https://api.cloudinary.com/';
  * This is the one call that does not use the shared HTTP helper: that helper only reaches our own API,
  * and only XMLHttpRequest reports upload progress.
  */
-function uploadToCloudinary(signed: AvatarUploadSignature, file: File, onProgress: (percent: number) => void) {
+function uploadToCloudinary(signed: AvatarUploadSignature, file: Blob, onProgress: (percent: number) => void) {
   return new Promise<UploadedAvatar>((resolve, reject) => {
     if (!signed.uploadUrl.startsWith(CLOUDINARY_UPLOAD)) {
       reject(new Error('Unexpected upload target'));
       return;
     }
     const form = new FormData();
-    form.append('file', file);
+    form.append('file', file, 'avatar.jpg');
     form.append('api_key', signed.apiKey);
     form.append('timestamp', String(signed.timestamp));
     form.append('signature', signed.signature);

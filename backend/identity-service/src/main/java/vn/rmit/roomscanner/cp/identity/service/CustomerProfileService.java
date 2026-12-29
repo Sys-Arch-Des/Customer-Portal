@@ -83,7 +83,7 @@ public class CustomerProfileService {
         String passport = request.passportNumber();
         boolean keepPassport = passport == null;
         ProfileChanges changes = new ProfileChanges(phone.dialCode(), phone.nationalNumber(), country,
-                request.birthday(), keepPassport, keepPassport ? null : passportCipher.encrypt(passport));
+                request.birthday(), name(request.displayName(), current.displayName()), keepPassport, keepPassport ? null : passportCipher.encrypt(passport));
 
         String oldPhone = current.phoneDialCode() + current.phoneNumber();
         if (targetShardId != route.shardId()) {
@@ -131,6 +131,14 @@ public class CustomerProfileService {
         return accounts.findProfile(shard, userId)
                 .map(CustomerProfileResponse::of)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
+    }
+
+    //null keeps the saved name, a blank one removes it
+    private static String name(String requested, String saved) {
+        if (requested == null) {
+            return saved;
+        }
+        return requested.isBlank() ? null : requested.strip();
     }
 
     private static ApiException phoneInUse() {

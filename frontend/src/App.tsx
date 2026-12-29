@@ -4,7 +4,7 @@ import { useSession } from './state/session/useSession';
 import { HomePage } from './pages/HomePage';
 import { SearchPage, ProviderRoomsPage, RoomDetailPage } from './pages/SearchPages';
 import { MyReviewsPage, ProviderReviewsPage, WriteReviewPage } from './pages/MyReviewsPage';
-import { ProfilePage } from './pages/ProfilePage';
+import { ChangePhotoPage, EditProfilePage, ProfilePage } from './pages/ProfilePage';
 import { QuoteHoldPage, StayDetailsPage, MyBookingsPage, BookingStatusPage } from './pages/BookingPages';
 import { BuyPremiumPage, MembershipPage, PaymentPage } from './pages/MembershipPages';
 import { EventDetailPage, EventsPage, FavouriteEventsPage } from './pages/EventPages';
@@ -44,6 +44,8 @@ export function App() {
             <Route path="/reviews/new" element={<WriteReviewPage />} />
             <Route path="/reviews/me" element={<MyReviewsPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/profile/edit" element={<EditProfilePage />} />
+            <Route path="/profile/photo" element={<ChangePhotoPage />} />
             <Route path="/membership" element={<MembershipPage />} />
             <Route path="/membership/buy" element={<BuyPremiumPage />} />
             <Route path="/events" element={<EventsPage />} />

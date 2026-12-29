@@ -206,8 +206,8 @@ public class UserAccountRepository {
 
     public Optional<CustomerProfile> findProfile(AccountShard shard, UUID userId) {
         return shard.jdbc().sql("""
-                SELECT user_id, email, phone_dial_code, phone_number, country_of_residence, birthday, avatar_url,
-                       auth_provider
+                SELECT user_id, email, phone_dial_code, phone_number, country_of_residence, birthday,
+                       display_name, avatar_url, auth_provider
                 FROM user_account
                 WHERE user_id = :userId AND status = 'ACTIVE'
                 """)
@@ -221,13 +221,14 @@ public class UserAccountRepository {
         var statement = shard.jdbc().sql("""
                 UPDATE user_account
                 SET phone_dial_code = :dialCode, phone_number = :number, country_of_residence = :country,
-                    birthday = :birthday%s, updated_at = now(), version = version + 1
+                    birthday = :birthday, display_name = :displayName%s, updated_at = now(), version = version + 1
                 WHERE user_id = :userId AND status = 'ACTIVE'
                 """.formatted(passportSet))
                 .param("dialCode", changes.phoneDialCode())
                 .param("number", changes.phoneNumber())
                 .param("country", changes.countryOfResidence())
                 .param("birthday", changes.birthday())
+                .param("displayName", changes.displayName(), java.sql.Types.VARCHAR)
                 .param("userId", userId);
         if (!changes.keepPassport()) {
             statement = statement.param("passport", changes.passportCiphertext(), java.sql.Types.BINARY);
