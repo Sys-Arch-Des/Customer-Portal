@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useBookingStatus, type StatusTarget } from '../hooks/useBookingStatus';
 import { Action, ActionLink, Details, Notice } from './BookingParts';
 import { money, party, stayDates, statusLabel } from './format';
+import type { Payment } from '../services/checkoutService';
+import { Converted, rateText } from '../../payments/ui/Converted';
 
 const headlines: Record<string, string> = {
   SUCCEEDED: 'Payment received',
@@ -91,9 +93,26 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
         ['Stay', order ? stayDates(order.checkIn, order.checkOut) : 'Unavailable'],
         ['Rooms', order?.quantity ?? 'Unavailable'],
         ['Guests', order ? party(order.adults, order.children) : 'Unavailable'],
-        ['Payment amount', payment ? money(payment.gatewayAmount) : 'Unavailable'],
+        ['Payment amount', payment ? <PaymentAmount payment={payment} /> : 'Unavailable'],
         ['Order ID', order?.orderId ?? payment?.businessId],
       ]} />
     </div>
   </>;
+}
+
+const CHARGED = ['SUCCEEDED', 'CAPTURED_HELD', 'REFUND_PENDING', 'REFUNDED', 'REFUND_FAILED'];
+
+/**
+ * The stay total in the room currency and, for a converted attempt, the USD PayPal charges at its locked rate
+ * (D28): "1,143,000 VND · Charged US$45.00 · 1 USD = 25,400 VND". "Charged" only once PayPal took the money.
+ */
+function PaymentAmount({ payment }: { payment: Payment }) {
+  const fx = payment.fxQuote;
+  if (fx && payment.baseAmount) {
+    return <>{money(payment.baseAmount)}
+      <span className="money-converted">{CHARGED.includes(payment.status) ? 'Charged' : 'PayPal amount'}{' '}
+        {money(payment.gatewayAmount)} · {rateText({
+        rate: fx.rate, baseCurrency: fx.gatewayCurrency, currency: fx.baseCurrency })}</span></>;
+  }
+  return <>{money(payment.gatewayAmount)}<Converted value={payment.gatewayAmount} /></>;
 }

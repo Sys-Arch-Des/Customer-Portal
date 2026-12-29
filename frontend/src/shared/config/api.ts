@@ -35,6 +35,7 @@ export const API = {
   bookings: '/api/v1/bookings',
   booking: (orderId: string) => '/api/v1/bookings/' + encodeURIComponent(orderId),
   paymentProviders: '/api/v1/payments/providers',
+  exchangeRates: '/api/v1/payments/exchange-rates',
   payment: (id: string) => '/api/v1/payments/' + encodeURIComponent(id),
   bookingQuotes: '/api/v1/booking-quotes',
   bookingQuoteRelease: (quoteId: string) => `/api/v1/booking-quotes/${encodeURIComponent(quoteId)}/release`,

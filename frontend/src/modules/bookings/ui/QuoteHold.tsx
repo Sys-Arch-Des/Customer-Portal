@@ -2,6 +2,8 @@ import type { Quote } from '../services/bookingService';
 import { useQuoteHold } from '../hooks/useQuoteHold';
 import { Action, ActionLink, Details, Notice } from './BookingParts';
 import { holdTime, money, party, roomCount, stayDates } from './format';
+import { useExchangeRate } from '../../payments/hooks/useExchangeRate';
+import { Converted, convert, rateText } from '../../payments/ui/Converted';
 
 interface QuoteHoldProps {
   quote: Quote;
@@ -16,6 +18,10 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
   const { expired, problem, starting, checkout, choose, choosing, providers, paypal, release, released } = useQuoteHold(quote);
   const until = holdTime(quote.expiresAt);
   const member = quote.discountAmount.amount > 0;
+  const rate = useExchangeRate();
+  // PayPal charges USD (D28): a VND quote is converted when PayPal opens, at the rate Payment locks then.
+  const converted = quote.totalAmount.currency === 'USD' ? null : convert(quote.totalAmount, rate);
+  const withTotal = (value: typeof quote.totalAmount) => <>{money(value)}<Converted value={value} /></>;
 
   if (released) {
     return <Notice title="Release requested" role="status" actions={<ActionLink to={searchPath}>Find a stay</ActionLink>}>
@@ -58,14 +64,27 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
           {paypal ? <>
             <fieldset className="bk-options">
               <legend>Payment options</legend>
-              <label><input type="radio" name="provider" value="PAYPAL" defaultChecked />PayPal <strong>{total}</strong></label>
+              <label><input type="radio" name="provider" value="PAYPAL" defaultChecked />
+                <span className="bk-option-name">PayPal<span className="bk-option-note">Pay once in USD</span></span>
+                <span className="bk-option-amount">
+                  <strong>{converted ? '≈ ' + money(converted) : total}</strong>
+                  {converted ? <span className="money-converted">{total}</span> : <Converted value={quote.totalAmount} />}
+                </span>
+              </label>
             </fieldset>
             <Notice title="Amount due with PayPal" actions={
               <Action primary loading={starting} onPress={() => void checkout()}>
                 {starting ? 'Opening PayPal…' : 'Continue to PayPal'}
               </Action>
             }>
-              Pay {total} by {until}. You’ll return here after PayPal to check your payment status.
+              {converted && rate
+                ? <>PayPal charges about {money(converted)} for {total} ({rateText(rate)}). The exact USD amount is
+                  fixed when PayPal opens. Pay by {until}.</>
+                : quote.totalAmount.currency === 'USD'
+                  ? <>Pay {total} by {until}.</>
+                  : <>PayPal charges this {total} total in USD. The exact amount is shown when PayPal opens. Pay
+                    by {until}.</>}
+              {' '}You’ll return here after PayPal to check your payment status.
             </Notice>
           </> : <Notice title="No payment options available" tone="warning" actions={
             <Action onPress={() => void release()} loading={starting}>Release room hold</Action>
@@ -76,7 +95,7 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
         </div>
         <Details title="Your stay" rows={[
           ['Property', providerName], ['Room', roomName], ['Guests', party(quote.adults, quote.children)],
-          ['Rooms', quote.quantity], ['Stay', dates], ['Total for your stay', total],
+          ['Rooms', quote.quantity], ['Stay', dates], ['Total for your stay', withTotal(quote.totalAmount)],
         ]} />
       </div>
     </>;
@@ -94,13 +113,13 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
             ['Stay', dates],
             ['Room subtotal', money(quote.subtotalAmount)],
             ['Premium discount', money(quote.discountAmount, '−')],
-            ['Total with discount', money(quote.totalAmount)],
+            ['Total with discount', withTotal(quote.totalAmount)],
           ]} />
           : <Details title="Your stay" rows={[
             ['Property', providerName],
             ['Room', roomName + ' · ' + party(quote.adults, quote.children)],
             ['Dates', dates],
-            ['Quoted total', money(quote.totalAmount)],
+            ['Quoted total', withTotal(quote.totalAmount)],
           ]} />}
         {problem && <div className="bk-problem" role="alert">{problem}</div>}
         <Notice title={'Room held until ' + until} tone="warning" actions={<>

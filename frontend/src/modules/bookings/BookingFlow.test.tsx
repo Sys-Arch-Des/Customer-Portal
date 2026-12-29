@@ -6,6 +6,7 @@ import { App } from '../../App';
 import { clock } from '../search/criteria';
 import { checkoutRedirect, openPayPal } from './hooks/useQuoteHold';
 import * as updates from './services/bookingUpdates';
+import { forgetExchangeRates } from '../payments/services/exchangeRateService';
 import { holdTime } from './ui/format';
 
 const request = vi.fn<typeof fetch>();
@@ -51,6 +52,7 @@ beforeEach(() => {
     return route(init ?? {});
   }));
   sessionStorage.clear();
+  forgetExchangeRates();
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 
@@ -197,6 +199,36 @@ it('starts checkout once per quote and reuses the Idempotency-Key on retry', asy
   expect(redirect).toHaveBeenCalledWith('https://www.sandbox.paypal.com/checkoutnow?token=T');
 });
 
+it('shows a VND quote with its USD estimate and says PayPal charges USD (D28)', async () => {
+  const vnd = (amount: number) => ({ amount, currency: 'VND' });
+  routes['POST /api/v1/booking-quotes'] = () => result(quote({ membership: 'STANDARD', discountPackageId: null,
+    subtotalAmount: vnd(1_143_000), discountAmount: vnd(0), totalAmount: vnd(1_143_000) }));
+  routes['GET /api/v1/payments/exchange-rates'] = () => result({ baseCurrency: 'USD', currency: 'VND', rate: 25400,
+    source: 'FIXED', expiresAt: null });
+  routes['GET /api/v1/payments/providers'] = () => result({ items: [{ provider: 'PAYPAL', available: true }] });
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+
+  expect(document.querySelector('.bk-details')!.textContent).toContain('Quoted total1,143,000 VND≈ US$45.00');
+  await click(byText('button', 'Continue to checkout'));
+  const option = document.querySelector('.bk-options label')!.textContent;
+  expect(option).toBe('PayPalPay once in USD≈ US$45.001,143,000 VND');
+  expect(document.querySelector('.bk-notice')!.textContent).toContain(
+    'PayPal charges about US$45.00 for 1,143,000 VND (1 USD = 25,400 VND). The exact USD amount is');
+  expect(String(calls('GET', '/api/v1/payments/exchange-rates')[0][0])).toContain('?currency=VND');
+  expect(calls('GET', '/api/v1/payments/exchange-rates')).toHaveLength(1);
+});
+
+it('shows a USD quote alone when the display rate is unavailable', async () => {
+  routes['POST /api/v1/booking-quotes'] = () => result(quote({ membership: 'STANDARD', discountPackageId: null,
+    subtotalAmount: { amount: 4500, currency: 'USD' }, discountAmount: { amount: 0, currency: 'USD' } }));
+  routes['GET /api/v1/payments/exchange-rates'] = () => failure(503, 'SERVICE_UNAVAILABLE');
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+  expect(document.querySelector('.bk-details')!.textContent).toContain('Quoted totalUS$45.00');
+  expect(document.querySelector('.money-converted')).toBeNull();
+});
+
 it('replaces an expired hold with a new-quote prompt', async () => {
   routes['POST /api/v1/booking-quotes'] = () => result(quote({ expiresAt: new Date(Date.now() - 1000).toISOString(),
     holdStatus: 'EXPIRED' }));
@@ -283,6 +315,26 @@ it('ignores PSP query claims, blocks a second payment and re-reads verified stat
   expect(text()).toContain('Payment received');
   expect(text()).toContain('ReservationApproved');
   expect(text()).toContain('Return paymentNot reported');
+});
+
+it('shows the VND total and the USD PayPal charged at the locked rate', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25400, source: 'FIXED', fxQuoteId: null } });
+  await open('/payments/pay-1');
+  expect(text()).toContain('Payment amount1,143,000 VNDCharged US$45.00 · 1 USD = 25,400 VND');
+});
+
+it('does not call an unpaid converted attempt charged', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', failureMessage: 'Cancelled',
+    baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25400, source: 'FIXED', fxQuoteId: null } });
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING', reservationStatus: null,
+    bookingId: null });
+  await open('/payments/pay-1');
+  expect(text()).toContain('Payment amount1,143,000 VNDPayPal amount US$45.00 · 1 USD = 25,400 VND');
+  expect(text()).not.toContain('Charged');
 });
 
 it('shows the verified winner when a guest reopens an old failed PayPal return', async () => {
