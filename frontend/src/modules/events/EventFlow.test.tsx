@@ -195,7 +195,10 @@ it('reports missing fields, then publishes an event with its location', async ()
   expect(document.activeElement?.id).toBe('event-name');
   expect(calls('POST')).toHaveLength(0);
 
+  await fill('event-name', 'F');
+  expect(document.activeElement?.id).toBe('event-name');
   await fill('event-name', 'Fireworks');
+  expect(document.activeElement?.id).toBe('event-name');
   await fill('event-country', 'US');
   await fill('event-city', 'chicago');
   await fill('event-venue', 'Grant Park');

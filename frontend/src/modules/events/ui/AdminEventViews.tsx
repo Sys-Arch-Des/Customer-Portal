@@ -113,14 +113,14 @@ export function EventForm({ event, cities, onSaved }: {
   cities: EventCity[];
   onSaved: (open: boolean) => void;
 }) {
-  const { input, errors, problem, saving, edit, save } = useEventForm(event, onSaved);
+  const { input, errors, invalidSubmit, problem, saving, edit, save } = useEventForm(event, onSaved);
   const [country, setCountry] = useState(event?.country ?? cities[0]?.country ?? '');
   const form = useRef<HTMLFormElement>(null);
 
   // Moves to the first field with an error after a failed save.
   useEffect(() => {
-    if (!saving) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
-  }, [errors, saving]);
+    if (invalidSubmit) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+  }, [invalidSubmit]);
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault();
