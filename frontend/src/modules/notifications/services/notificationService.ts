@@ -1,6 +1,17 @@
 import { API } from '../../../shared/config/api';
 import { http } from '../../../shared/http/httpClient';
 import { listenToBookingQueue } from '../../../shared/realtime/bookingQueue';
+import type { Money } from '../../bookings/services/bookingService';
+
+// One provider that PP suggests for the city of an event.
+export interface SuggestedProvider {
+  providerId: string;
+  name: string;
+  category: string | null;
+  logoUrl: string | null;
+  pricePerNight: Money;
+  overallRating: number | null;
+}
 
 //HTTP-14 item. A push on `/user/queue/booking-updates` has the same shape.
 export interface Notification {
@@ -13,6 +24,10 @@ export interface Notification {
   message: string;
   isRead: boolean;
   createdAt: string;
+  // Only a stay suggestion for a favourite event (`sourceType` EVENT) has these.
+  event?: { name: string; cityName: string; venue: string; startDate: string; endDate: string };
+  suggestedProviders?: SuggestedProvider[];
+  searchLink?: string;
 }
 
 export interface NotificationPage { items: Notification[]; nextCursor: string | null }

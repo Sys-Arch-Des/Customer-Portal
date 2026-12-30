@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
 import type { Notification } from '../services/notificationService';
+import { notificationText } from './StaySuggestions';
 import './notifications.css';
 
 // The live region stays mounted, so screen readers announce a toast when it appears.
@@ -28,7 +29,7 @@ export function NotificationToast({ toast, opening, open, onClose }: {
         <button {...card} className={'nt-toast' + (toast.type === 'BOOKING_CANCELLED' ? ' nt-toast--cancelled' : '')}>
           <span>
             <strong>{toast.title}</strong>
-            <span>{toast.message}</span>
+            <span>{notificationText(toast)}</span>
           </span>
           <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8"
             strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

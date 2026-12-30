@@ -421,3 +421,52 @@ it('keeps one connection across pages and drops everything on sign-out', async (
   expect(toast()).toBeNull();
   expect(bell()).toBeNull();
 });
+
+const suggestion = (overrides: object = {}) => item('4', { type: 'EVENT_SUGGESTIONS', sourceType: 'EVENT',
+  sourceId: 'f-1', title: 'Places to stay for City Festival', message: 'Plain text from the server.',
+  event: { name: 'City Festival', cityName: 'Ho Chi Minh City', venue: 'Nguyen Hue', startDate: '2027-03-20',
+    endDate: '2027-03-21' },
+  suggestedProviders: [
+    { providerId: 'p-1', name: 'Example Hotel', category: 'HOTEL', logoUrl: 'https://example.com/p-1.webp',
+      pricePerNight: { amount: 8500, currency: 'USD' }, overallRating: 4.6 },
+    { providerId: 'p-2', name: 'Example Homestay', category: 'HOMESTAY', logoUrl: null,
+      pricePerNight: { amount: 7000, currency: 'USD' }, overallRating: null }],
+  searchLink: '/search?country=VN&city=hcmc', ...overrides });
+const stays = () => [...document.querySelectorAll('.nt-stays li')];
+
+it('shows the event, two providers and the city search of a stay suggestion', async () => {
+  routes[LIST] = () => result({ items: [suggestion()], nextCursor: null });
+  routes['PATCH /api/v1/notifications/4/read'] = () => result(suggestion({ isRead: true }));
+  await open('/notifications');
+  expect(text()).toContain('Places to stay for City Festival');
+  expect(rows()[0]).toBe('20–21 Mar 2027 · Nguyen Hue, Ho Chi Minh City');
+  expect(stays().map(node => node.querySelector('h4')?.textContent)).toEqual(['Example Hotel', 'Example Homestay']);
+  expect(stays()[0].textContent).toContain('Hotel · 4.6 / 5');
+  expect(stays()[0].textContent).toContain('US$85.00');
+  expect(stays()[0].querySelector('img')?.getAttribute('src')).toBe('https://example.com/p-1.webp');
+  expect(stays()[1].textContent).toContain('Homestay · No reviews yet');
+  expect(stays()[1].querySelector('img')).toBeNull();
+  expect(button('View booking')).toBeUndefined();
+  await press('See all stays in Ho Chi Minh City');
+  expect(window.location.pathname + window.location.search).toBe('/search?country=VN&city=hcmc');
+  expect(called('PATCH /api/v1/notifications/4/read')).toHaveLength(1);
+});
+
+it('replaces a provider logo that does not load', async () => {
+  routes[LIST] = () => result({ items: [suggestion()], nextCursor: null });
+  await open('/notifications');
+  await act(async () => { stays()[0].querySelector('img')!.dispatchEvent(new Event('error')); });
+  expect(stays()[0].querySelector('img')).toBeNull();
+  expect(stays()[0].querySelector('.nt-logo')?.textContent).toBe('E');
+});
+
+it('pushes a stay suggestion as a toast that opens the inbox', async () => {
+  await open('/bookings');
+  await push(suggestion({ suggestedProviders: [] }));
+  expect(toast()?.textContent).toContain('20–21 Mar 2027 · Nguyen Hue, Ho Chi Minh City');
+  await pressToast();
+  expect(window.location.pathname).toBe('/notifications');
+  expect(stays()).toHaveLength(0);
+  expect(text()).toContain('No stays to suggest right now.');
+  expect(text()).toContain('See all stays in Ho Chi Minh City');
+});
