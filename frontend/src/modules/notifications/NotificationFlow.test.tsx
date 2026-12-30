@@ -15,7 +15,7 @@ vi.mock('../../shared/realtime/bookingQueue', () => ({
 
 const request = vi.fn<typeof fetch>();
 let root: Root;
-let routes: Record<string, () => Response>;
+let routes: Record<string, () => Response | Promise<Response>>;
 
 const result = (data: unknown, status = 200) => Response.json({ data }, { status });
 const failure = (status: number) =>
@@ -247,6 +247,41 @@ it('counts unread notifications behind a read first page without showing more ro
   await open('/notifications');
   expect(bell()?.getAttribute('aria-label')).toBe('Notifications, 1 unread');
   expect(rows()).toHaveLength(20);
+});
+
+it('drops an unread flag that another tab cleared below the first known notification', async () => {
+  const all = inbox(20, true);
+  all[19] = nth(1);
+  serve(all);
+  await open('/notifications');
+  expect(bell()?.textContent).toBe('1');
+  serve([nth(21), ...inbox(20, true)]);
+  await reconnect();
+  expect(bell()?.getAttribute('aria-label')).toBe('Notifications, 1 unread');
+  await press('Show older');
+  expect(rows()).toEqual(range(21, 1));
+});
+
+it('keeps a push and a local read that happen while a reconnect reads the inbox', async () => {
+  const all = inbox(21, true);
+  all[20] = nth(1);
+  all[0] = nth(21);
+  serve(all);
+  await open('/notifications');
+  expect(bell()?.textContent).toBe('2');
+  let answer!: (response: Response) => void;
+  const last = LIST + '&cursor=n2';
+  routes[last] = () => new Promise<Response>(resolve => { answer = resolve; });
+  await reconnect();
+  await push(nth(22));
+  routes['PATCH /api/v1/notifications/n21/read'] = () => result(nth(21, true));
+  await act(async () => [...document.querySelectorAll<HTMLElement>('.nt-list li')][1]
+    .querySelectorAll<HTMLElement>('button')[1].click());
+  await wait();
+  await act(async () => answer(result({ items: [nth(1)], nextCursor: null })));
+  await wait();
+  expect(rows()[0]).toBe('Stay 22');
+  expect(bell()?.textContent).toBe('2'); // n22 and n1, not n21
 });
 
 it('stops reading for the count at the 9+ cap', async () => {

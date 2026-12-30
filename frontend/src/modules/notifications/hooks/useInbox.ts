@@ -36,8 +36,8 @@ export function useInbox(customerId: string | undefined) {
   const [failed, setFailed] = useState(false);
   const [readError, setReadError] = useState(false);
   const session = useRef<AbortController | null>(null);
-  // IDs read over HTTP. A push is not one of them, because older notifications may be missing below it.
-  const known = useRef(new Set<string>());
+  // Notifications read over HTTP: ID to isRead. A push is not one of them, because older ones may be missing below it.
+  const known = useRef(new Map<string, boolean>());
 
   const load = useCallback(async (read: (signal: AbortSignal) => Promise<void>) => {
     const signal = session.current?.signal;
@@ -55,34 +55,40 @@ export function useInbox(customerId: string | undefined) {
     setLoading(false);
   }, []);
 
+  const remember = useCallback((items: Notification[]) => items.forEach(({ notificationId, isRead }) =>
+    known.current.set(notificationId, isRead || known.current.get(notificationId) === true)), []);
+
   // Reads from the newest page down to the first known notification, so nothing missed offline is left out.
+  // Goes on to the oldest known unread one, because another tab or device may have read it.
   const refresh = useCallback(() => load(async signal => {
-    const missed: Notification[] = [];
+    const fresh: Notification[] = [];
+    const unchecked = new Set([...known.current].filter(([, isRead]) => !isRead).map(([id]) => id));
     let cursor: string | null = null;
     let overlaps = false;
     do {
       const page = await notificationService.list(cursor, signal);
       if (signal.aborted) return;
-      missed.push(...page.items);
+      fresh.push(...page.items);
       cursor = page.nextCursor;
-      overlaps = page.items.some(item => known.current.has(item.notificationId));
-    } while (cursor && !overlaps && known.current.size > 0);
-    missed.forEach(item => known.current.add(item.notificationId));
+      overlaps ||= page.items.some(item => known.current.has(item.notificationId));
+      page.items.forEach(item => unchecked.delete(item.notificationId));
+    } while (cursor && known.current.size > 0 && (!overlaps || unchecked.size > 0));
+    remember(fresh);
     setInbox(current => ({
-      items: mergeInbox(current.items, missed),
+      items: mergeInbox(current.items, fresh),
       nextCursor: overlaps ? current.nextCursor : cursor,
     }));
-  }), [load]);
+  }), [load, remember]);
 
   const loadOlder = useCallback((cursor: string) => load(async signal => {
     const page = await notificationService.list(cursor, signal);
     if (signal.aborted) return;
-    page.items.forEach(item => known.current.add(item.notificationId));
+    remember(page.items);
     setInbox(current => ({
       items: mergeInbox(current.items, page.items),
       nextCursor: current.nextCursor === cursor ? page.nextCursor : current.nextCursor,
     }));
-  }), [load]);
+  }), [load, remember]);
 
   useEffect(() => {
     if (!customerId) return;
@@ -134,11 +140,13 @@ export function useInbox(customerId: string | undefined) {
     setReadError(false);
     try {
       const read = await notificationService.markRead(notification.notificationId);
-      if (!signal.aborted) setInbox(current => ({ ...current, items: mergeInbox(current.items, [read]) }));
+      if (signal.aborted) return;
+      if (known.current.has(read.notificationId)) remember([read]);
+      setInbox(current => ({ ...current, items: mergeInbox(current.items, [read]) }));
     } catch {
       if (!signal.aborted) setReadError(true);
     }
-  }, []);
+  }, [remember]);
 
   return {
     items: inbox.items.slice(0, rows),
