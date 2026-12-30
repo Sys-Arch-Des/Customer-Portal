@@ -1,6 +1,6 @@
 # Membership and event service
 
-Premium membership (M2-35) and regional events (M2-36) of the Customer Portal. Port 8004, database `membership_db`.
+Premium membership (M2-35), regional events (M2-36) and stay suggestions (M2-44) of the Customer Portal. Port 8004, database `membership_db`.
 
 ## Endpoints
 
@@ -13,6 +13,7 @@ Premium membership (M2-35) and regional events (M2-36) of the Customer Portal. P
 | HTTP-12 | `GET /api/v1/admin/events/cities` | The cities of the event form. |
 | HTTP-13 | `POST`, `DELETE /api/v1/events/{eventId}/favourite` | Active Premium only. `202` with the `favoriteId`, `204` after removal. |
 | CP-04 | `rs.cp.customer.request` / `.response` | `membership.get.request` from PP. `CUSTOMER_NOT_FOUND` for an ID that Identity never announced. |
+| PP-07a | `rs.cp.event.favorite.request` / `.response` | `event.suggestions.request` to PP when a favourite is due. See Stay suggestions. |
 
 HTTP-10 errors: `409 PREMIUM_ALREADY_ACTIVE`, `PAYMENT_ALREADY_SUCCEEDED`, `PAYMENT_ATTEMPT_IN_PROGRESS`;
 `422 PREMIUM_NOT_ON_SALE` and Payment's refusals; `503 PAYMENT_TEMPORARILY_UNAVAILABLE` with `Retry-After`.
@@ -44,13 +45,35 @@ HTTP-11 to HTTP-13 errors: `403 PREMIUM_REQUIRED` for a Standard or expired cust
   new `favoriteId`.
 - `notify_on` is when CP asks PP for stay suggestions: 60 days before the start, or at once when that day has passed.
   This gives the dates of the CP-EVENT-U03 example. It is set when the favourite is saved, so a later edit of the event
-  does not move it. M2-44 sends the request.
+  does not move it.
+
+## Stay suggestions (PP-07a)
+
+1. A job finds due favourites every 2 seconds and sends `event.suggestions.request` through the outbox. The request has
+   the opaque `favoriteId` and the event, never the customer.
+2. Without a reply it is sent again three times, five seconds apart, and then every 15 minutes until PP answers or the
+   event ends. Every resend keeps its `correlationId`. `suggestion_request` stores it, so a restart loses nothing.
+3. `SuggestionReplyListener` has its own consumer group, `rs.cp.membership.event-suggestions`.
+4. Before the customer hears about it, the reply is checked again:
+
+| Situation | Result |
+|---|---|
+| Favourite removed, also when it was saved again | Skipped |
+| Event ended or deleted | Skipped |
+| Event edited after the request | Skipped, PP is asked again with the new details |
+| Premium ended | Skipped, PP is asked again if the customer buys Premium again |
+| Retryable error from PP | The request stays open and is sent again |
+| Final error from PP | The request and the favourite become `FAILED` |
+
+A valid reply becomes `event.suggestions.ready` with at most two providers. PP may return none; the customer then still
+gets the event and the search link.
 
 ## Kafka events
 
 | Topic | Type | Direction |
 |---|---|---|
 | `rs.cp.membership.events` | `membership.status.changed` | Published through the outbox, `ACTIVE` or `EXPIRED`. Notification sends the email. |
+| `rs.cp.membership.events` | `event.suggestions.ready` | Published through the outbox. Notification shows it in the app. |
 | `rs.cp.payment.events` | `payment.attempt.succeeded` | Consumed through the inbox |
 | `rs.cp.identity.events` | `customer.activated` | Consumed through the inbox. One `membership_customer` row per customer. |
 
@@ -61,6 +84,8 @@ HTTP-11 to HTTP-13 errors: `403 PREMIUM_REQUIRED` for a Standard or expired cust
 | `cp.membership.checkout-window` | `30m` | How long one PayPal checkout can be paid |
 | `cp.membership.checkout-timeout` | `12s` | How long HTTP-10 waits for Payment |
 | `cp.membership.expiry-sweep` | `1m` | Pause between expiry runs |
+| `cp.membership.suggestion-sweep` | `2s` | Pause between runs that send PP-07a requests |
+| `cp.membership.suggestion-retry` | `15m` | Pause between sends after four unanswered ones |
 
 The consumer group is `rs.cp.membership`; Machine 4 grants CP groups by the `rs.cp.` prefix.
 

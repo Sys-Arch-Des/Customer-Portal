@@ -63,9 +63,18 @@ WHERE channel = 'EMAIL' AND status = 'FAILED';
 - `ACTIVE` sends `MEMBERSHIP_ACTIVATED_EMAIL` and `EXPIRED` sends `MEMBERSHIP_EXPIRED_EMAIL`. Both use the address
   lookup and retries above.
 
+## Stay suggestions (M2-44)
+
+- Topic `rs.cp.membership.events`, type `event.suggestions.ready`. The Membership listener handles both types, because
+  two listeners of one consumer group would each get only a part of the topic.
+- One in-app notification per `favoriteId`, pushed over the same STOMP queue. There is no email.
+- Its HTTP-14 item also has `eventId`, `favoriteId`, `event`, `suggestedProviders` (at most two) and `searchLink`.
+  Other items leave these fields out.
+- Membership checks the favourite, the event and Premium before it publishes the event.
+
 ## Data
 
-`V2__notification.sql` creates `notification_template`, `notification` and `booking_status_seen`. See page A6 of the
+`V2__notification.sql` creates `notification_template`, `notification` and `booking_status_seen`. `V3_1__event_suggestions.sql` adds the nullable `notification.details` (jsonb) for stay suggestions. See page A6 of the
 [data model](../../docs/data-model/README.md). Set `is_enabled` to false on a template to stop storing new
 notifications of that kind.
 
