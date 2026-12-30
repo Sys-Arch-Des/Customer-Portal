@@ -98,7 +98,8 @@ public class OrderService {
         try {
             checkout = payments.start(new CheckoutRequest(order.orderId(), customer,
                     "booking-" + order.orderId() + "-attempt-1", "BOOKING", order.paymentProvider(),
-                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt()));
+                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt(), order.platformCode(),
+                    order.providerId(), order.checkIn()));
         } catch (PaymentUnavailable unavailable) {
             log.warn("Payment unavailable for order {}: {} ({})", order.orderId(), unavailable.getMessage(),
                     String.valueOf(unavailable.getCause()));

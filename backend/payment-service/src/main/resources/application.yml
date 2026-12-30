@@ -38,12 +38,18 @@ cp:
         purposes: [BOOKING, MEMBERSHIP]
         currencies: [USD]
         countries: [VN, TH]
-        # Only what is implemented: PAY_NOW (M2-19), REFUND and RETURN_PAYOUT for PP-09 (M2-40). AUTHORIZE, CAPTURE
-        # and the escrow RELEASE payout are added with the code that runs them (M2-49).
-        capabilities: [PAY_NOW, REFUND, RETURN_PAYOUT]
+        # PAY_NOW (M2-19), REFUND and RETURN_PAYOUT for PP-09 (M2-40). Escrow (M2-41) also needs AUTHORIZE and
+        # CAPTURE here and cp.payment.escrow.enabled=true; set PAYPAL_CAPABILITIES to
+        # PAY_NOW,REFUND,RETURN_PAYOUT,AUTHORIZE,CAPTURE together with ESCROW_ENABLED. The escrow RELEASE payout
+        # joins with the release card.
+        capabilities: ${PAYPAL_CAPABILITIES:PAY_NOW,REFUND,RETURN_PAYOUT}
         # D23: USD 1.00, to be confirmed in the sandbox.
         minimum-amounts:
           USD: 100
+    # M2-41 escrow capture (ESCROW.md rules 1, 5, 6). Off: every checkout is pay-now.
+    escrow:
+      enabled: ${ESCROW_ENABLED:false}
+      max-days-to-check-in: 150
     # HTTP-28 for a booking reads the stored quote from Booking (Eureka).
     booking:
       base-url: ${BOOKING_SERVICE_URL:http://booking-service}

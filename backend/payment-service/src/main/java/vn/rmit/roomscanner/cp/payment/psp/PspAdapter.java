@@ -11,7 +11,8 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 /**
  * The internal PSP port of contract §5 "External PSP adapter contract". M2-19 implements the pay-now operations
  * ({@code createCheckout}, {@code captureOrPayNow}, {@code query}, {@code verifyCallback}). Refund joined with
- * M2-30, the provider-funded return payout with M2-40; authorize and release join with M2-49.
+ * M2-30, the provider-funded return payout with M2-40, and authorize, capture of an authorization and void with
+ * M2-41 (escrow). Release to the provider joins with the release card.
  *
  * <p>Every call either returns a definitive answer from the PSP or throws {@link PspUnavailable}. A timeout is
  * never turned into a success or a failure.
@@ -137,8 +138,76 @@ public interface PspAdapter {
      */
     boolean verifyWebhook(Map<String, String> headers, String rawBody);
 
+    /** {@code authorize}: open the order with {@code intent=AUTHORIZE} (escrow, M2-41) instead of {@code CAPTURE}. */
     record CheckoutCommand(UUID paymentId, PaymentPurpose purpose, UUID purposeRefId, long amountMinor,
-                           String currency, URI returnUrl, URI cancelUrl) {
+                           String currency, URI returnUrl, URI cancelUrl, boolean authorize) {
+    }
+
+    // ------------------------------------------------------------------ escrow (M2-41)
+
+    /**
+     * Authorizes an approved {@code intent=AUTHORIZE} order. Retrying with the same {@code requestId} returns the first
+     * authorization and never authorizes twice.
+     *
+     * @param sendBefore the POST is sent only if this instant has not passed once the adapter is ready to send
+     * @throws CaptureDeadlinePassed the deadline passed first; nothing was sent by this call
+     * @throws PspUnavailable        no definitive answer; retry with the same {@code requestId}
+     */
+    default AuthorizationResult authorize(String orderReference, String requestId, Instant sendBefore) {
+        throw new PspUnavailable(provider() + " cannot authorize", null);
+    }
+
+    /**
+     * Captures an authorization in full ({@code final_capture}). Retrying with the same {@code requestId} never
+     * captures twice. {@code orderReference} is read when the PSP says the authorization was captured already.
+     *
+     * @throws CaptureDeadlinePassed the deadline passed first; nothing was sent by this call
+     */
+    default CaptureResult captureAuthorization(String orderReference, String authorizationReference,
+                                               String requestId, long amountMinor, String currency,
+                                               Instant sendBefore) {
+        throw new PspUnavailable(provider() + " cannot capture an authorization", null);
+    }
+
+    /**
+     * Voids an authorization that was not captured, so no money can move. {@code CAPTURED} means the PSP refused
+     * because the authorization was captured already.
+     *
+     * @throws PspUnavailable no definitive answer; retry with the same {@code requestId}
+     */
+    default VoidResult voidAuthorization(String authorizationReference, String requestId) {
+        throw new PspUnavailable(provider() + " cannot void", null);
+    }
+
+    /** Reads an authorization ({@code GET /v2/payments/authorizations/{id}}). */
+    default AuthorizationResult queryAuthorization(String authorizationReference) {
+        throw new PspUnavailable(provider() + " cannot read authorizations", null);
+    }
+
+    /** The order's authorization, if the PSP shows one ({@code NOT_APPROVED} when it has none). */
+    default AuthorizationResult findAuthorization(String orderReference) {
+        throw new PspUnavailable(provider() + " cannot read authorizations", null);
+    }
+
+    /**
+     * What the PSP says about an authorization. {@code AUTHORIZED}: it can be captured. {@code PENDING}: not yet.
+     * {@code CAPTURED}: it was captured (read the order for the capture). {@code CLOSED}: voided or expired, nothing can
+     * be captured. {@code FAILED}: denied or refused, nothing was authorized. {@code NOT_APPROVED}: the buyer has not
+     * approved yet, or the order has no authorization.
+     */
+    record AuthorizationResult(Kind kind, String authorizationReference, FailureCause cause, String payerReference) {
+
+        public enum Kind { AUTHORIZED, PENDING, CAPTURED, CLOSED, FAILED, NOT_APPROVED }
+
+        public static AuthorizationResult of(Kind kind, String reference) {
+            return new AuthorizationResult(kind, reference, null, null);
+        }
+    }
+
+    /** {@code VOIDED}: no money can move (voided now, earlier, or expired). {@code CAPTURED}: too late to void. */
+    record VoidResult(Kind kind) {
+
+        public enum Kind { VOIDED, CAPTURED }
     }
 
     record CheckoutSession(String orderReference, URI checkoutUrl) {

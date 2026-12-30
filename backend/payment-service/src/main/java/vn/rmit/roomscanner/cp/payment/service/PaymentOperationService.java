@@ -82,6 +82,8 @@ public class PaymentOperationService {
     public static final String NO_AUTHORIZATION = "NO_AUTHORIZATION";
     public static final String ESCROW_NOT_ENABLED = "ESCROW_NOT_ENABLED";
     public static final String QUERY_NOT_SUPPORTED = "QUERY_NOT_SUPPORTED";
+    /** M2-41: a RETURN_PAYOUT for an escrow capture; PP sends REFUND of the capture instead. */
+    public static final String ESCROW_REFUND_ONLY = "ESCROW_REFUND_ONLY";
 
     private static final Logger log = LoggerFactory.getLogger(PaymentOperationService.class);
     private static final Pattern OPERATION_ID = Pattern.compile("[A-Za-z0-9._:-]{1,120}");
@@ -428,9 +430,16 @@ public class PaymentOperationService {
         if (operation.amountMinor() <= 0 || operation.amountMinor() > captured) {
             return Check.stop(Outcome.finish(Status.FAILED, null, AMOUNT_EXCEEDS_CAPTURE));
         }
+        if (payment.escrow() && capability != Capability.REFUND) {
+            // Escrow funds stay in the platform account until released: they go back by REFUND of the capture,
+            // never by a payout from the provider's account (ESCROW.md rule 4, M2-41). This also holds after a
+            // refused refund (REFUND_FAILED), because the funds are still held.
+            return Check.stop(Outcome.finish(Status.UNSUPPORTED, null, ESCROW_REFUND_ONLY));
+        }
         // REFUND_FAILED: an earlier full refund (M2-30 or PP-09) was refused by PayPal, so no money went back and
         // PP may still return it under a new operationId. A FAILED payment_refund row likewise returned nothing.
         boolean returnable = payment.status() == PaymentStatus.SUCCEEDED
+                || payment.status() == PaymentStatus.CAPTURED_HELD
                 || payment.status() == PaymentStatus.REFUND_FAILED;
         boolean rejectionRefund = refunds.lockByPayment(payment.paymentId())
                 .filter(refund -> refund.status() != RefundRepository.Status.FAILED).isPresent();
@@ -448,8 +457,8 @@ public class PaymentOperationService {
 
     /**
      * REFUND of the winning capture, in full or in part. A full refund moves the payment
-     * {@code SUCCEEDED → REFUND_PENDING → REFUNDED | REFUND_FAILED}; a partial one leaves the payment
-     * {@code SUCCEEDED} and is tracked on the operation only.
+     * {@code SUCCEEDED | CAPTURED_HELD → REFUND_PENDING → REFUNDED | REFUND_FAILED}; a partial one leaves the payment
+     * {@code SUCCEEDED} or {@code CAPTURED_HELD} and is tracked on the operation only.
      */
     private Outcome refund(OperationRecord operation) {
         Check check = transaction.execute(status -> {

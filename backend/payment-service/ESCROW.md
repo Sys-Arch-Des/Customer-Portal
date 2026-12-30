@@ -2,6 +2,11 @@
 
 Status: **CP proposal for Team 13**, 16 Dec 2026, revised 17 Dec after review. The rules below become binding once Team 13
 accepts them and both API contracts are updated (see [Contract changes](#contract-changes)).
+
+Implementation: rules 1, 5 and 6 are implemented in Payment and Booking by M2-41
+([#65](https://github.com/Sys-Arch-Des/Customer-Portal/issues/65)), behind `cp.payment.escrow.enabled` (off by
+default); see the [payment README](README.md#escrow-capture-m2-41). Rule 2 (release), rule 3 (`PAYOUT`) and the refund
+guard and deadline of rule 4 are not implemented yet; a refund of a held capture already works.
 Refs [#51](https://github.com/Sys-Arch-Des/Customer-Portal/issues/51).
 
 Sources: CP SRS v1.2 CP-MONEY-U04, PP SRS v1.2 PP-MONEY-U01 and PP-MONEY-M02, CP contract v0.6

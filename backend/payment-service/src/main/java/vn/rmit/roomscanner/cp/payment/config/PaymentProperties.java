@@ -25,6 +25,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
+ * @param escrow           when a booking checkout authorizes and captures into escrow instead of paying now (M2-41)
  * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
  *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
  */
@@ -38,7 +39,20 @@ public record PaymentProperties(
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking,
-        @DefaultValue Price premiumPrice) {
+        @DefaultValue Price premiumPrice,
+        @DefaultValue Escrow escrow) {
+
+    /**
+     * Escrow capture (M2-41, ESCROW.md rules 1 and 6). Off by default: every checkout stays pay-now. When on, a booking
+     * uses escrow only if the provider entry also lists {@code AUTHORIZE} and {@code CAPTURE}, the provider has an
+     * {@code ACTIVE RELEASE_PAYEE} account, and check-in is at most {@code maxDaysToCheckIn} days away.
+     *
+     * @param enabled          {@code cp.payment.escrow.enabled}
+     * @param maxDaysToCheckIn {@code cp.payment.escrow.max-days-to-check-in}: 150 keeps a cancellation refund inside
+     *                         PayPal's 180-day refund window (ESCROW.md rule 4)
+     */
+    public record Escrow(@DefaultValue("false") boolean enabled, @DefaultValue("150") int maxDaysToCheckIn) {
+    }
 
     /** An amount in minor units and its ISO 4217 currency. */
     public record Price(@DefaultValue("10000") long amount, @DefaultValue("USD") String currency) {

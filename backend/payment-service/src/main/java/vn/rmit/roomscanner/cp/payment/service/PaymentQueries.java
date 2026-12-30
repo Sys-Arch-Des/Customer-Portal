@@ -100,10 +100,14 @@ public class PaymentQueries {
         Money base = new Money(payment.amountMinor(), payment.currency());
         Money gateway = payment.gatewayAmountMinor() == null ? base
                 : new Money(payment.gatewayAmountMinor(), payment.gatewayCurrency());
+        // Only while PayPal still waits for the buyer: not once CP asked to authorize or capture (escrow, M2-41).
         boolean waiting = payment.status() == PaymentStatus.PAYER_ACTION_REQUIRED
-                && payment.captureRequestedAt() == null;
+                && payment.captureRequestedAt() == null && payment.authorizeRequestedAt() == null
+                && payment.pspAuthorizationReference() == null;
+        // status is the §1.4 value as stored: CAPTURED_HELD for an escrow capture ("Paid, held until the provider
+        // confirms", ESCROW.md rule 5), SUCCEEDED for pay-now.
         return new PaymentView(payment.paymentId(), payment.purpose().name(), payment.purposeRefId(),
-                payment.gateway(), payment.status().name(), base, gateway, null, payment.capturedAt(),
+                payment.gateway(), payment.status().name(), base, gateway, payment.authorizedAt(), payment.capturedAt(),
                 payment.failureCode(), payment.failureMessage(), waiting ? payment.checkoutUrl() : null,
                 payment.payBy());
     }

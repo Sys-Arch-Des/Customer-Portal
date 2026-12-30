@@ -32,6 +32,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -298,6 +301,8 @@ class PaidBookingFlowTests {
         assertThat(sent.path("branchId").asText()).isEqualTo("br-1");
         assertThat(sent.path("membership").asText()).isEqualTo("PREMIUM");
         assertThat(sent.path("paymentStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).as("pay-now (M2-41 column)").isEqualTo("SUCCEEDED");
         assertThat(sent.path("cpPaymentId").asText()).isEqualTo(order.paymentId());
         assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
         assertThat(sent.path("merchantReference").asText()).isEqualTo(order.id());
@@ -339,6 +344,35 @@ class PaidBookingFlowTests {
         assertThat(jdbc.queryForObject("SELECT last_pp_outcome_version FROM booking_order WHERE booking_id = ?::uuid",
                 Long.class, order.id())).isEqualTo(3);
         assertThat(STUBS.refunds).isEmpty();
+    }
+
+    @Test
+    void anEscrowWinnerSendsPp04WithItsHeldPaymentStatus() throws Exception {
+        // M2-41, contract §8.5 R7: Payment captured into escrow, so PP-04 carries CAPTURED_HELD, not SUCCEEDED.
+        Order order = paidOrder();
+        pay(order, "CAPTURED_HELD");
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+
+        JsonNode sent = requests(order, "booking.create.request").getFirst().payload();
+        assertThat(sent.path("paymentStatus").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
+        assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).isEqualTo("CAPTURED_HELD");
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "PAYMENT_PENDING")
+    void aWinnerWithoutAPaidStatusIsConsumedButNeverSubmitted(String paymentStatus) throws Exception {
+        Order order = paidOrder();
+        String messageId = pay(order, paymentStatus);
+        waitUntil(() -> jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM inbox_message
+                    WHERE consumer = 'booking-service.payment-events' AND message_id = ?)
+                """, Boolean.class, messageId), "invalid payment event consumed");
+        assertThat(status(order)).isEqualTo("PAYMENT_PENDING");
+        assertThat(requests(order, "booking.create.request")).isEmpty();
     }
 
     @Test
@@ -567,16 +601,23 @@ class PaidBookingFlowTests {
                 checkout.path("cpPaymentId").asText());
     }
 
-    /** Payment's {@code payment.attempt.succeeded} for the order's attempt. */
+    /** Payment's {@code payment.attempt.succeeded} for the order's attempt (pay-now). */
     private void pay(Order order) throws Exception {
+        pay(order, "SUCCEEDED");
+    }
+
+    /** The same with Payment's status: {@code SUCCEEDED} (pay-now) or {@code CAPTURED_HELD} (escrow, M2-41). */
+    private String pay(Order order, String paymentStatus) throws Exception {
         ObjectNode payload = json.createObjectNode().put("paymentId", order.paymentId()).put("purpose", "BOOKING")
                 .put("purposeRefId", order.id()).put("customerId", order.customer()).put("paymentProvider", "PAYPAL")
-                .put("paymentStatus", "SUCCEEDED").put("captureReference", "CAP-" + order.id())
+                .put("paymentStatus", paymentStatus).put("captureReference", "CAP-" + order.id())
                 .put("merchantReference", order.id()).put("paidAt", "2027-01-05T03:03:58Z");
         payload.set("amount", money(4500));
         payload.set("gatewayAmount", money(4500));
-        kafka.send(PAYMENT_EVENTS, order.id(), codec.encode(KafkaEnvelope.event("payment.attempt.succeeded",
-                order.id(), payload))).get(10, TimeUnit.SECONDS);
+        if (paymentStatus == null) payload.remove("paymentStatus");
+        var event = KafkaEnvelope.event("payment.attempt.succeeded", order.id(), payload);
+        kafka.send(PAYMENT_EVENTS, order.id(), codec.encode(event)).get(10, TimeUnit.SECONDS);
+        return event.messageId();
     }
 
     /** CP-01 {@code booking.outcome.changed}. */

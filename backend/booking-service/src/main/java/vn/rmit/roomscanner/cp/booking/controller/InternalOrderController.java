@@ -28,9 +28,12 @@ public class InternalOrderController {
     /**
      * {@code status} is the CP order status; {@code closed} is true when Payment refused the first checkout and
      * the hold was released (decision B1). {@code holdStatus} and {@code expiresAt} are CP's view of PP's hold.
+     * {@code platformCode}, {@code providerId} and {@code checkIn} (M2-41, additive) let Payment choose escrow for
+     * an order without an earlier attempt.
      */
     public record OrderPayment(UUID orderId, String quoteId, String status, boolean closed, String holdStatus,
-                               Instant expiresAt, Money totalAmount, String paymentProvider) {
+                               Instant expiresAt, Money totalAmount, String paymentProvider, String platformCode,
+                               String providerId, java.time.LocalDate checkIn) {
     }
 
     /**
@@ -88,6 +91,7 @@ public class InternalOrderController {
                         "We couldn't find this booking."));
         String holdStatus = quotes.findByQuoteId(order.quoteId()).map(quote -> quote.status().name()).orElse(null);
         return new OrderPayment(order.orderId(), order.quoteId(), order.status().name(), order.closed(), holdStatus,
-                order.quoteExpiresAt(), new Money(order.totalMinor(), order.currency()), order.paymentProvider());
+                order.quoteExpiresAt(), new Money(order.totalMinor(), order.currency()), order.paymentProvider(),
+                order.platformCode(), order.providerId(), order.checkIn());
     }
 }
