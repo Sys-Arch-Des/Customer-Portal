@@ -41,6 +41,9 @@ async function press(copy: string, within = 'main') {
   await wait();
 }
 
+const button = (copy: string) => [...document.querySelectorAll<HTMLButtonElement>('main button')]
+  .find(node => node.textContent === copy);
+
 // The whole toast is one button.
 async function pressToast() {
   await act(async () => toast()!.click());
@@ -141,19 +144,27 @@ it('opens the booking of a toast by its PP booking ID', async () => {
   expect(called('PATCH /api/v1/notifications/3/read')).toHaveLength(1);
 });
 
-it('keeps a newer toast while the booking of an older one is still being looked up', async () => {
-  const read = (id: string) => () => result(item(id, { isRead: true }));
-  Object.assign(routes, { 'PATCH /api/v1/notifications/3/read': read('3'), 'PATCH /api/v1/notifications/4/read': read('4') });
-  await open('/notifications');
+// Holds every booking lookup, and answers them one at a time.
+function holdLookups() {
+  for (const id of ['2', '3', '4']) {
+    routes['PATCH /api/v1/notifications/' + id + '/read'] = () => result(item(id, { isRead: true }));
+  }
   const answers: ((response: Response) => void)[] = [];
   routes['GET /api/v1/bookings?limit=50'] = () => new Promise<Response>(resolve => { answers.push(resolve); });
-  const bookings = () => result({ items: [
-    { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
+  const items = ['2', '3', '4'].map(id => ({ orderId: 'o-' + id, bookingId: 'pp-' + id }));
+  return async (lookup: number) => {
+    await act(async () => answers[lookup](result({ items, nextCursor: null })));
+    await wait();
+  };
+}
+
+it('keeps a newer toast while the booking of an older one is still being looked up', async () => {
+  const answer = holdLookups();
+  await open('/notifications');
   await push(item('3'));
   await pressToast();
   await push(item('4'));
-  await act(async () => answers[0](bookings()));
-  await wait();
+  await answer(0);
   expect(window.location.pathname).toBe('/bookings/o-3');
   expect(toast()?.textContent).toContain('Stay 4 is confirmed.');
   await wait(7_900);
@@ -162,26 +173,53 @@ it('keeps a newer toast while the booking of an older one is still being looked 
   expect(toast()).toBeNull();
 });
 
-it('opens the booking that was chosen last when two lookups overlap', async () => {
-  const read = (id: string) => () => result(item(id, { isRead: true }));
-  Object.assign(routes, { 'PATCH /api/v1/notifications/3/read': read('3'), 'PATCH /api/v1/notifications/4/read': read('4') });
+const pressRow = (id: string) => async () => {
+  const row = rows().indexOf('Stay ' + id + ' is confirmed.') + 1;
+  await press('View booking', '.nt-list li:nth-child(' + row + ')');
+};
+
+it.each([
+  ['toast, then a newer toast', pressToast, '3', pressToast, '4'],
+  ['inbox, then toast', pressRow('2'), '2', pressToast, '4'],
+  ['toast, then inbox', pressToast, '3', pressRow('2'), '2'],
+])('opens the booking that was chosen last: %s', async (_, first, firstId, second, lastId) => {
+  for (const order of [[0, 1], [1, 0]]) {
+    const answer = holdLookups();
+    await open('/notifications');
+    if (firstId === '3') await push(item('3'));
+    await first();
+    await push(item('4'));
+    await second();
+    await answer(order[0]);
+    if (order[0] === 0) expect(window.location.pathname).toBe('/notifications');
+    await answer(order[1]);
+    expect(window.location.pathname).toBe('/bookings/o-' + lastId);
+    act(() => root.unmount());
+    root = createRoot(document.body.appendChild(document.createElement('div')));
+    sessionStorage.setItem('cp.refreshToken', 'refresh');
+  }
+});
+
+it('shows one choice as loading in both the inbox and the toast', async () => {
+  const answer = holdLookups();
   await open('/notifications');
-  const answers: ((response: Response) => void)[] = [];
-  routes['GET /api/v1/bookings?limit=50'] = () => new Promise<Response>(resolve => { answers.push(resolve); });
-  const bookings = () => result({ items: [
-    { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
   await push(item('3'));
-  await pressToast();
-  await push(item('4'));
-  await pressToast();
-  expect(answers).toHaveLength(2);
-  await act(async () => answers[0](bookings()));
+  await pressRow('3')();
+  expect(toast()?.disabled).toBe(true);
+  await answer(0);
+  expect(window.location.pathname).toBe('/bookings/o-3');
+});
+
+it('forgets a lookup when the customer leaves the page, also after coming back', async () => {
+  const answer = holdLookups();
+  await open('/notifications');
+  await pressRow('2')();
+  await press('Find a stay', 'header');
+  await act(async () => document.querySelector<HTMLElement>('.nt-bell')!.click());
   await wait();
+  expect(button('View booking')?.disabled).toBe(false);
+  await answer(0);
   expect(window.location.pathname).toBe('/notifications');
-  await act(async () => answers[1](bookings()));
-  await wait();
-  expect(window.location.pathname).toBe('/bookings/o-4');
-  expect(toast()).toBeNull();
 });
 
 it('shows three placeholder rows until the inbox is loaded', async () => {

@@ -1,7 +1,5 @@
 import { Action, ActionLink, Notice } from '../../bookings/ui/BookingParts';
-import type { InboxValue } from '../hooks/useInbox';
-import { useNotifications } from '../hooks/useNotifications';
-import { useOpenBooking } from '../hooks/useOpenBooking';
+import { useNotifications, type NotificationsValue } from '../hooks/useNotifications';
 import type { Notification } from '../services/notificationService';
 import './notifications.css';
 
@@ -28,9 +26,8 @@ export function NotificationCentre() {
   );
 }
 
-function Inbox({ inbox }: { inbox: InboxValue }) {
-  const { items, loaded, loading, failed, readError, hasMore, markRead, refresh, showOlder } = inbox;
-  const { opening, open } = useOpenBooking(markRead);
+function Inbox({ inbox }: { inbox: NotificationsValue }) {
+  const { items, loaded, loading, failed, readError, hasMore, opening, open, markRead, refresh, showOlder } = inbox;
   return (
     <div className="bk-single bk-single--wide">
       {failed && <Notice title="Could not load notifications" tone="danger" role="alert"

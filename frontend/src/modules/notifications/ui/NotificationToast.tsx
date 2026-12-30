@@ -1,17 +1,16 @@
 import { useNavigate } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
-import { useOpenBooking } from '../hooks/useOpenBooking';
 import type { Notification } from '../services/notificationService';
 import './notifications.css';
 
 // The live region stays mounted, so screen readers announce a toast when it appears.
-export function NotificationToast({ toast, markRead, onClose }: {
+export function NotificationToast({ toast, opening, open, onClose }: {
   toast: Notification | null;
-  markRead: (notification: Notification) => Promise<void>;
+  opening: string;
+  open: (notification: Notification) => Promise<void>;
   onClose: (id: string) => void;
 }) {
   const navigate = useNavigate();
-  const { opening, open } = useOpenBooking(markRead);
   const card = useButton({
     loading: Boolean(toast) && opening === toast?.notificationId,
     onPress: () => { if (toast) void follow(toast); },
