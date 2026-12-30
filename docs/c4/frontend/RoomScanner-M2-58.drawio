@@ -1,0 +1,554 @@
+<mxfile host="app.diagrams.net" pages="3" compressed="false">
+  <diagram id="FE-1" name="FE-1 · Frontend container">
+    <mxGraphModel grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1840" pageHeight="1380" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="FE-1-0" />
+        <mxCell id="FE-1-1" parent="FE-1-0" value="Boundaries" />
+        <mxCell id="FE-1-2" parent="FE-1-0" value="Components and connectors" />
+        <mxCell id="FE-1-title" vertex="1" parent="FE-1-2" value="RoomScanner Customer Portal - Frontend Container Diagram" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontStyle=1;fontColor=#1c3029;fontSize=24;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="11" width="1804" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-sub" vertex="1" parent="FE-1-2" value="C4 Level 2 · React SPA, API Gateway and the systems the browser talks to" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontColor=#65499a;fontSize=17;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="45" width="1550" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-ref" vertex="1" parent="FE-1-2" value="M2-58  ·  7c7a3b1" style="text;strokeColor=none;fillColor=none;align=right;spacing=0;fontColor=#526658;fontSize=14;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1590" y="45" width="230" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-boundary6" vertex="1" parent="FE-1-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;CUSTOMER PORTAL (CP)&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;Software system boundary&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#fafbf6;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="14" y="240" width="1412" height="1108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-user" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:white&quot;&gt;&lt;b&gt;Customer / Guest / Admin&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:white&quot;&gt;[Person]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:white&quot;&gt;Uses the portal in a browser&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=76;spacing=0;align=center;verticalAlign=middle;strokeColor=#254437;fillColor=#305548;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="582" y="96" width="316" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-spa" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Frontend SPA&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · React + TypeScript · Browser]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Account, search, booking, reviews, membership and events&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Feature UI → hooks → services → shared HTTP client&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;SessionProvider keeps the access JWE in memory.&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Headless controls supply input behaviour and accessibility.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#79a14f;fillColor=#dfeccf;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="450" y="310" width="580" height="176" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-9" edge="1" parent="FE-1-2" source="FE-1-node-user" target="FE-1-node-spa" value="Uses the portal&lt;br&gt;[Browser]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-note10" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#372b57&quot;&gt;&lt;b&gt;Live booking updates&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;STOMP CONNECT uses the current access JWE.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;A push on /user/queue/booking-updates or&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;a reconnect triggers fresh HTTP reads.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Payment sends a 303 to /payments/:paymentId.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;HTTP-29 checks booking or Premium status.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#f4f0fb;strokeColor=#b69be6;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="38" y="312" width="365" height="153" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-session" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Session store&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Browser · sessionStorage]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Refresh token, one-time OAuth state&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;and separate idempotency keys&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="46" y="547" width="350" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-12" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-session" value="Reads / writes" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.062068966;exitY=1;exitPerimeter=0;entryX=1;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="-0.34299517" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="486" y="603" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-node-web" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Frontend web server&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Nginx · Machine 3]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Serves the bundle and proxies API traffic&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="544" y="584" width="392" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-14" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-web" value="Loads SPA and calls /api/&lt;br&gt;[HTTP, JSON]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.33103448;exitY=1;exitPerimeter=0;entryX=0.25;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-15" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-web" value="Live updates on /ws&lt;br&gt;[WebSocket, STOMP]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#68519a;strokeWidth=2;fontColor=#432f79;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.67931034;exitY=1;exitPerimeter=0;entryX=0.76530612;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-gateway" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;API Gateway&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Cloud Gateway]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Validates protected calls and routes requests via Eureka. Payment callbacks go to Payment.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="294" y="786" width="838" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-17" edge="1" parent="FE-1-2" source="FE-1-node-web" target="FE-1-node-gateway" value="Forwards REST calls" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.25;exitY=1;exitPerimeter=0;entryX=0.41527446;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-18" edge="1" parent="FE-1-2" source="FE-1-node-web" target="FE-1-node-gateway" value="Upgrades /ws" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#68519a;strokeWidth=2;fontColor=#432f79;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.76530612;exitY=1;exitPerimeter=0;entryX=0.65632458;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-google" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Google Sign-In&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[External system]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Optional sign-in and browser callback&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#acbbb2;fillColor=#ecefed;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="46" y="96" width="310" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-cdn" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Cloudinary&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[External system]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Signed avatar uploads and image delivery&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#acbbb2;fillColor=#ecefed;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1510" y="434" width="310" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-paypal" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;PayPal Checkout&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[External system · Sandbox]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Hosted checkout and payment verification&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#acbbb2;fillColor=#ecefed;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1510" y="666" width="310" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-pp" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Provider Portal&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Partner system · Squad 7]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Rooms, outcomes and rating queries&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#acbbb2;fillColor=#ecefed;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1510" y="1080" width="310" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-23" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-google" value="Google sign-in and return&lt;br&gt;[HTTPS, browser]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0;exitY=0.17613636;exitPerimeter=0;entryX=1;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0.07368421" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="426" y="341" />
+              <mxPoint x="426" y="150" />
+            </Array>
+            <mxPoint x="39" y="0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-link-24" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-cdn" value="Uploads and displays avatars&lt;br&gt;[HTTPS]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=1;exitY=0.48863636;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="-0.024862479" relative="1" as="geometry">
+            <mxPoint x="-0.03" y="0.17" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-link-25" edge="1" parent="FE-1-2" source="FE-1-node-spa" target="FE-1-node-paypal" value="Opens hosted checkout&lt;br&gt;[HTTPS, browser]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.80681818;exitPerimeter=0;entryX=0;entryY=0.25892857;entryPerimeter=0;">
+          <mxGeometry x="-0.025776562" relative="1" as="geometry">
+            <mxPoint x="0.19" y="-0.37" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-link-26" edge="1" parent="FE-1-2" source="FE-1-node-paypal" target="FE-1-node-gateway" value="Webhook&lt;br&gt;[HTTPS, server]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#f08400;strokeWidth=2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.75;exitPerimeter=0;entryX=1;entryY=0.44444444;entryPerimeter=0;dashed=1;dashPattern=5.5 3.5;">
+          <mxGeometry x="-0.26406926" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1230" y="750" />
+              <mxPoint x="1230" y="834" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-node-notify" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Notification&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Booking updates&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;STOMP over /ws&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="36" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-28" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-notify" value="Relays /ws" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#68519a;strokeWidth=2;fontColor=#432f79;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.054892601;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="-0.023569024" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="340" y="940" />
+              <mxPoint x="143" y="940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-node-search" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Search &amp;amp; Catalogue&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Providers and rooms&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-15–17&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="266" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-30" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-search" value="REST" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.094272076;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-booking" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Booking&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Quotes and orders&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-18–22, 31&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="496" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-32" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-booking" value="REST" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.36873508;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-rating" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Rating&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Reviews and presets&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-23–27&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="726" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-34" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-rating" value="REST" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.64319809;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-identity" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Identity&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Auth and profile&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Avatar signatures&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="46" y="786" width="200" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-36" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-identity" value="REST" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.5;exitPerimeter=0;entryX=1;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-payment" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Payment&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Options, status, retry&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-28–30&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1186" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-38" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-payment" value="REST + callbacks" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.96181384;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="-0.030716724" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1100" y="940" />
+              <mxPoint x="1293" y="940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-link-39" edge="1" parent="FE-1-2" source="FE-1-node-payment" target="FE-1-node-paypal" value="Create, capture, query&lt;br&gt;[HTTPS]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.48214286;exitPerimeter=0;entryX=0;entryY=0.89285714;entryPerimeter=0;">
+          <mxGeometry x="0.081632653" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1468" y="1048" />
+              <mxPoint x="1468" y="766" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-node-kafka" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Squad messaging&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Kafka · Machine 4]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Search PP-01–03, booking requests and outcomes, ratings CP-02/03 and membership CP-04&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#c0afe4;fillColor=#f1eef8;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="266" y="1200" width="838" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-41" edge="1" parent="FE-1-2" source="FE-1-node-search" target="FE-1-node-kafka" value="Catalogue" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.12768496;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-42" edge="1" parent="FE-1-2" source="FE-1-node-booking" target="FE-1-node-kafka" value="Bookings" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.40214797;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-43" edge="1" parent="FE-1-2" source="FE-1-node-rating" target="FE-1-node-kafka" value="Ratings" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.67661098;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-44" edge="1" parent="FE-1-2" source="FE-1-node-kafka" target="FE-1-node-pp" value="Requests, replies and outcomes&lt;br&gt;[Kafka]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.64285714;entryPerimeter=0;">
+          <mxGeometry x="0.29133858" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1118" y="1254" />
+              <mxPoint x="1118" y="1152" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-node-adapters" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Shared PMS adapters&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Planned · #61, #67, #73]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Search, Booking and Rating&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#b78129;fillColor=#fffdf6;strokeWidth=1.2;dashed=1;dashPattern=6 4;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1132" y="1200" width="268" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-pms" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Shared PMS&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Planned · Machine 5]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Cross-squad room exchange&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#b78129;fillColor=#fffdf6;strokeWidth=1.2;dashed=1;dashPattern=6 4;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1510" y="1232" width="310" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-47" edge="1" parent="FE-1-2" source="FE-1-node-adapters" target="FE-1-node-pms" value="rs.pms.*&lt;br&gt;[Kafka]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#996d22;strokeWidth=2;fontColor=#795c27;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=1;exitY=0.64814815;exitPerimeter=0;entryX=0;entryY=0.35185185;entryPerimeter=0;dashed=1;dashPattern=3 2.5;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-node-membership" vertex="1" parent="FE-1-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Membership &amp;amp; Event&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Container · Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Premium and events&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-09–13&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="956" y="994" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-48" edge="1" parent="FE-1-2" source="FE-1-node-gateway" target="FE-1-node-membership" value="REST" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.9176611;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-49" edge="1" parent="FE-1-2" source="FE-1-node-membership" target="FE-1-node-kafka" value="CP-04" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.95107399;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-1-link-50" edge="1" parent="FE-1-2" source="FE-1-node-identity" target="FE-1-node-google" value="Exchanges code and verifies&lt;br&gt;ID token [HTTPS]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.75;exitY=0;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="-0.68038741" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="196" y="722" />
+              <mxPoint x="26" y="722" />
+              <mxPoint x="26" y="150" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-1-link-51" edge="1" parent="FE-1-2" source="FE-1-node-paypal" target="FE-1-node-web" value="Return via Nginx&lt;br&gt;[HTTPS, browser]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#f08400;strokeWidth=2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.48214286;exitPerimeter=0;entryX=1;entryY=0.64150943;entryPerimeter=0;dashed=1;dashPattern=5.5 3.5;">
+          <mxGeometry x="0.52024922" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1250" y="720" />
+              <mxPoint x="1250" y="652" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="FE-2" name="FE-2 · Reviews business module">
+    <mxGraphModel grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1740" pageHeight="1500" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="FE-2-0" />
+        <mxCell id="FE-2-1" parent="FE-2-0" value="Boundaries" />
+        <mxCell id="FE-2-2" parent="FE-2-0" value="Components and connectors" />
+        <mxCell id="FE-2-title" vertex="1" parent="FE-2-2" value="RoomScanner Customer Portal - Frontend Component Diagram: Reviews module" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontStyle=1;fontColor=#1c3029;fontSize=24;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="11" width="1704" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-sub" vertex="1" parent="FE-2-2" value="C4 Level 3 · Business-domain components and the headless controls they use" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontColor=#65499a;fontSize=17;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="45" width="1450" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-ref" vertex="1" parent="FE-2-2" value="M2-58  ·  7c7a3b1" style="text;strokeColor=none;fillColor=none;align=right;spacing=0;fontColor=#526658;fontSize=14;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1490" y="45" width="230" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-boundary6" vertex="1" parent="FE-2-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;CUSTOMER PORTAL (CP)&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;Software system boundary&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#fafbf6;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="14" y="96" width="1712" height="1376" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-boundary7" vertex="1" parent="FE-2-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;FRONTEND&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;Container · React + Vite · Customer browser&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f8faf2;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="36" y="168" width="1668" height="1016" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-boundary8" vertex="1" parent="FE-2-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;REVIEW FLOW&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;Reviews module and Booking client&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f8faf2;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="356" y="240" width="924" height="685" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-boundary9" vertex="1" parent="FE-2-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#926c27&quot;&gt;&lt;b&gt;HEADLESS COMPONENTS&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#926c27&quot;&gt;src/headless&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#fbf8ef;strokeColor=#e5cc94;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1320" y="240" width="360" height="685" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-boundary10" vertex="1" parent="FE-2-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#68519a&quot;&gt;&lt;b&gt;SHARED&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#68519a&quot;&gt;src/shared and src/state/session&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f7f5fb;strokeColor=#c8b8e8;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="356" y="950" width="924" height="206" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-pages" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Pages&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React Router]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;/reviews/new&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;/reviews/me&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;/providers/:providerId/reviews&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="58" y="322" width="241" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-write" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;WriteReview&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Filters eligible stays and&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;opens the form for one stay&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="386" y="326" width="254" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-mine" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;MyReviewsList&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Filters loaded reviews, edits&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;and confirms archive&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="690" y="326" width="254" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-public" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ProviderReviews&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Displays public reviews&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;without owner actions&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="994" y="326" width="254" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-15" edge="1" parent="FE-2-2" source="FE-2-node-pages" target="FE-2-node-write" value="Renders" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.46666667;exitPerimeter=0;entryX=0;entryY=0.50769231;entryPerimeter=0;">
+          <mxGeometry x="-0.011494253" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-16" edge="1" parent="FE-2-2" source="FE-2-node-pages" target="FE-2-node-mine" value="My reviews" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.7966805;exitY=0;exitPerimeter=0;entryX=0.19685039;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.59533074" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="250" y="312" />
+              <mxPoint x="740" y="312" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-17" edge="1" parent="FE-2-2" source="FE-2-node-pages" target="FE-2-node-public" value="Provider reviews" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.57261411;exitY=0;exitPerimeter=0;entryX=0.18110236;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.73660714" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="196" y="298" />
+              <mxPoint x="1040" y="298" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-node-form" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ReviewForm&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Overall and three optional scores&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Presets, comment and save actions&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="650" y="534" width="334" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-19" edge="1" parent="FE-2-2" source="FE-2-node-write" target="FE-2-node-form" value="Selected stay" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.69291339;exitY=1;exitPerimeter=0;entryX=0.1497006;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.046296296" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="562" y="500" />
+              <mxPoint x="700" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-20" edge="1" parent="FE-2-2" source="FE-2-node-mine" target="FE-2-node-form" value="Edit in place" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-stayHook" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;useReviewStays&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hook]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Follows list cursors&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="384" y="550" width="226" height="102" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-22" edge="1" parent="FE-2-2" source="FE-2-node-write" target="FE-2-node-stayHook" value="Loads stays" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.31496063;exitY=1;exitPerimeter=0;entryX=0.36283186;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-lists" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;List hooks&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hooks]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;useMyReviews&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;useProviderReviews&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1020" y="546" width="236" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-24" edge="1" parent="FE-2-2" source="FE-2-node-public" target="FE-2-node-lists" value="Public list" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.61417323;exitY=1;exitPerimeter=0;entryX=0.55084746;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.31111111" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-25" edge="1" parent="FE-2-2" source="FE-2-node-mine" target="FE-2-node-lists" value="Owner list" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.81102362;exitY=1;exitPerimeter=0;entryX=0.18644068;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="-0.007751938" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="896" y="500" />
+              <mxPoint x="1064" y="500" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-node-bookings" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;listBookings&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Booking API client]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;GET /bookings&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Mixed groups and cursor&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="384" y="760" width="226" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-27" edge="1" parent="FE-2-2" source="FE-2-node-stayHook" target="FE-2-node-bookings" value="HTTP-20" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.48672566;exitY=1;exitPerimeter=0;entryX=0.48672566;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-hooks" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;useReviewForm&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hook]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Owns scores and validates input&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;usePresets loads options&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="650" y="760" width="298" height="120" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-29" edge="1" parent="FE-2-2" source="FE-2-node-form" target="FE-2-node-hooks" value="Values and callbacks" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.4491018;exitY=1;exitPerimeter=0;entryX=0.5033557;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-service" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;reviewService&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[TypeScript API client]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Reads lists and presets&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Creates, edits and&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;archives reviews&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1040" y="746" width="216" height="148" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-31" edge="1" parent="FE-2-2" source="FE-2-node-lists" target="FE-2-node-service" value="HTTP-23, 26, 27" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.6779661;exitY=1;exitPerimeter=0;entryX=0.64814815;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.21428571" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-32" edge="1" parent="FE-2-2" source="FE-2-node-hooks" target="FE-2-node-service" value="HTTP-24,&lt;br&gt;25, 27" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-card" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ReviewCardUI&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React + useReviewCard]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Renders one overall score&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;and expandable review text&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1352" y="326" width="296" height="130" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-stars" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;RatingInputUI&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React + useRatingInput]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Editable form or read-only stars&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;See FE-3 for the callback path&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1352" y="534" width="296" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-controls" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;List controls&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hooks]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;useTextField and useSelect filter&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;useButton handles list actions&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1352" y="750" width="296" height="136" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-36" edge="1" parent="FE-2-2" source="FE-2-node-public" target="FE-2-node-card" value="Renders" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.53846154;exitPerimeter=0;entryX=0;entryY=0.53846154;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-37" edge="1" parent="FE-2-2" source="FE-2-node-mine" target="FE-2-node-card" value="Owner actions" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.63779528;exitY=0;exitPerimeter=0;entryX=0;entryY=0.2;entryPerimeter=0;">
+          <mxGeometry x="0.12852665" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="852" y="270" />
+              <mxPoint x="1294" y="270" />
+              <mxPoint x="1294" y="352" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-38" edge="1" parent="FE-2-2" source="FE-2-node-card" target="FE-2-node-stars" value="Read-only score" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-39" edge="1" parent="FE-2-2" source="FE-2-node-form" target="FE-2-node-stars" value="Four form controls" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.79640719;exitY=1;exitPerimeter=0;entryX=0;entryY=0.484375;entryPerimeter=0;">
+          <mxGeometry x="-0.45724907" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="916" y="680" />
+              <mxPoint x="1294" y="680" />
+              <mxPoint x="1294" y="596" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-40" edge="1" parent="FE-2-2" source="FE-2-node-mine" target="FE-2-node-controls" value="Filters and actions" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.95275591;exitY=1;exitPerimeter=0;entryX=0;entryY=0.45588235;entryPerimeter=0;">
+          <mxGeometry x="-0.25257732" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="932" y="478" />
+              <mxPoint x="1306" y="478" />
+              <mxPoint x="1306" y="812" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-node-http" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;httpClient&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[TypeScript · Fetch]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Unwraps the data envelope&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#c0afe4;fillColor=#f1eef8;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="386" y="1020" width="248" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-session" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;SessionProvider&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React context]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;In-memory access JWE&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#c0afe4;fillColor=#f1eef8;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="748" y="1020" width="216" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-api" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;API paths&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[TypeScript]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Gateway routes&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#c0afe4;fillColor=#f1eef8;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1064" y="1020" width="190" height="106" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-44" edge="1" parent="FE-2-2" source="FE-2-node-bookings" target="FE-2-node-http" value="GET" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.75663717;exitY=1;exitPerimeter=0;entryX=0.68145161;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-45" edge="1" parent="FE-2-2" source="FE-2-node-bookings" target="FE-2-node-api" value="Booking path" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.86725664;exitY=1;exitPerimeter=0;entryX=0.17894737;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.069908815" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="580" y="986" />
+              <mxPoint x="1098" y="986" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-46" edge="1" parent="FE-2-2" source="FE-2-node-service" target="FE-2-node-http" value="GET, POST, PATCH, DELETE" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.21296296;exitY=1;exitPerimeter=0;entryX=0.87903226;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0.0065789474" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1086" y="940" />
+              <mxPoint x="604" y="940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-link-47" edge="1" parent="FE-2-2" source="FE-2-node-service" target="FE-2-node-api" value="Uses paths" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.55555556;exitY=1;exitPerimeter=0;entryX=0.50526316;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-48" edge="1" parent="FE-2-2" source="FE-2-node-session" target="FE-2-node-http" value="Supplies&lt;br&gt;token reader" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.5;exitPerimeter=0;entryX=1;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-gateway" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;API Gateway&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Spring Cloud Gateway]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Routes by path&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="386" y="1272" width="248" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-50" edge="1" parent="FE-2-2" source="FE-2-node-http" target="FE-2-node-gateway" value="JSON via Nginx" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-booking" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Booking&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Customer stay groups&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="58" y="1272" width="214" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-node-rating" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;Rating&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Spring Boot]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Provider-sharded reviews&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#94b477;fillColor=#eef4e7;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="796" y="1272" width="250" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-53" edge="1" parent="FE-2-2" source="FE-2-node-gateway" target="FE-2-node-booking" value="HTTP-20" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.5;exitPerimeter=0;entryX=1;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-54" edge="1" parent="FE-2-2" source="FE-2-node-gateway" target="FE-2-node-rating" value="HTTP-23–27" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.5;exitPerimeter=0;entryX=0;entryY=0.5;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-link-55" edge="1" parent="FE-2-2" source="FE-2-node-booking" target="FE-2-node-rating" value="Eligibility →    •    ← Creation and archive    [Kafka]" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=open;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=1;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="165" y="1430" />
+              <mxPoint x="921" y="1430" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-2-note56" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;WRITE FLOW&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;1   Pick a NOT_REVIEWED stay.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;2   Check eligibility and the date.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;3   Send the PP booking ID as&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;     sourceBookingId on HTTP-25.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="58" y="548" width="268" height="133" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-note57" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;EDIT AND ARCHIVE&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Edit reuses the selected review.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;PATCH sends all editable values.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;DELETE follows confirmation.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;The owner list removes the card.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="58" y="742" width="268" height="133" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-note58" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;PRESETS&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;HTTP-24 supplies options by category&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;and score group. Choose at most two.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Changing groups clears the selection.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1320" y="979" width="360" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-2-note59" vertex="1" parent="FE-2-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;REVIEW ELIGIBILITY&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Rating checks the booking snapshot before accepting a new review.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Booking publishes eligibility changes on rs.cp.booking.events.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Rating publishes creation and archive events on rs.cp.rating.events.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Booking updates its local projection for the next HTTP-20 read.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1120" y="1250" width="548" height="133" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="FE-3" name="FE-3 · RatingInput">
+    <mxGraphModel grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1490" pageHeight="1190" math="0" shadow="0" background="#ffffff">
+      <root>
+        <mxCell id="FE-3-0" />
+        <mxCell id="FE-3-1" parent="FE-3-0" value="Boundaries" />
+        <mxCell id="FE-3-2" parent="FE-3-0" value="Components and connectors" />
+        <mxCell id="FE-3-title" vertex="1" parent="FE-3-2" value="RoomScanner Customer Portal - Frontend Component Diagram: RatingInput headless module" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontStyle=1;fontColor=#1c3029;fontSize=24;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="11" width="1454" height="32" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-sub" vertex="1" parent="FE-3-2" value="C4 Level 3 · One headless component used by Reviews and Search" style="text;strokeColor=none;fillColor=none;align=left;spacing=0;fontColor=#65499a;fontSize=17;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="18" y="45" width="1200" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-ref" vertex="1" parent="FE-3-2" value="M2-58  ·  7c7a3b1" style="text;strokeColor=none;fillColor=none;align=right;spacing=0;fontColor=#526658;fontSize=14;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1240" y="45" width="230" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-boundary6" vertex="1" parent="FE-3-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;FRONTEND&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;Container · React + Vite · Customer browser&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#fafbf6;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="14" y="100" width="1462" height="828" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-boundary7" vertex="1" parent="FE-3-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;REVIEW FORM AND CARDS&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;src/modules/reviews and src/headless/review-card&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f8faf2;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="34" y="168" width="370" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-boundary8" vertex="1" parent="FE-3-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#456a4f&quot;&gt;&lt;b&gt;SEARCH MODULE&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#456a4f&quot;&gt;src/modules/search&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f8faf2;strokeColor=#b3c9a0;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1086" y="168" width="370" height="580" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-boundary9" vertex="1" parent="FE-3-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#926c27&quot;&gt;&lt;b&gt;RATINGINPUT MODULE&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#926c27&quot;&gt;src/headless/rating-input · No service&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#fbf8ef;strokeColor=#e5cc94;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="546" y="312" width="398" height="416" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-boundary10" vertex="1" parent="FE-3-1" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#68519a&quot;&gt;&lt;b&gt;SHARED&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:13px;line-height:20px;color:#68519a&quot;&gt;src/shared&lt;/div&gt;" style="rounded=0;dashed=1;dashPattern=6 4;fillColor=#f7f5fb;strokeColor=#c8b8e8;strokeWidth=1.3;align=left;verticalAlign=top;spacing=0;spacingLeft=16;spacingTop=10;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1086" y="772" width="370" height="140" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-form" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ReviewForm&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Overall is required. Service,&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;friendliness and room are optional.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="74" y="244" width="290" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-card" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ReviewCardUI&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Headless · React]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Owner and public review lists&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="108" y="442" width="256" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-formState" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;useReviewForm&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hook]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Owns overall and category scores&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="74" y="612" width="290" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-ui" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;RatingInputUI&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Headless UI · React]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Five radio buttons or read-only stars&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Caller supplies label and CSS classes&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="584" y="394" width="322" height="116" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-hook" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;useRatingInput&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Headless hook · React]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Hover preview and keyboard selection&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Only whole stars 1–5 can be selected&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#d5b36e;fillColor=#f8f2e6;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="584" y="594" width="322" height="112" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-rooms" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;ProviderRooms&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React UI · RoomViews.tsx]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Shows provider.overallRating&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;or “No ratings yet” when absent&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1126" y="244" width="290" height="128" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-listing" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;useProviderRooms&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[React hook]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;Loads the provider and room list&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1126" y="442" width="290" height="104" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-catalogue" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;catalogueService&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[TypeScript API client]&lt;/div&gt;&lt;div style=&quot;font-size:15px;line-height:20px;color:#4f6257&quot;&gt;HTTP-16 · Provider rooms&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#95afe3;fillColor=#edf2fc;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1126" y="612" width="290" height="108" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-node-http" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:18px;line-height:20px;color:#1f372d&quot;&gt;&lt;b&gt;httpClient&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#4f6257&quot;&gt;[Fetch · Gateway via Nginx]&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;spacing=0;align=center;verticalAlign=middle;strokeColor=#c0afe4;fillColor=#f1eef8;strokeWidth=1.2;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1176" y="812" width="224" height="84" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-20" edge="1" parent="FE-3-2" source="FE-3-node-form" target="FE-3-node-ui" value="Form · value and&lt;br&gt;onChange(n)" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.46875;exitPerimeter=0;entryX=0;entryY=0.22413793;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="484" y="304" />
+              <mxPoint x="484" y="420" />
+            </Array>
+            <mxPoint x="-7.0" y="0.0" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-3-link-21" edge="1" parent="FE-3-2" source="FE-3-node-card" target="FE-3-node-ui" value="Card · read-only overall score" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=1;exitY=0.36538462;exitPerimeter=0;entryX=0;entryY=0.74137931;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-22" edge="1" parent="FE-3-2" source="FE-3-node-rooms" target="FE-3-node-ui" value="Summary · read-only&lt;br&gt;provider average" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.46875;exitPerimeter=0;entryX=1;entryY=0.48275862;entryPerimeter=0;">
+          <mxGeometry x="-0.043715847" relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1010" y="304" />
+              <mxPoint x="1010" y="450" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="FE-3-link-23" edge="1" parent="FE-3-2" source="FE-3-node-form" target="FE-3-node-formState" value="Uses" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.051724138;exitY=1;exitPerimeter=0;entryX=0.051724138;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-24" edge="1" parent="FE-3-2" source="FE-3-node-ui" target="FE-3-node-hook" value="Uses" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.5;exitY=1;exitPerimeter=0;entryX=0.5;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-25" edge="1" parent="FE-3-2" source="FE-3-node-hook" target="FE-3-node-formState" value="Changes the bound score&lt;br&gt;via onChange(n)" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#9070df;strokeWidth=2;fontColor=#6048a3;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0;exitY=0.57142857;exitPerimeter=0;entryX=1;entryY=0.42592593;entryPerimeter=0;dashed=1;dashPattern=1 3.5;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-26" edge="1" parent="FE-3-2" source="FE-3-node-rooms" target="FE-3-node-listing" value="Loads the listing" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.49655172;exitY=1;exitPerimeter=0;entryX=0.49655172;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-27" edge="1" parent="FE-3-2" source="FE-3-node-listing" target="FE-3-node-catalogue" value="Calls rooms()" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.49655172;exitY=1;exitPerimeter=0;entryX=0.49655172;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-link-28" edge="1" parent="FE-3-2" source="FE-3-node-catalogue" target="FE-3-node-http" value="GET" style="edgeStyle=none;noEdgeStyle=1;rounded=1;html=1;strokeColor=#728879;strokeWidth=1.2;fontColor=#41594a;fontFamily=Helvetica;fontSize=14;labelBackgroundColor=#ffffff;endArrow=open;endSize=9;endFill=0;startArrow=none;startSize=9;startFill=0;exitX=0.49655172;exitY=1;exitPerimeter=0;entryX=0.41964286;entryY=0;entryPerimeter=0;">
+          <mxGeometry x="0" relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-note29" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;THREE USES&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Form · Overall and three category controls&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Card · Individual review from HTTP-23 or HTTP-26&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Summary · Provider aggregate from HTTP-16&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="34" y="960" width="419" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-note30" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;DISPLAY AND ACCESSIBILITY&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Form uses a radiogroup with one tab stop and aria-checked.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Card and summary use a labelled image with five star spans.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Each star receives --fill so a fractional average stays visible.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="477" y="960" width="518" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-note31" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;KEYBOARD AND POINTER&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Arrow keys step through values. Home selects 1.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;End selects 5. Hover previews until pointer exit.&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;Read-only modes never call onChange.&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="1019" y="960" width="437" height="113" as="geometry" />
+        </mxCell>
+        <mxCell id="FE-3-note32" vertex="1" parent="FE-3-2" value="&lt;div style=&quot;font-size:15px;line-height:20px;color:#795c27&quot;&gt;&lt;b&gt;FE-U01 · MODULE BOUNDARY&lt;/b&gt;&lt;/div&gt;&lt;div style=&quot;font-size:14px;line-height:20px;color:#433e35&quot;&gt;The dotted arrow represents a supplied callback. The headless hook imports no feature code and makes no network requests. ReviewForm binds setOverall or rate(category, score).&lt;/div&gt;" style="rounded=1;absoluteArcSize=1;arcSize=8;align=left;spacing=0;spacingLeft=14;spacingRight=6;verticalAlign=middle;fillColor=#fffdf6;strokeColor=#e5cc94;html=1;fontFamily=Helvetica;whiteSpace=wrap;">
+          <mxGeometry x="34" y="1090" width="1422" height="73" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

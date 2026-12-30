@@ -20,6 +20,8 @@ The Vite development server proxies `/api/` and `/ws` to `http://localhost:8080`
 
 ## C4 component view
 
+The [M2 frontend diagrams](../docs/c4/frontend/README.md) show the deployed container boundaries, the Reviews flow and how Search and Reviews share RatingInput.
+
 ```mermaid
 C4Component
     title Customer Portal SPA components
