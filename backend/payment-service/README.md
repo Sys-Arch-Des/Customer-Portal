@@ -255,6 +255,8 @@ or `404 BINDING_NOT_FOUND`.
 | `404`, `5xx` or timeout | stays `PENDING`; the sweep asks Booking again. The PSP is never called. |
 | `orderId`, `bookingId`, `cpPaymentId`, `providerId` or `paymentProvider` differ from the binding | `FAILED` / `BINDING_MISMATCH` |
 | `cpPaymentId` is not the order's winning capture, or `originalCaptureReference` is another capture | `FAILED` / `BINDING_MISMATCH` |
+| `RELEASE` booking total differs from the original room price, or gateway amount or currency is missing | `FAILED` / `BINDING_MISMATCH` |
+| `RELEASE` below the full capture in the same currency (positive amount) | `FAILED` / `RELEASE_NOT_ALLOWED` |
 | Currency differs from the capture | `FAILED` / `CURRENCY_MISMATCH` |
 | `amount` ≤ 0 or above the captured amount | `FAILED` / `AMOUNT_EXCEEDS_CAPTURE` |
 | The winner has an M2-30 refund, a full refund, or another `REFUND`/`RETURN_PAYOUT` that succeeded or was sent | `FAILED` / `ALREADY_RETURNED` |

@@ -63,7 +63,7 @@ sequenceDiagram
 
 ### 1. Authorize and capture before PP review
 
-1. CP creates a PayPal order with `intent=AUTHORIZE` for the PP-08 `totalAmount`.
+1. CP creates a PayPal order with `intent=AUTHORIZE` for the locked gateway amount (the full PP-08 price converted to USD for VND quotes under D28).
 2. After buyer approval CP authorizes the order and records the authorization ID.
 3. CP captures only if the quote is still `HELD` and `expiresAt` has not passed. The capture
    runs within the 10-minute hold (D5), well inside PayPal's 3-day
@@ -88,14 +88,15 @@ sequenceDiagram
    A pending capture that ends `DECLINED` becomes `FAILED`, and retry is allowed again while the
    hold is valid.
 6. A captured payment is `CAPTURED_HELD` in the platform merchant account. PP keeps that status
-   in its mirror until `RELEASE` succeeds (PP §4.11). `VOID` never applies after capture.
+   in its mirror after `RELEASE` succeeds (PP §4.11, R14). The CP-05 payout item reference
+   becomes `releaseReference`. A later refund still updates the payment status. `VOID` never applies after capture.
 
 If PP-04 rejects the order, CP compensates by refunding the capture once (CP §8.6), as on the
 pay-now path.
 
 ### 2. Release on approval
 
-- PP sends `RELEASE` after the approval commits, with the full `totalAmount`. At most one
+- PP sends `RELEASE` after the approval commits, with the full captured `gatewayAmount`. At most one
   release per booking can succeed.
 - CP matches the command to the accepted-booking binding (CP §8.8), resolves the `ACTIVE` receiver from rule 6 by
   `(platform_code, pp_provider_id, PAYPAL, RELEASE_PAYEE)`, never a `RETURN_SOURCE` row, and creates a single-item payout with
@@ -139,7 +140,7 @@ account. The M2 report should state this limitation.
 - PP decides cancellability (PP §4.7). CP proposes to accept PP's D18 rule: `PENDING` or
   `APPROVED`, before the start of the check-in day in the property timezone, full amount.
 - On the escrow path PP always requests `REFUND` of the original capture, with
-  `originalCaptureReference` and the full `totalAmount`.
+  `originalCaptureReference` and the full captured `gatewayAmount`.
   - **Funds still held:** CP refunds the capture.
   - **Release not yet submitted to PayPal:** CP cancels the release first and reports CP-05
     `RELEASE` as `FAILED` with `failureCode=RELEASE_SUPERSEDED_BY_REFUND`, then refunds.

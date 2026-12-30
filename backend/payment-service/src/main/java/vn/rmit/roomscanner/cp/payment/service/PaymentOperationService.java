@@ -380,8 +380,7 @@ public class PaymentOperationService {
                 if ("PENDING".equals(binding.reservationStatus())) return Outcome.open(Status.PENDING);
                 if (!"PROVIDER_APPROVED".equals(operation.reasonCode())
                         || !"APPROVED".equals(binding.reservationStatus())
-                        || binding.totalAmount() == null || !operation.currency().equals(binding.totalAmount().currency())
-                        || !Long.valueOf(operation.amountMinor()).equals(binding.totalAmount().amount())) {
+                        || !matchesQuotedTotal(binding)) {
                     return Outcome.finish(Status.FAILED, null, BINDING_MISMATCH);
                 }
             }
@@ -395,6 +394,14 @@ public class PaymentOperationService {
             case "RETURN_PAYOUT" -> returnPayout(operation, platformId);
             default -> Outcome.finish(Status.UNSUPPORTED, null, unsupportedWithoutPsp(operation.operation()));
         };
+    }
+
+    // Booking retains the room price. PP-09 uses the capture, checked under the order lock in release().
+    private boolean matchesQuotedTotal(Binding binding) {
+        var total = binding.totalAmount();
+        return total != null && total.amount() != null && payments.find(binding.cpPaymentId())
+                .filter(p -> p.currency().equals(total.currency()) && p.amountMinor() == total.amount())
+                .isPresent();
     }
 
     private Outcome release(OperationRecord op, String platform) {
@@ -480,7 +487,11 @@ public class PaymentOperationService {
         if (!releasing && !registry.supports(operation.paymentProvider(), capability)) {
             return Check.stop(Outcome.finish(Status.UNSUPPORTED, null, CAPABILITY_NOT_ENABLED));
         }
-        long captured = payment.gatewayAmountMinor() == null ? payment.amountMinor() : payment.gatewayAmountMinor();
+        // Never substitute the room price for missing capture evidence when paying the provider.
+        if (releasing && (payment.gatewayAmountMinor() == null || payment.gatewayCurrency() == null)) {
+            return Check.stop(Outcome.finish(Status.FAILED, null, BINDING_MISMATCH));
+        }
+        long captured = captured(payment);
         String currency = payment.gatewayCurrency() == null ? payment.currency() : payment.gatewayCurrency();
         if (!currency.equals(operation.currency())) {
             return Check.stop(Outcome.finish(Status.FAILED, null, CURRENCY_MISMATCH));
