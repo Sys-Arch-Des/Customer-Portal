@@ -26,7 +26,7 @@ export function NotificationCentre() {
 }
 
 function Inbox({ inbox }: { inbox: InboxValue }) {
-  const { items, loaded, loading, failed, readError, hasMore, markRead, refresh, loadMore } = inbox;
+  const { items, loaded, loading, failed, readError, hasMore, markRead, refresh, showOlder } = inbox;
   const { opening, open } = useOpenBooking(markRead);
   return (
     <div className="bk-single bk-single--wide">
@@ -45,7 +45,7 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
             onOpen={() => void open(item)} onRead={() => void markRead(item)} />)}
         </ul>
       )}
-      {hasMore && <div><Action loading={loading} onPress={() => void loadMore()}>Show older</Action></div>}
+      {hasMore && !failed && <div><Action loading={loading} onPress={showOlder}>Show older</Action></div>}
     </div>
   );
 }
