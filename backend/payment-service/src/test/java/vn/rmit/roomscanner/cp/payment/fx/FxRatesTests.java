@@ -172,7 +172,7 @@ class FxRatesTests {
                 new PaymentProperties.Fx("USD", Map.of("VND", new BigDecimal("25400")), true,
                         Duration.ofMinutes(1), new PaymentProperties.Vietcombank(true,
                         URI.create("http://localhost/vcb"), Duration.ofMinutes(5), Duration.ofMinutes(30),
-                        Duration.ofSeconds(1))));
+                        Duration.ofSeconds(1))), new PaymentProperties.Escrow(false, 150));
     }
 
     private static final class FakeBank extends VietcombankRates {

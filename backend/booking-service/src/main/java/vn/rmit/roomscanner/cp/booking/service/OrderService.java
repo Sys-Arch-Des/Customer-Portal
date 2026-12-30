@@ -84,13 +84,7 @@ public class OrderService {
     }
 
     public Reply create(UUID customer, String idempotencyKey, CreateOrder body) {
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new BookingException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
-                    "Send an Idempotency-Key header with this request.");
-        }
-        if (!KEY.matcher(idempotencyKey).matches()) {
-            throw BookingException.invalid("Idempotency-Key", "Use 8–80 letters, digits, '-', '_', '.' or ':'.");
-        }
+        checkKey(idempotencyKey);
         validate(body);
         String hash = RequestHash.of(IdempotencyRepository.CREATE_BOOKING, "quoteId", body.quoteId(),
                 "quoteRequestId", body.quoteRequestId(), "paymentProvider", body.paymentProvider());
@@ -104,7 +98,8 @@ public class OrderService {
         try {
             checkout = payments.start(new CheckoutRequest(order.orderId(), customer,
                     "booking-" + order.orderId() + "-attempt-1", "BOOKING", order.paymentProvider(),
-                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt()));
+                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt(), order.platformCode(),
+                    order.providerId(), order.checkIn()));
         } catch (PaymentUnavailable unavailable) {
             log.warn("Payment unavailable for order {}: {} ({})", order.orderId(), unavailable.getMessage(),
                     String.valueOf(unavailable.getCause()));
@@ -136,6 +131,17 @@ public class OrderService {
             store(customer, idempotencyKey, reply);
         });
         return reply;
+    }
+
+    /** HTTP-19 and HTTP-22 share the key rules: required, 8–80 characters of a safe set. */
+    static void checkKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BookingException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
+                    "Send an Idempotency-Key header with this request.");
+        }
+        if (!KEY.matcher(idempotencyKey).matches()) {
+            throw BookingException.invalid("Idempotency-Key", "Use 8–80 letters, digits, '-', '_', '.' or ':'.");
+        }
     }
 
     private static void validate(CreateOrder body) {

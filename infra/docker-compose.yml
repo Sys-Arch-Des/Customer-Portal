@@ -316,6 +316,10 @@ services:
       FX_VIETCOMBANK_ENABLED: ${FX_VIETCOMBANK_ENABLED:-true}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
       PAYMENT_CALLBACK_BASE_URL: ${PAYMENT_CALLBACK_BASE_URL:-${FRONTEND_BASE_URL:-http://localhost:5173}}
+      # M2-40: provider app credentials for RETURN_PAYOUT, one mode-600 file per account (contract §8.8).
+      PROVIDER_ACCOUNT_SECRETS_DIR: /run/secrets/provider-accounts
+    volumes:
+      - payment-provider-secrets:/run/secrets/provider-accounts
     healthcheck:
       <<: *app-health
       test: ["CMD", "curl", "-fsS", "http://localhost:8006/actuator/health"]
@@ -365,3 +369,4 @@ volumes:
   review-shard-2_data: {}
   revocation-redis_data: {}
   kafka_data: {}
+  payment-provider-secrets: {}

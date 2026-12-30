@@ -32,6 +32,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.ParameterizedTest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -71,6 +73,10 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
  * the CP-internal booking events and the one refund after a definitive rejection. A Kafka container stands in for
  * Machine 4 and a listener plays PP Booking; local HTTP servers play Payment (M2-19) and Identity.
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
@@ -297,6 +303,8 @@ class PaidBookingFlowTests {
         assertThat(sent.path("branchId").asText()).isEqualTo("br-1");
         assertThat(sent.path("membership").asText()).isEqualTo("PREMIUM");
         assertThat(sent.path("paymentStatus").asText()).isEqualTo("SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).as("pay-now (M2-41 column)").isEqualTo("SUCCEEDED");
         assertThat(sent.path("cpPaymentId").asText()).isEqualTo(order.paymentId());
         assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
         assertThat(sent.path("merchantReference").asText()).isEqualTo(order.id());
@@ -343,8 +351,9 @@ class PaidBookingFlowTests {
         assertThat(STUBS.refunds).isEmpty();
     }
 
-    @Test
-    void aVndQuoteIsOrderedAndPp04CarriesTheUsdChargeAndItsRate() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"SUCCEEDED", "CAPTURED_HELD"})
+    void aVndQuoteIsOrderedAndPp04CarriesTheUsdChargeAndItsRate(String status) throws Exception {
         quoteCurrency = "VND";
         Order order = paidOrder();
         assertThat(jdbc.queryForMap("SELECT currency, total_minor, status FROM booking_order WHERE booking_id = ?::uuid",
@@ -354,10 +363,11 @@ class PaidBookingFlowTests {
         assertThat(checkout.path("amount").toString()).as("Payment converts, Booking sends the quote")
                 .isEqualTo("{\"amount\":1143000,\"currency\":\"VND\"}");
 
-        pay(order, money(1_143_000, "VND"), new java.math.BigDecimal("25400"));
+        pay(order, money(1_143_000, "VND"), new java.math.BigDecimal("25400"), status);
         waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
 
         JsonNode sent = requests(order, "booking.create.request").getFirst().payload();
+        assertThat(sent.path("paymentStatus").asText()).isEqualTo(status);
         assertThat(sent.path("totalAmount").toString()).isEqualTo("{\"amount\":1143000,\"currency\":\"VND\"}");
         assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
         assertThat(sent.path("gatewayAmount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
@@ -379,6 +389,30 @@ class PaidBookingFlowTests {
 
         assertThat(STUBS.refunds).isNotEmpty().allSatisfy(refund -> assertThat(refund.path("body").path("amount")
                 .toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}"));
+    }
+
+    @Test
+    void anEscrowWinnerSendsPp04WithItsHeldPaymentStatus() throws Exception {
+        // M2-41, contract §8.5 R7: Payment captured into escrow, so PP-04 carries CAPTURED_HELD, not SUCCEEDED.
+        Order order = paidOrder();
+        pay(order, "CAPTURED_HELD");
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+
+        JsonNode sent = requests(order, "booking.create.request").getFirst().payload();
+        assertThat(sent.path("paymentStatus").asText()).isEqualTo("CAPTURED_HELD");
+        assertThat(sent.path("captureReference").asText()).isEqualTo("CAP-" + order.id());
+        assertThat(sent.path("baseAmount")).isEqualTo(sent.path("totalAmount"));
+        assertThat(jdbc.queryForObject("SELECT payment_status FROM booking_order WHERE booking_id = ?::uuid",
+                String.class, order.id())).isEqualTo("CAPTURED_HELD");
+    }
+
+    @Test
+    void aWinnerWithAnotherPaymentStatusIsNeverSubmitted() throws Exception {
+        Order order = paidOrder();
+        pay(order, "PAYMENT_PENDING");
+        Thread.sleep(800);
+        assertThat(status(order)).isEqualTo("PAYMENT_PENDING");
+        assertThat(requests(order, "booking.create.request")).isEmpty();
     }
 
     @Test
@@ -450,8 +484,10 @@ class PaidBookingFlowTests {
 
         assertThat(history(order)).containsSubsequence("BOOKING_SUBMISSION_PENDING", "RECONCILIATION_REQUIRED",
                 "BOOKING_ACCEPTED");
+        // The resent PP-04 travels through the outbox relay, so it can reach PP after the lookup reply settled the order.
+        waitUntil(() -> requests(order, "booking.create.request").size() >= 3,
+                "2 sends, then the same PP-04 again after UNKNOWN");
         List<KafkaEnvelope<JsonNode>> creates = requests(order, "booking.create.request");
-        assertThat(creates.size()).as("2 sends, then the same PP-04 again after UNKNOWN").isGreaterThanOrEqualTo(3);
         assertThat(creates.stream().map(c -> c.payload().path("idempotencyKey").asText()).distinct())
                 .containsExactly("booking-" + order.id() + "-v1");
         assertThat(creates.stream().map(c -> c.payload().path("customerEmail").asText()).distinct()).hasSize(1);
@@ -610,16 +646,24 @@ class PaidBookingFlowTests {
                 checkout.path("cpPaymentId").asText());
     }
 
-    /** Payment's {@code payment.attempt.succeeded} for the order's attempt. */
+    /** Payment's {@code payment.attempt.succeeded} for the order's attempt (pay-now). */
     private void pay(Order order) throws Exception {
-        pay(order, money(4500), null);
+        pay(order, "SUCCEEDED");
     }
 
-    /** As {@link #pay(Order)}; a converted attempt (D28) captured US$45.00 at {@code fxRate} VND per USD. */
+    /** The same with Payment's status: {@code SUCCEEDED} (pay-now) or {@code CAPTURED_HELD} (escrow, M2-41). */
+    private void pay(Order order, String paymentStatus) throws Exception {
+        pay(order, money(4500), null, paymentStatus);
+    }
+
     private void pay(Order order, JsonNode amount, java.math.BigDecimal fxRate) throws Exception {
+        pay(order, amount, fxRate, "SUCCEEDED");
+    }
+
+    private void pay(Order order, JsonNode amount, java.math.BigDecimal fxRate, String paymentStatus) throws Exception {
         ObjectNode payload = json.createObjectNode().put("paymentId", order.paymentId()).put("purpose", "BOOKING")
                 .put("purposeRefId", order.id()).put("customerId", order.customer()).put("paymentProvider", "PAYPAL")
-                .put("paymentStatus", "SUCCEEDED").put("captureReference", "CAP-" + order.id())
+                .put("paymentStatus", paymentStatus).put("captureReference", "CAP-" + order.id())
                 .put("merchantReference", order.id()).put("paidAt", "2027-01-05T03:03:58Z");
         payload.set("amount", amount);
         payload.set("gatewayAmount", money(4500));

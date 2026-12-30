@@ -64,7 +64,7 @@ class PaymentQueriesTests {
                 new PaymentProperties.Price(10_000, "USD"),
                 new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(1),
                         new PaymentProperties.Vietcombank(false, URI.create("http://localhost"), Duration.ofMinutes(5),
-                                Duration.ofMinutes(30), Duration.ofSeconds(1))));
+                                Duration.ofMinutes(30), Duration.ofSeconds(1))), new PaymentProperties.Escrow(false, 150));
         return new PaymentQueries(new AdapterRegistry(List.of(new ConfiguredPayPal()), properties), null, null,
                 Clock.systemUTC(), properties, null);
     }
@@ -103,6 +103,22 @@ class PaymentQueriesTests {
 
         @Override
         public RefundResult refund(String captureReference, String requestId, long amountMinor, String currency) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public String payerOf(String orderReference) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId,
+                                   long amountMinor, String currency, String note) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public PayoutResult queryPayout(SourceCredentials source, String batchReference) {
             throw new UnsupportedOperationException();
         }
 
