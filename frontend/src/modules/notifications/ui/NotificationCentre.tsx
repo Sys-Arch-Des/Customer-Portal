@@ -14,13 +14,16 @@ export function NotificationCentre() {
   if (!inbox?.available) {
     return <Notice title="No notifications for this account">Only customers receive notifications.</Notice>;
   }
+  const loading = !inbox.loaded && !inbox.failed;
   return (
     <>
       <header className="stay-intro bk-intro">
         <h1>Notifications</h1>
-        <p>Updates about your bookings.</p>
+        <p role={loading ? 'status' : undefined}>
+          {loading ? 'Checking for new updates…' : 'Updates about your bookings.'}
+        </p>
       </header>
-      <Inbox inbox={inbox} />
+      {loading ? <LoadingRows /> : <Inbox inbox={inbox} />}
     </>
   );
 }
@@ -30,12 +33,11 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
   const { opening, open } = useOpenBooking(markRead);
   return (
     <div className="bk-single bk-single--wide">
-      {failed && <Notice title="We couldn’t load your notifications" tone="danger" role="alert"
-        actions={<Action loading={loading} onPress={() => void refresh()}>Try again</Action>}>
+      {failed && <Notice title="Could not load notifications" tone="danger" role="alert"
+        actions={<Action primary loading={loading} onPress={() => void refresh()}>Retry</Action>}>
         Check your connection and try again.
       </Notice>}
       {readError && <p className="bk-problem" role="alert">We couldn’t mark this notification as read. Try again.</p>}
-      {!loaded && !failed && <Loading />}
       {loaded && items.length === 0 && <Notice title="No notifications yet"
         actions={<ActionLink to="/bookings">View bookings</ActionLink>}>
         Check My bookings for the current status of your stay.
@@ -54,15 +56,12 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
   );
 }
 
-// Three placeholder rows with the size of a notification.
-function Loading() {
+// The first load: three placeholder rows. The introduction announces it to screen readers.
+function LoadingRows() {
   return (
-    <div className="nt-loading" role="status">
-      <p>Loading notifications…</p>
-      <ul className="nt-list" aria-hidden="true">
-        {[1, 2, 3].map(row => <li key={row}><span /><span /><span /></li>)}
-      </ul>
-    </div>
+    <ul className="nt-loading" aria-hidden="true">
+      {[1, 2, 3].map(row => <li key={row}><span /><span /></li>)}
+    </ul>
   );
 }
 

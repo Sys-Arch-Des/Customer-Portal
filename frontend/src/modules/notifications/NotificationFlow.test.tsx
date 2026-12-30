@@ -26,7 +26,7 @@ const item = (id: string, overrides: object = {}) => ({ notificationId: id, type
 
 const LIST = 'GET /api/v1/notifications?limit=20';
 const bell = () => document.querySelector('.nt-bell');
-const toast = () => document.querySelector('.nt-toast');
+const toast = () => document.querySelector<HTMLButtonElement>('.nt-toast');
 const rows = () => [...document.querySelectorAll('.nt-list p')].map(node => node.textContent);
 const text = () => document.querySelector('main')?.textContent ?? '';
 const called = (key: string) => request.mock.calls.filter(([url, init]) => (init?.method ?? 'GET') + ' ' + url === key);
@@ -38,6 +38,12 @@ async function wait(ms = 0) {
 async function press(copy: string, within = 'main') {
   await act(async () => [...document.querySelectorAll<HTMLElement>(within + ' button, ' + within + ' a')]
     .find(node => node.textContent === copy)!.click());
+  await wait();
+}
+
+// The whole toast is one button.
+async function pressToast() {
+  await act(async () => toast()!.click());
   await wait();
 }
 
@@ -129,7 +135,7 @@ it('opens the booking of a toast by its PP booking ID', async () => {
   routes['GET /api/v1/bookings?limit=50'] = () => result({ items: [
     { orderId: 'o-8', bookingId: 'pp-8' }, { orderId: 'o-3', bookingId: 'pp-3' }], nextCursor: null });
   await push(item('3'));
-  await press('View booking', '.nt-toast');
+  await pressToast();
   expect(window.location.pathname).toBe('/bookings/o-3');
   expect(toast()).toBeNull();
   expect(called('PATCH /api/v1/notifications/3/read')).toHaveLength(1);
@@ -144,7 +150,7 @@ it('keeps a newer toast while the booking of an older one is still being looked 
   const bookings = () => result({ items: [
     { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
   await push(item('3'));
-  await press('View booking', '.nt-toast');
+  await pressToast();
   await push(item('4'));
   await act(async () => answers[0](bookings()));
   await wait();
@@ -165,9 +171,9 @@ it('opens the booking that was chosen last when two lookups overlap', async () =
   const bookings = () => result({ items: [
     { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
   await push(item('3'));
-  await press('View booking', '.nt-toast');
+  await pressToast();
   await push(item('4'));
-  await press('View booking', '.nt-toast');
+  await pressToast();
   expect(answers).toHaveLength(2);
   await act(async () => answers[0](bookings()));
   await wait();
@@ -182,11 +188,12 @@ it('shows three placeholder rows until the inbox is loaded', async () => {
   let answer!: (response: Response) => void;
   routes[LIST] = () => new Promise<Response>(resolve => { answer = resolve; });
   await open('/notifications');
-  expect(document.querySelector('main [role=status]')?.textContent).toContain('Loading notifications');
+  expect(document.querySelector('main [role=status]')?.textContent).toContain('Checking for new updates…');
   expect(document.querySelectorAll('.nt-loading li')).toHaveLength(3);
   await act(async () => answer(result({ items: [item('2')], nextCursor: null })));
   await wait();
   expect(document.querySelector('.nt-loading')).toBeNull();
+  expect(text()).not.toContain('Checking for new updates…');
   expect(rows()).toHaveLength(1);
 });
 
@@ -288,9 +295,9 @@ it('adds nothing when the gap could only be read in part, and reads it on retry'
   routes[second] = () => failure(503);
   await reconnect();
   expect(rows()).toEqual(range(2, 1));
-  expect(text()).toContain('We couldn’t load your notifications');
+  expect(text()).toContain('Could not load notifications');
   routes[second] = answer;
-  await press('Try again');
+  await press('Retry');
   expect(rows()).toEqual(range(43, 24));
   expect(document.querySelector('[role=alert]')).toBeNull();
 });
@@ -347,9 +354,9 @@ it('stops reading for the count at the 9+ cap', async () => {
 it('explains an outage and an empty inbox', async () => {
   routes[LIST] = () => failure(503);
   await open('/notifications');
-  expect(text()).toContain('We couldn’t load your notifications');
+  expect(text()).toContain('Could not load notifications');
   routes[LIST] = () => result({ items: [], nextCursor: null });
-  await press('Try again');
+  await press('Retry');
   expect(text()).toContain('No notifications yet');
   expect([...document.querySelectorAll('main a')].find(node => node.textContent === 'View bookings')?.getAttribute('href'))
     .toBe('/bookings');

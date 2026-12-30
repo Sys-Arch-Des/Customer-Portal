@@ -3,7 +3,8 @@
 .stay-header .nt-bell:hover { background: #f5f5ed; }
 .stay-header .nt-bell[aria-current] { height: 42px; border: 0; }
 .nt-bell + .stay-account { margin-left: 0; }
-.nt-bell > span { position: absolute; top: 1px; right: 0; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #a33326; color: white; font: 600 11px/18px Inter, sans-serif; text-align: center; }
+.nt-bell > svg { position: absolute; top: 11px; left: 7px; }
+.nt-bell > span { position: absolute; top: 2px; left: 21px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #a33326; color: white; font: 600 10px/18px Inter, sans-serif; text-align: center; }
 
 .catalogue .nt-heading { margin: 0 0 12px; font: 600 19px/24px Inter, sans-serif; }
 .nt-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
@@ -14,17 +15,23 @@
 .nt-status strong { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
 .nt-status strong::before { width: 8px; height: 8px; border-radius: 50%; background: #795b14; content: ''; }
 .nt-list .bk-actions { margin-top: 12px; }
-.nt-loading > p { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.nt-loading span { display: block; width: min(220px, 60%); height: 17px; margin-top: 4px; border-radius: 4px; background: #ecece6; }
-.nt-loading span:nth-child(2) { width: min(380px, 90%); height: 13px; margin-top: 13px; }
-.nt-loading span:nth-child(3) { width: 124px; height: 44px; margin-top: 15px; border-radius: 6px; }
+.nt-loading { margin: 0; padding: 0; list-style: none; }
+.nt-loading li { padding: 21px 0 31px; border-top: 1px solid var(--bk-rule); }
+.nt-loading span { display: block; width: 38%; height: 14px; border-radius: 4px; background: #dfe0d9; }
+.nt-loading span + span { width: 70%; height: 11px; margin-top: 14px; background: #f5f5f1; }
 
-.nt-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: min(360px, calc(100vw - 32px)); }
-.nt-toast { padding: 16px; border: 1px solid #dfe0d9; border-left: 4px solid #bfb21a; border-radius: 6px; background: white; box-shadow: 0 8px 24px rgb(0 0 0 / 16%); color: #171714; font: 14px/20px Inter, sans-serif; overflow-wrap: anywhere; }
-.nt-toast p { margin: 4px 0 8px; color: #5b5a55; }
-.nt-toast div { display: flex; gap: 18px; }
-.nt-toast button { padding: 6px 0; border: 0; background: none; color: inherit; font: 600 14px/20px Inter, sans-serif; text-decoration: underline; cursor: pointer; }
-.nt-toast button:focus-visible { outline: 2px solid #655b00; outline-offset: 3px; }
+/* It floats, because it can appear on any page and must not move the content. */
+.nt-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: min(490px, calc(100vw - 32px)); }
+.nt-toast { display: flex; gap: 16px; align-items: flex-start; width: 100%; padding: 15px 16px 17px; border: 1px solid #dfe0d9; border-radius: 8px; background: white; box-shadow: 0 6px 18px rgb(0 0 0 / 12%); color: #171714; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.nt-toast::before { flex: none; width: 10px; height: 10px; margin: 6px -4px 0 0; border-radius: 50%; background: #28613d; content: ''; }
+.nt-toast--cancelled::before { background: #a33326; }
+.nt-toast > span { flex: 1; min-width: 0; }
+.nt-toast strong { display: block; font: 600 16px/22px Inter, sans-serif; }
+.nt-toast span > span { display: block; margin-top: 4px; color: #5b5a55; font: 14px/19px 'Funnel Sans', sans-serif; }
+.nt-toast svg { flex: none; margin-top: 3px; }
+.nt-toast:hover { background: #fafaf5; }
+.nt-toast[disabled] { cursor: progress; opacity: .75; }
+.nt-toast:focus-visible { outline: 2px solid #655b00; outline-offset: 3px; }
 
 /* Five links and the bell share one row until the links move to the bottom at 580px. The badge is decoration. */
 @media (min-width: 581px) and (max-width: 660px) {
@@ -33,6 +40,8 @@
   .catalogue .stay-header nav { font-size: 10.5px; }
   .catalogue .stay-brand { padding-right: 6px; font-size: 14px; }
   .catalogue .stay-header .nt-bell { width: 32px; }
+  .nt-bell > svg { left: 2px; }
+  .nt-bell > span { left: 15px; }
   .catalogue .stay-account { padding-inline: 7px; }
 }
 @media (max-width: 580px) {

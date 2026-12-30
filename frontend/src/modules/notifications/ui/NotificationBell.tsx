@@ -11,9 +11,9 @@ export function NotificationBell() {
   return (
     <Link className="nt-bell" to="/notifications" aria-current={pathname === '/notifications' ? 'page' : undefined}
       aria-label={'Notifications' + (inbox.unread ? ', ' + count + ' unread' : '')}>
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8"
+      <svg viewBox="0 0 22 22" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.6"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M5 17h14l-1.6-2.6V10a5.4 5.4 0 0 0-10.8 0v4.4zM10 20.2h4" />
+        <path d="M3 16.6h16l-1.8-3.8V8.9a6.2 6.2 0 0 0-12.4 0v3.9zM8.8 19.2a2.7 2.7 0 0 0 4.4 0" />
       </svg>
       {inbox.unread > 0 && <span aria-hidden="true">{count}</span>}
     </Link>

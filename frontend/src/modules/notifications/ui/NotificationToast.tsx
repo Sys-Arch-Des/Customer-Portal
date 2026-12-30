@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import { useButton } from '../../../headless/button/useButton';
 import { useOpenBooking } from '../hooks/useOpenBooking';
 import type { Notification } from '../services/notificationService';
@@ -9,23 +10,32 @@ export function NotificationToast({ toast, markRead, onClose }: {
   markRead: (notification: Notification) => Promise<void>;
   onClose: (id: string) => void;
 }) {
+  const navigate = useNavigate();
   const { opening, open } = useOpenBooking(markRead);
-  const view = useButton({
+  const card = useButton({
     loading: Boolean(toast) && opening === toast?.notificationId,
-    onPress: () => { if (toast) void open(toast).then(() => onClose(toast.notificationId)); },
+    onPress: () => { if (toast) void follow(toast); },
   });
-  const close = useButton({ onPress: () => { if (toast) onClose(toast.notificationId); } });
+
+  async function follow(notification: Notification) {
+    if (notification.sourceType === 'BOOKING') await open(notification);
+    else void navigate('/notifications');
+    onClose(notification.notificationId);
+  }
+
   return (
     <div className="nt-toast-region" role="status">
       {toast && (
-        <section className="nt-toast" aria-label="New notification">
-          <strong>{toast.title}</strong>
-          <p>{toast.message}</p>
-          <div>
-            {toast.sourceType === 'BOOKING' && <button {...view}>View booking</button>}
-            <button {...close}>Dismiss</button>
-          </div>
-        </section>
+        <button {...card} className={'nt-toast' + (toast.type === 'BOOKING_CANCELLED' ? ' nt-toast--cancelled' : '')}>
+          <span>
+            <strong>{toast.title}</strong>
+            <span>{toast.message}</span>
+          </span>
+          <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M1.5 8h13M9 2.5 14.5 8 9 13.5" />
+          </svg>
+        </button>
       )}
     </div>
   );
