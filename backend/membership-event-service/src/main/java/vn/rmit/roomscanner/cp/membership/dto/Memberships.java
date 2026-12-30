@@ -1,7 +1,10 @@
 package vn.rmit.roomscanner.cp.membership.dto;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 //REST shapes of the membership API (contract §5).
 public final class Memberships {
@@ -30,7 +33,12 @@ public final class Memberships {
                                String checkoutUrl, Instant expiresAt) {
     }
 
-    public record ApiError(String code, String message, boolean retryable) {
+    // fieldErrors is left out when it is empty.
+    @JsonInclude(JsonInclude.Include.NON_EMPTY)
+    public record ApiError(String code, String message, boolean retryable, List<FieldError> fieldErrors) {
+    }
+
+    public record FieldError(String field, String message) {
     }
 
     public record ErrorEnvelope(ApiError error) {
