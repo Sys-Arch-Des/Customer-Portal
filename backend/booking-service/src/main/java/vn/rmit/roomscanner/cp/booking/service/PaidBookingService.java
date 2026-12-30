@@ -126,7 +126,8 @@ public class PaidBookingService {
         if (!order.customerId().equals(event.customerId())) {
             return "customerId";
         }
-        if (!PAID_STATUSES.contains(event.paymentStatus()) || event.captureReference() == null) {
+        if (event.paymentStatus() == null || !PAID_STATUSES.contains(event.paymentStatus())
+                || event.captureReference() == null) {
             return "paymentStatus or captureReference";
         }
         if (!order.paymentProvider().equals(event.paymentProvider())) {

@@ -32,8 +32,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -406,11 +407,16 @@ class PaidBookingFlowTests {
                 String.class, order.id())).isEqualTo("CAPTURED_HELD");
     }
 
-    @Test
-    void aWinnerWithAnotherPaymentStatusIsNeverSubmitted() throws Exception {
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = "PAYMENT_PENDING")
+    void aWinnerWithoutAPaidStatusIsConsumedButNeverSubmitted(String paymentStatus) throws Exception {
         Order order = paidOrder();
-        pay(order, "PAYMENT_PENDING");
-        Thread.sleep(800);
+        String messageId = pay(order, paymentStatus);
+        waitUntil(() -> jdbc.queryForObject("""
+                SELECT EXISTS(SELECT 1 FROM inbox_message
+                    WHERE consumer = 'booking-service.payment-events' AND message_id = ?)
+                """, Boolean.class, messageId), "invalid payment event consumed");
         assertThat(status(order)).isEqualTo("PAYMENT_PENDING");
         assertThat(requests(order, "booking.create.request")).isEmpty();
     }
@@ -652,15 +658,15 @@ class PaidBookingFlowTests {
     }
 
     /** The same with Payment's status: {@code SUCCEEDED} (pay-now) or {@code CAPTURED_HELD} (escrow, M2-41). */
-    private void pay(Order order, String paymentStatus) throws Exception {
-        pay(order, money(4500), null, paymentStatus);
+    private String pay(Order order, String paymentStatus) throws Exception {
+        return pay(order, money(4500), null, paymentStatus);
     }
 
     private void pay(Order order, JsonNode amount, java.math.BigDecimal fxRate) throws Exception {
         pay(order, amount, fxRate, "SUCCEEDED");
     }
 
-    private void pay(Order order, JsonNode amount, java.math.BigDecimal fxRate, String paymentStatus) throws Exception {
+    private String pay(Order order, JsonNode amount, java.math.BigDecimal fxRate, String paymentStatus) throws Exception {
         ObjectNode payload = json.createObjectNode().put("paymentId", order.paymentId()).put("purpose", "BOOKING")
                 .put("purposeRefId", order.id()).put("customerId", order.customer()).put("paymentProvider", "PAYPAL")
                 .put("paymentStatus", paymentStatus).put("captureReference", "CAP-" + order.id())
@@ -668,8 +674,10 @@ class PaidBookingFlowTests {
         payload.set("amount", amount);
         payload.set("gatewayAmount", money(4500));
         payload.put("fxRate", fxRate).putNull("fxQuoteId");
-        kafka.send(PAYMENT_EVENTS, order.id(), codec.encode(KafkaEnvelope.event("payment.attempt.succeeded",
-                order.id(), payload))).get(10, TimeUnit.SECONDS);
+        if (paymentStatus == null) payload.remove("paymentStatus");
+        var event = KafkaEnvelope.event("payment.attempt.succeeded", order.id(), payload);
+        kafka.send(PAYMENT_EVENTS, order.id(), codec.encode(event)).get(10, TimeUnit.SECONDS);
+        return event.messageId();
     }
 
     /** CP-01 {@code booking.outcome.changed}. */
