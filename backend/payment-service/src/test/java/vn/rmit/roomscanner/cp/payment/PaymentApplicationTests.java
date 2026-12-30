@@ -34,7 +34,8 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
 @Testcontainers
-@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false"})
+@SpringBootTest(properties = {"eureka.client.enabled=false", "cp.messaging.outbox.relay-enabled=false",
+        "cp.payment.operation-listener.enabled=false"})
 class PaymentApplicationTests {
 
     private static final String OWN_PASSWORD = "payment-test-password";
@@ -81,9 +82,10 @@ class PaymentApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndThePaymentCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4");
+                String.class)).containsExactly("1", "2", "3", "4", "5");
         assertThat(jdbc.queryForList("SELECT to_regclass('payment_transaction')::text, "
-                + "to_regclass('payment_gateway_event')::text, to_regclass('payment_refund')::text")).singleElement()
+                + "to_regclass('payment_gateway_event')::text, to_regclass('payment_refund')::text, "
+                + "to_regclass('payment_operation')::text, to_regclass('provider_account')::text")).singleElement()
                 .satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }
 
@@ -95,7 +97,7 @@ class PaymentApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(4);
+                .as("the service's own history holds only its own migrations").isEqualTo(5);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

@@ -48,6 +48,7 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
         "cp.messaging.outbox.relay-enabled=false",
+        "cp.payment.operation-listener.enabled=false",
         "cp.payment.frontend-base-url=https://app.example",
         "cp.payment.callback-base-url=https://app.example",
         "cp.payment.expiry-sweep=1h",
@@ -238,8 +239,10 @@ class PaymentFlowTests {
                 .andExpect(jsonPath("$.data.items[0].provider").value("PAYPAL"))
                 .andExpect(jsonPath("$.data.items[0].available").value(true))
                 .andExpect(jsonPath("$.data.items[0].supportedCurrencies[0]").value("USD"))
-                .andExpect(jsonPath("$.data.items[0].capabilities", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].capabilities", hasSize(3)))
                 .andExpect(jsonPath("$.data.items[0].capabilities[0]").value("PAY_NOW"))
+                .andExpect(jsonPath("$.data.items[0].capabilities[1]").value("REFUND"))
+                .andExpect(jsonPath("$.data.items[0].capabilities[2]").value("RETURN_PAYOUT"))
                 .andExpect(jsonPath("$.data.unavailableReason").isEmpty());
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-cents&currency=USD")))
                 .andExpect(status().isOk())

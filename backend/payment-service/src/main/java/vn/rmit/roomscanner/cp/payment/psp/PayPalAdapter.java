@@ -212,6 +212,168 @@ public class PayPalAdapter implements PspAdapter {
     }
 
     @Override
+    public String payerOf(String orderReference) {
+        try {
+            String payer = get("/v2/checkout/orders/{id}", orderReference).path("payer").path("payer_id").asText("");
+            return payer.isBlank() ? null : payer;
+        } catch (PspRejected rejected) {
+            throw new PspUnavailable("PayPal refused to show order: " + rejected.failure().code(), rejected);
+        }
+    }
+
+    /**
+     * Payouts v1 {@code POST /v1/payments/payouts}, authenticated as the provider's own app. One item to a payer ID.
+     * PayPal answers {@code 201} with the batch header; the item status is read with {@link #queryPayout}. A reused
+     * {@code sender_batch_id} is refused with a link to the first batch, which is then read instead.
+     */
+    @Override
+    public void prepareSource(SourceCredentials source) {
+        sourceToken(source);
+    }
+
+    @Override
+    public PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId, long amountMinor,
+                               String currency, String note) {
+        String bearer = sourceToken(source);
+        ObjectNode body = json.createObjectNode();
+        body.putObject("sender_batch_header").put("sender_batch_id", requestId)
+                .put("recipient_type", "PAYPAL_ID")
+                .put("email_subject", "RoomScanner: your booking payment is returned")
+                .put("email_message", note);
+        ObjectNode item = body.putArray("items").addObject()
+                .put("recipient_type", "PAYPAL_ID")
+                .put("receiver", receiverPayerId)
+                .put("note", note)
+                .put("sender_item_id", requestId);
+        item.putObject("amount").put("currency", currency).put("value", decimal(amountMinor, currency));
+        String reply;
+        try {
+            reply = paypal.post().uri("/v1/payments/payouts")
+                    .headers(h -> {
+                        h.setBearerAuth(bearer);
+                        h.setContentType(MediaType.APPLICATION_JSON);
+                        h.set("PayPal-Request-Id", requestId);
+                    })
+                    .body(body.toString()).retrieve().body(String.class);
+        } catch (RestClientResponseException response) {
+            int status = response.getStatusCode().value();
+            if (status == 401) {
+                forgetSourceToken(source);
+            }
+            if (status == 403) {
+                // NOT_AUTHORIZED: the provider's app has no Payouts permission, so PayPal created no batch.
+                return new PayoutResult(PayoutResult.Kind.NOT_PERMITTED, null, null,
+                        issue(response.getResponseBodyAsString()));
+            }
+            if (response.getStatusCode().is5xxServerError() || status == 401 || status == 429 || status == 409) {
+                throw new PspUnavailable("PayPal create payout answered " + status, response);
+            }
+            JsonNode error = readOrEmpty(response.getResponseBodyAsString());
+            String original = batchLink(error);
+            if (original != null) {
+                // Duplicate sender_batch_id: the first call created the batch; read it.
+                return queryPayout(source, original);
+            }
+            String issue = issue(response.getResponseBodyAsString());
+            return new PayoutResult(PayoutResult.Kind.FAILED, null, null, issue);
+        } catch (ResourceAccessException unreachable) {
+            throw new PspUnavailable("PayPal create payout got no answer", unreachable);
+        } catch (RestClientException other) {
+            throw new PspUnavailable("PayPal create payout failed", other);
+        }
+        JsonNode batch = readOrEmpty(reply);
+        String batchId = batch.path("batch_header").path("payout_batch_id").asText("");
+        if (batchId.isBlank()) {
+            throw new PspUnavailable("PayPal payout reply has no payout_batch_id", null);
+        }
+        return fromBatch(batchId, batch);
+    }
+
+    @Override
+    public PayoutResult queryPayout(SourceCredentials source, String batchReference) {
+        String bearer = sourceToken(source);
+        String reply;
+        try {
+            reply = paypal.get().uri("/v1/payments/payouts/{id}", batchReference)
+                    .headers(h -> h.setBearerAuth(bearer)).retrieve().body(String.class);
+        } catch (RestClientResponseException response) {
+            if (response.getStatusCode().value() == 401) {
+                forgetSourceToken(source);
+            }
+            // CP created this batch, so a refusal to show it is not an answer about money.
+            throw new PspUnavailable("PayPal show payout answered " + response.getStatusCode().value(), response);
+        } catch (RestClientException unreachable) {
+            throw new PspUnavailable("PayPal show payout got no answer", unreachable);
+        }
+        return fromBatch(batchReference, readOrEmpty(reply));
+    }
+
+    /**
+     * Item {@code transaction_status}: {@code SUCCESS} is the only success; {@code FAILED}, {@code DENIED},
+     * {@code BLOCKED}, {@code RETURNED}, {@code REFUNDED} and {@code REVERSED} are final failures; {@code PENDING},
+     * {@code UNCLAIMED}, {@code ONHOLD}, {@code NEW} or a new value are not final. Without items, a {@code DENIED}
+     * or {@code CANCELED} batch is a failure and anything else is pending.
+     */
+    private PayoutResult fromBatch(String batchId, JsonNode batch) {
+        JsonNode item = batch.path("items").path(0);
+        if (item.isMissingNode()) {
+            String batchStatus = batch.path("batch_header").path("batch_status").asText("");
+            return switch (batchStatus) {
+                case "DENIED", "CANCELED" -> new PayoutResult(PayoutResult.Kind.FAILED, batchId, null,
+                        "PAYOUT_BATCH_" + batchStatus);
+                default -> new PayoutResult(PayoutResult.Kind.PENDING, batchId, null, null);
+            };
+        }
+        String itemId = item.path("payout_item_id").asText(null);
+        String status = item.path("transaction_status").asText("");
+        return switch (status) {
+            case "SUCCESS" -> new PayoutResult(PayoutResult.Kind.SUCCEEDED, batchId, itemId, null);
+            case "FAILED", "DENIED", "BLOCKED", "RETURNED", "REFUNDED", "REVERSED" -> {
+                String name = item.path("errors").path("name").asText("");
+                yield new PayoutResult(PayoutResult.Kind.FAILED, batchId, itemId,
+                        name.isBlank() ? "PAYOUT_" + status : truncate(name));
+            }
+            default -> new PayoutResult(PayoutResult.Kind.PENDING, batchId, itemId, null);
+        };
+    }
+
+    /** The batch ID in a duplicate-{@code sender_batch_id} refusal's HATEOAS link, if any. */
+    private static String batchLink(JsonNode error) {
+        for (JsonNode link : error.path("links")) {
+            String href = link.path("href").asText("");
+            int at = href.indexOf("/v1/payments/payouts/");
+            if (at >= 0) {
+                String id = href.substring(at + "/v1/payments/payouts/".length()).split("[/?#]")[0];
+                if (!id.isBlank()) {
+                    return id;
+                }
+            }
+        }
+        for (JsonNode detail : error.path("details")) {
+            JsonNode found = detail.path("links");
+            if (!found.isMissingNode()) {
+                String id = batchLink(detail);
+                if (id != null) {
+                    return id;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String truncate(String code) {
+        return code.length() > 60 ? code.substring(0, 60) : code;
+    }
+
+    private JsonNode readOrEmpty(String body) {
+        try {
+            return json.readTree(body == null || body.isBlank() ? "{}" : body);
+        } catch (JsonProcessingException unreadable) {
+            return json.createObjectNode();
+        }
+    }
+
+    @Override
     public boolean verifyWebhook(Map<String, String> headers, String rawBody) {
         if (settings.webhookId().isBlank()) {
             throw new PspUnavailable("PAYPAL_WEBHOOK_ID is not configured", null);
@@ -249,6 +411,12 @@ public class PayPalAdapter implements PspAdapter {
     // ------------------------------------------------------------------ mapping
 
     private CaptureResult fromOrder(JsonNode order) {
+        String payer = order.path("payer").path("payer_id").asText("");
+        CaptureResult result = fromOrderCaptures(order);
+        return payer.isBlank() ? result : result.withPayer(payer);
+    }
+
+    private CaptureResult fromOrderCaptures(JsonNode order) {
         JsonNode captures = order.path("purchase_units").path(0).path("payments").path("captures");
         if (captures.isArray() && !captures.isEmpty()) {
             return fromCapture(captures.get(0));
@@ -371,6 +539,44 @@ public class PayPalAdapter implements PspAdapter {
 
     private synchronized void forgetToken() {
         accessToken = null;
+    }
+
+    private record SourceToken(String value, Instant expiresAt) {
+    }
+
+    /** Tokens of providers' own apps (RETURN_PAYOUT), keyed by client ID; never the merchant token. */
+    private final Map<String, SourceToken> sourceTokens = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Client-credentials token of a provider's app, cached like the merchant token. */
+    private String sourceToken(SourceCredentials source) {
+        SourceToken cached = sourceTokens.get(source.clientId());
+        if (cached != null && clock.instant().isBefore(cached.expiresAt())) {
+            return cached.value();
+        }
+        String basic = Base64.getEncoder().encodeToString(
+                (source.clientId() + ":" + source.clientSecret()).getBytes(StandardCharsets.UTF_8));
+        LinkedMultiValueMap<String, String> form = new LinkedMultiValueMap<>();
+        form.add("grant_type", "client_credentials");
+        JsonNode reply;
+        try {
+            reply = send("get source token", () -> paypal.post().uri("/v1/oauth2/token")
+                    .header(HttpHeaders.AUTHORIZATION, "Basic " + basic)
+                    .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                    .body(form).retrieve().body(String.class));
+        } catch (PspRejected | PspUnavailable refused) {
+            throw new SourceUnavailable("No PayPal token for the provider's source account", refused);
+        }
+        String token = reply.path("access_token").asText("");
+        if (token.isBlank()) {
+            throw new SourceUnavailable("PayPal source token reply has no access_token", null);
+        }
+        sourceTokens.put(source.clientId(), new SourceToken(token,
+                clock.instant().plusSeconds(Math.max(0, reply.path("expires_in").asLong(0) - 60))));
+        return token;
+    }
+
+    private void forgetSourceToken(SourceCredentials source) {
+        sourceTokens.remove(source.clientId());
     }
 
     private interface Call {

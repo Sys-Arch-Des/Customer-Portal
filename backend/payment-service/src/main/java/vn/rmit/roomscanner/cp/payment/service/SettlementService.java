@@ -247,6 +247,10 @@ public class SettlementService {
         // Same order lock as CheckoutService.claim, so a new attempt never slips past a winner being recorded.
         payments.lockOrder(found.purpose(), found.purposeRefId());
         PaymentRecord payment = payments.lock(paymentId).orElseThrow();
+        if (result.payerReference() != null) {
+            // The payer of the order, for a later RETURN_PAYOUT to the customer (M2-40, contract §8.8 R4).
+            payments.recordPayer(paymentId, result.payerReference());
+        }
         PaymentStatus from = payment.status();
         if (!from.open()) {
             return payment;

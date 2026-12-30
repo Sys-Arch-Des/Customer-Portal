@@ -29,7 +29,7 @@ public class PaymentRepository {
                                 String pspCaptureReference,
                                 Long gatewayAmountMinor, String gatewayCurrency, String failureCode,
                                 String failureMessage, boolean winner, Instant capturedAt, Instant createdAt,
-                                Instant updatedAt) {
+                                Instant updatedAt, String payerReference) {
     }
 
     /** A new attempt before it reaches the PSP. */
@@ -43,7 +43,7 @@ public class PaymentRepository {
             idempotency_key, request_hash, pay_by, psp_order_reference, checkout_url, capture_requested_at,
             capture_lease_id,
             psp_capture_reference, gateway_amount_minor, gateway_currency, failure_code, failure_message, winner,
-            captured_at, created_at, updated_at""";
+            captured_at, created_at, updated_at, payer_reference""";
 
     private final JdbcClient db;
 
@@ -244,6 +244,20 @@ public class PaymentRepository {
                 .update();
     }
 
+    /** A full PP-09 refund ended: {@code REFUND_PENDING -> REFUNDED | REFUND_FAILED} (M2-40). */
+    public void finishRefund(UUID paymentId, boolean refunded) {
+        db.sql("""
+                        UPDATE payment_transaction SET status = ?, updated_at = now()
+                        WHERE payment_id = ? AND status = 'REFUND_PENDING'""")
+                .params(refunded ? "REFUNDED" : "REFUND_FAILED", paymentId).update();
+    }
+
+    /** Stores the PSP's payer ID the first time PayPal shows it (M2-40: the receiver of a RETURN_PAYOUT). */
+    public void recordPayer(UUID paymentId, String payerReference) {
+        db.sql("UPDATE payment_transaction SET payer_reference = ? WHERE payment_id = ? AND payer_reference IS NULL")
+                .params(payerReference, paymentId).update();
+    }
+
     /**
      * Closes attempts nobody approved before {@code payBy}. Rows with a capture request are skipped: PayPal may
      * have charged them, so they settle through capture or reconciliation instead.
@@ -283,7 +297,8 @@ public class PaymentRepository {
                 rs.getBoolean("winner"),
                 instant(rs, "captured_at"),
                 instant(rs, "created_at"),
-                instant(rs, "updated_at"));
+                instant(rs, "updated_at"),
+                rs.getString("payer_reference"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {
