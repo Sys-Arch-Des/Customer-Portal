@@ -35,7 +35,7 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
         Check your connection and try again.
       </Notice>}
       {readError && <p className="bk-problem" role="alert">We couldn’t mark this notification as read. Try again.</p>}
-      {!loaded && !failed && <p role="status">Loading notifications…</p>}
+      {!loaded && !failed && <Loading />}
       {loaded && items.length === 0 && <Notice title="No notifications yet"
         actions={<ActionLink to="/bookings">View bookings</ActionLink>}>
         Check My bookings for the current status of your stay.
@@ -50,6 +50,18 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
         </section>
       )}
       {hasMore && !failed && <div><Action loading={loading} onPress={showOlder}>Show older</Action></div>}
+    </div>
+  );
+}
+
+// Three placeholder rows with the size of a notification.
+function Loading() {
+  return (
+    <div className="nt-loading" role="status">
+      <p>Loading notifications…</p>
+      <ul className="nt-list" aria-hidden="true">
+        {[1, 2, 3].map(row => <li key={row}><span /><span /><span /></li>)}
+      </ul>
     </div>
   );
 }

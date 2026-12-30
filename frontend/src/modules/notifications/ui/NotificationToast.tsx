@@ -7,14 +7,14 @@ import './notifications.css';
 export function NotificationToast({ toast, markRead, onClose }: {
   toast: Notification | null;
   markRead: (notification: Notification) => Promise<void>;
-  onClose: () => void;
+  onClose: (id: string) => void;
 }) {
   const { opening, open } = useOpenBooking(markRead);
   const view = useButton({
-    loading: Boolean(opening),
-    onPress: () => { if (toast) void open(toast).then(onClose); },
+    loading: Boolean(toast) && opening === toast?.notificationId,
+    onPress: () => { if (toast) void open(toast).then(() => onClose(toast.notificationId)); },
   });
-  const close = useButton({ onPress: onClose });
+  const close = useButton({ onPress: () => { if (toast) onClose(toast.notificationId); } });
   return (
     <div className="nt-toast-region" role="status">
       {toast && (

@@ -156,7 +156,7 @@ export function useInbox(customerId: string | undefined) {
     available: Boolean(customerId) && allowed,
     toast, loading, failed, readError, markRead, refresh,
     showOlder: () => setRows(count => count + PAGE_ROWS),
-    closeToast: () => setToast(null),
+    closeToast: (id: string) => setToast(current => current?.notificationId === id ? null : current),
   };
 }
 

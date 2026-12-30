@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { checkoutService } from '../../bookings/services/checkoutService';
 import type { Notification } from '../services/notificationService';
@@ -7,13 +7,15 @@ import type { Notification } from '../services/notificationService';
 export function useOpenBooking(markRead: (notification: Notification) => Promise<void>) {
   const navigate = useNavigate();
   const [opening, setOpening] = useState('');
+  const latest = useRef(0);
 
   async function open(notification: Notification) {
-    if (opening) return;
+    const request = ++latest.current;
     const from = window.location.pathname;
     setOpening(notification.notificationId);
     void markRead(notification);
     const stays = await checkoutService.stays(new AbortController().signal).catch(() => []);
+    if (request !== latest.current) return; // another booking was chosen meanwhile
     const stay = stays.find(({ bookingId }) => bookingId === notification.sourceId);
     setOpening('');
     // The customer may have opened another page meanwhile.

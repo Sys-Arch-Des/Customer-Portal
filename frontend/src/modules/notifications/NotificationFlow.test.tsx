@@ -135,6 +135,61 @@ it('opens the booking of a toast by its PP booking ID', async () => {
   expect(called('PATCH /api/v1/notifications/3/read')).toHaveLength(1);
 });
 
+it('keeps a newer toast while the booking of an older one is still being looked up', async () => {
+  const read = (id: string) => () => result(item(id, { isRead: true }));
+  Object.assign(routes, { 'PATCH /api/v1/notifications/3/read': read('3'), 'PATCH /api/v1/notifications/4/read': read('4') });
+  await open('/notifications');
+  const answers: ((response: Response) => void)[] = [];
+  routes['GET /api/v1/bookings?limit=50'] = () => new Promise<Response>(resolve => { answers.push(resolve); });
+  const bookings = () => result({ items: [
+    { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
+  await push(item('3'));
+  await press('View booking', '.nt-toast');
+  await push(item('4'));
+  await act(async () => answers[0](bookings()));
+  await wait();
+  expect(window.location.pathname).toBe('/bookings/o-3');
+  expect(toast()?.textContent).toContain('Stay 4 is confirmed.');
+  await wait(7_900);
+  expect(toast()).not.toBeNull();
+  await wait(200);
+  expect(toast()).toBeNull();
+});
+
+it('opens the booking that was chosen last when two lookups overlap', async () => {
+  const read = (id: string) => () => result(item(id, { isRead: true }));
+  Object.assign(routes, { 'PATCH /api/v1/notifications/3/read': read('3'), 'PATCH /api/v1/notifications/4/read': read('4') });
+  await open('/notifications');
+  const answers: ((response: Response) => void)[] = [];
+  routes['GET /api/v1/bookings?limit=50'] = () => new Promise<Response>(resolve => { answers.push(resolve); });
+  const bookings = () => result({ items: [
+    { orderId: 'o-3', bookingId: 'pp-3' }, { orderId: 'o-4', bookingId: 'pp-4' }], nextCursor: null });
+  await push(item('3'));
+  await press('View booking', '.nt-toast');
+  await push(item('4'));
+  await press('View booking', '.nt-toast');
+  expect(answers).toHaveLength(2);
+  await act(async () => answers[0](bookings()));
+  await wait();
+  expect(window.location.pathname).toBe('/notifications');
+  await act(async () => answers[1](bookings()));
+  await wait();
+  expect(window.location.pathname).toBe('/bookings/o-4');
+  expect(toast()).toBeNull();
+});
+
+it('shows three placeholder rows until the inbox is loaded', async () => {
+  let answer!: (response: Response) => void;
+  routes[LIST] = () => new Promise<Response>(resolve => { answer = resolve; });
+  await open('/notifications');
+  expect(document.querySelector('main [role=status]')?.textContent).toContain('Loading notifications');
+  expect(document.querySelectorAll('.nt-loading li')).toHaveLength(3);
+  await act(async () => answer(result({ items: [item('2')], nextCursor: null })));
+  await wait();
+  expect(document.querySelector('.nt-loading')).toBeNull();
+  expect(rows()).toHaveLength(1);
+});
+
 it('opens My bookings when the booking cannot be found', async () => {
   routes['PATCH /api/v1/notifications/2/read'] = () => result(item('2', { isRead: true }));
   await open('/notifications');
