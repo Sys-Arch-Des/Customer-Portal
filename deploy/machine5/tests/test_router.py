@@ -384,3 +384,37 @@ with db.transaction(force_rollback=True):
     assert delivered == [b"ok", b"transient", b"later"]
     assert not pop()[1]
     print("PASS permanent row isolation, transient retry and later delivery")
+
+
+for synchronous in (True, False):
+    with db.transaction(force_rollback=True):
+        producer = Mock()
+        fatal = KafkaError(KafkaError._FATAL) if synchronous else KafkaError(KafkaError._FAIL, fatal=True)
+
+        def fail_second(topic, raw, key, on_delivery):
+            if key == b"fatal":
+                if synchronous:
+                    raise KafkaException(fatal)
+                on_delivery(fatal, None)
+            else:
+                on_delivery(None, None)
+
+        producer.produce.side_effect = fail_second
+        for key in ("sent", "fatal", "later"):
+            r.send(cp, "booking.outcome.changed", "events", key, {})
+        try:
+            drain(db, producer)
+        except KafkaException as exc:
+            assert exc.args[0] is fatal
+        else:
+            raise AssertionError("fatal producer error did not stop the router")
+        assert producer.produce.call_count == 2
+        assert db.execute("SELECT message_key FROM router_outbox ORDER BY seq").fetchall() == [
+            ("fatal",), ("later",)
+        ]
+        replacement = Mock()
+        replacement.produce.side_effect = lambda topic, raw, key, on_delivery: on_delivery(None, None)
+        drain(db, replacement)
+        assert [call.kwargs["key"] for call in replacement.produce.call_args_list] == [b"fatal", b"later"]
+        assert not pop()[1]
+print("PASS fatal producer restart preserves progress and delivery order")

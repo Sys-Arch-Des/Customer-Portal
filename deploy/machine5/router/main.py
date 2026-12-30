@@ -50,6 +50,7 @@ def publish(producer, topic, key, body, timeout):
 
 
 def drain(db, producer):
+    fatal_error = None
     with db.transaction():
         # Serialize publication so a later event cannot overtake a pending delivery.
         if not db.execute("SELECT pg_try_advisory_xact_lock(501401)").fetchone()[0]:
@@ -66,6 +67,9 @@ def drain(db, producer):
                 break
             error = publish(producer, topic, key, body, remaining)
             if error is not None:
+                if error.fatal() or error.code() == KafkaError._FATAL:
+                    fatal_error = error
+                    break
                 if error.code() not in PERMANENT_RECORD_ERRORS:
                     logging.getLogger(__name__).warning(
                         "Delivery deferred seq=%s topic=%s reason=%s", seq, topic, error.name()
@@ -81,6 +85,9 @@ def drain(db, producer):
                     seq, topic, body.get("messageId"), body.get("correlationId"), error.name(),
                 )
             db.execute("DELETE FROM router_outbox WHERE seq=%s", (seq,))
+    # Commit earlier deliveries before exiting so Compose replaces the unusable producer.
+    if fatal_error is not None:
+        raise KafkaException(fatal_error)
 
 
 def run():
