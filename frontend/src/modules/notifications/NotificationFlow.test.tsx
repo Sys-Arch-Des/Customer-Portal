@@ -275,9 +275,7 @@ it('keeps a push and a local read that happen while a reconnect reads the inbox'
   await reconnect();
   await push(nth(22));
   routes['PATCH /api/v1/notifications/n21/read'] = () => result(nth(21, true));
-  await act(async () => [...document.querySelectorAll<HTMLElement>('.nt-list li')][1]
-    .querySelectorAll<HTMLElement>('button')[1].click());
-  await wait();
+  await press('Mark as read', '.nt-list li:nth-child(2)');
   await act(async () => answer(result({ items: [nth(1)], nextCursor: null })));
   await wait();
   expect(rows()[0]).toBe('Stay 22');
@@ -298,6 +296,8 @@ it('explains an outage and an empty inbox', async () => {
   routes[LIST] = () => result({ items: [], nextCursor: null });
   await press('Try again');
   expect(text()).toContain('No notifications yet');
+  expect([...document.querySelectorAll('main a')].find(node => node.textContent === 'View bookings')?.getAttribute('href'))
+    .toBe('/bookings');
   expect(document.querySelector('[role=alert]')).toBeNull();
 });
 

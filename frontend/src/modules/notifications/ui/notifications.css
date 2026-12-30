@@ -1,18 +1,19 @@
 /* Header bell, notification centre and toast. The toast also appears on pages without `.catalogue`. */
-.stay-header .nt-bell { position: relative; display: grid; place-items: center; flex: none; width: 40px; height: 40px; margin-left: auto; border-radius: 6px; }
+.stay-header .nt-bell { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; margin-left: auto; border-radius: 8px; }
 .stay-header .nt-bell:hover { background: #f5f5ed; }
-.stay-header .nt-bell[aria-current] { height: 40px; border: 0; background: #f4f0ca; }
+.stay-header .nt-bell[aria-current] { height: 42px; border: 0; }
 .nt-bell + .stay-account { margin-left: 0; }
 .nt-bell > span { position: absolute; top: 1px; right: 0; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #a33326; color: white; font: 600 11px/18px Inter, sans-serif; text-align: center; }
 
+.catalogue .nt-heading { margin: 0 0 12px; font: 600 19px/24px Inter, sans-serif; }
 .nt-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
-.nt-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 14px; border-top: 1px solid var(--bk-rule); }
-.nt-list li > div:first-child { flex: 1 1 320px; }
-.nt-list .nt-unread { background: #fcfae9; }
-.catalogue .nt-list h2 { margin: 0; font: 600 16px/22px Inter, sans-serif; }
-.nt-list h2 span { margin-left: 8px; padding: 2px 7px; border-radius: 10px; background: #f4f0ca; color: #554b10; font-size: 11px; }
-.catalogue .nt-list p { margin: 4px 0; font-size: 15px; }
-.nt-list time { color: var(--muted); font-size: 13px; }
+.nt-list li { padding: 13px 0 15px; border-top: 1px solid var(--bk-rule); }
+.catalogue .nt-list h3 { margin: 0; font: 600 18px/23px Inter, sans-serif; }
+.catalogue .nt-list p { margin: 5px 0 9px; font-size: 14px; line-height: 19px; }
+.nt-status { display: flex; align-items: center; gap: 12px; font: 13px/18px Inter, sans-serif; color: var(--muted); }
+.nt-status strong { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
+.nt-status strong::before { width: 8px; height: 8px; border-radius: 50%; background: #795b14; content: ''; }
+.nt-list .bk-actions { margin-top: 12px; }
 
 .nt-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: min(360px, calc(100vw - 32px)); }
 .nt-toast { padding: 16px; border: 1px solid #dfe0d9; border-left: 4px solid #bfb21a; border-radius: 6px; background: white; box-shadow: 0 8px 24px rgb(0 0 0 / 16%); color: #171714; font: 14px/20px Inter, sans-serif; overflow-wrap: anywhere; }
@@ -31,5 +32,6 @@
   .catalogue .stay-account { padding-inline: 7px; }
 }
 @media (max-width: 580px) {
+  .catalogue .nt-list h3 { font-size: 16px; line-height: 21px; }
   .nt-toast-region { right: 16px; bottom: 72px; }
 }

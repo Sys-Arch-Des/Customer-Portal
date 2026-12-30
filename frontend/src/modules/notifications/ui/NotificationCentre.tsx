@@ -1,4 +1,4 @@
-import { Action, Notice } from '../../bookings/ui/BookingParts';
+import { Action, ActionLink, Notice } from '../../bookings/ui/BookingParts';
 import type { InboxValue } from '../hooks/useInbox';
 import { useNotifications } from '../hooks/useNotifications';
 import { useOpenBooking } from '../hooks/useOpenBooking';
@@ -36,14 +36,18 @@ function Inbox({ inbox }: { inbox: InboxValue }) {
       </Notice>}
       {readError && <p className="bk-problem" role="alert">We couldn’t mark this notification as read. Try again.</p>}
       {!loaded && !failed && <p role="status">Loading notifications…</p>}
-      {loaded && items.length === 0 && <Notice title="No notifications yet">
-        We’ll tell you here when a booking is confirmed or cancelled.
+      {loaded && items.length === 0 && <Notice title="No notifications yet"
+        actions={<ActionLink to="/bookings">View bookings</ActionLink>}>
+        Check My bookings for the current status of your stay.
       </Notice>}
       {items.length > 0 && (
-        <ul className="nt-list">
-          {items.map(item => <Row key={item.notificationId} item={item} opening={opening === item.notificationId}
-            onOpen={() => void open(item)} onRead={() => void markRead(item)} />)}
-        </ul>
+        <section aria-labelledby="nt-latest">
+          <h2 className="nt-heading" id="nt-latest">Latest updates</h2>
+          <ul className="nt-list">
+            {items.map(item => <Row key={item.notificationId} item={item} opening={opening === item.notificationId}
+              onOpen={() => void open(item)} onRead={() => void markRead(item)} />)}
+          </ul>
+        </section>
       )}
       {hasMore && !failed && <div><Action loading={loading} onPress={showOlder}>Show older</Action></div>}
     </div>
@@ -57,15 +61,16 @@ function Row({ item, opening, onOpen, onRead }: {
   onRead: () => void;
 }) {
   return (
-    <li className={item.isRead ? undefined : 'nt-unread'}>
-      <div>
-        <h2>{item.title}{!item.isRead && <span>Unread</span>}</h2>
-        <p>{item.message}</p>
+    <li>
+      <h3>{item.title}</h3>
+      <p>{item.message}</p>
+      <div className="nt-status">
+        {!item.isRead && <strong>Unread</strong>}
         <time dateTime={item.createdAt}>{received(item.createdAt)}</time>
       </div>
       <div className="bk-actions">
-        {item.sourceType === 'BOOKING' && <Action loading={opening} onPress={onOpen}>View booking</Action>}
         {!item.isRead && <Action onPress={onRead}>Mark as read</Action>}
+        {item.sourceType === 'BOOKING' && <Action loading={opening} onPress={onOpen}>View booking</Action>}
       </div>
     </li>
   );
