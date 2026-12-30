@@ -13,6 +13,7 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.List;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -43,6 +44,9 @@ import com.nimbusds.jwt.JWTClaimsSet;
 
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestions;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestionsReady;
+import vn.rmit.roomscanner.cp.notification.service.EventNotifications;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
@@ -72,6 +76,9 @@ class NotificationLiveTests extends NotificationTestDatabase{
     private BookingNotifications notifications;
 
     @Autowired
+    private EventNotifications suggestions;
+
+    @Autowired
     private StringRedisTemplate redis;
 
     @Autowired
@@ -95,6 +102,24 @@ class NotificationLiveTests extends NotificationTestDatabase{
         assertThat(pushed.get("sourceId").asText()).isEqualTo(booking.bookingId());
         assertThat(ownerClient.messages.poll(1, TimeUnit.SECONDS)).as("a repeated outcome is not pushed").isNull();
         assertThat(otherClient.messages).isEmpty();
+    }
+
+    @Test
+    void pushesStaySuggestionsWithTheirDetails() throws Exception {
+        UUID customer = UUID.randomUUID();
+        Client client = subscribed(customer, UUID.randomUUID().toString());
+
+        suggestions.suggest(new EventSuggestionsReady(UUID.randomUUID(), customer, UUID.randomUUID(), "City Festival",
+                "hcmc", "Ho Chi Minh City", "VN", "Nguyen Hue", LocalDate.of(2027, 3, 20), LocalDate.of(2027, 3, 21),
+                Instant.parse("2027-03-19T17:00:00Z"), Instant.parse("2027-03-21T16:59:59Z"),
+                "/search?country=VN&city=hcmc", List.of(new EventSuggestions.Provider("p-1", "Example Hotel", "HOTEL",
+                        null, new EventSuggestions.Money(8500, "USD"), 4.6))));
+
+        JsonNode pushed = client.messages.poll(5, TimeUnit.SECONDS);
+        assertThat(pushed).isNotNull();
+        assertThat(pushed.get("type").asText()).isEqualTo("EVENT_SUGGESTIONS");
+        assertThat(pushed.at("/suggestedProviders/0/name").asText()).isEqualTo("Example Hotel");
+        assertThat(pushed.get("searchLink").asText()).isEqualTo("/search?country=VN&city=hcmc");
     }
 
     @Test
