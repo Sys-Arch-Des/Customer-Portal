@@ -241,6 +241,19 @@ PSP records for any prior attempt, then confirm with PP which order owns the cap
 order references and the verified outcome before taking any manual action. Never replay a refund
 solely because an older row still shows `COMPENSATION_PENDING`.
 
+For legacy pending rows, keep a restricted incident record with the order IDs, Payment operation
+reference, PP ownership decision, reviewer and verification time. Do not include payer details.
+If ownership or the PSP outcome is uncertain, keep the row quarantined and escalate to Payment.
+After verification, the operator uses a reviewed Booking maintenance transaction. Lock the order,
+recheck the pending state, rejection code and operation ID, then call
+`PaidOrderRepository.finishCompensation` in that transaction (no PSP call). For a verified full
+refund pass the refund reference and `refunded=true`. If PP confirms another order owns the capture
+and Payment confirms no refund is in flight or due, use `refunded=false` and failure
+`CAPTURE_ALREADY_USED`. Require exactly one updated row and verify the history entry before commit.
+Record the resulting `COMPENSATED` or `COMPENSATION_FAILED` state in the incident and exclude the
+latter from refund retries. Never reset an already submitted operation to `BOOKING_REJECTED`.
+New conflicts stay `BOOKING_REJECTED` and never enter this legacy procedure.
+
 ### Display names
 
 D26: `provider_name` and `room_name` are stored from the PP-08 reply when PP sends them and copied to the order; the
