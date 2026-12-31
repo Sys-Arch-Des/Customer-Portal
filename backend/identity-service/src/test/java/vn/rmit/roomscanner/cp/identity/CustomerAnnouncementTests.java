@@ -34,17 +34,17 @@ class CustomerAnnouncementTests extends LoginTestSupport {
     @Test
     void activeCustomersOfBothShardsAreAnnouncedAndPendingOnesAreNot() throws Exception {
         UUID vietnam = idOf(activated("VN"));
-        UUID thailand = idOf(activated("TH"));
+        UUID unitedStates = idOf(activated("US"));
         UUID pending = idOf(registered("VN"));
 
         announcements.announce();
 
         // Another test context may announce the same account at the same time, which consumers accept.
         assertThat(events(vietnam)).isPositive();
-        assertThat(events(thailand)).isPositive();
+        assertThat(events(unitedStates)).isPositive();
         assertThat(events(pending)).isZero();
         assertThat(shards.all()).hasSize(2).allSatisfy(shard -> assertThat(accounts.findUnannounced(shard, 1000))
-                .extracting(ActivatedCustomer::userId).doesNotContain(vietnam, thailand, pending));
+                .extracting(ActivatedCustomer::userId).doesNotContain(vietnam, unitedStates, pending));
     }
 
     @Test

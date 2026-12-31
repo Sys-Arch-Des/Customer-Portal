@@ -3,7 +3,7 @@ import { callingCodes } from './callingCodes';
 
 export const residenceCountries = [
   { value: 'VN', label: 'Vietnam' },
-  { value: 'TH', label: 'Thailand' },
+  { value: 'US', label: 'United States' },
 ] as const;
 
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

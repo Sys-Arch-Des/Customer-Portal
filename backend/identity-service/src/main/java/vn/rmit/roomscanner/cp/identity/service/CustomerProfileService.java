@@ -66,10 +66,6 @@ public class CustomerProfileService {
         UUID userId = claims.userId();
         PhoneNumber phone = IdentityFormats.parsePhone(request.phone()).orElseThrow();   // already validated
         String country = request.countryOfResidence().toUpperCase(Locale.ROOT);
-        short targetShardId = directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
-                HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
-                "Select your country of residence from the list."));
-
         DirectoryRoute found = directory.findRoute(userId).orElseThrow(AccessTokenGuard::unauthenticated);
         // A move that is still running answers 503. One that stopped is finished or undone first (review P2).
         DirectoryRoute route = recovery.settleMigration(found).orElseThrow(() ->
@@ -78,6 +74,12 @@ public class CustomerProfileService {
         AccountShard shard = shards.get(route.shardId());
         CustomerProfile current = accounts.findProfile(shard, userId)
                 .orElseThrow(AccessTokenGuard::unauthenticated);
+
+        // Existing Thai residents may keep their country without selecting it for a new account or move.
+        short targetShardId = country.equals(current.countryOfResidence()) ? route.shardId()
+                : directory.findShardForCountry(country).orElseThrow(() -> ApiException.fieldError(
+                        HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "countryOfResidence",
+                        "Select your country of residence from the list."));
 
         // Encrypt before anything is written, so a failure here leaves nothing behind
         String passport = request.passportNumber();
@@ -100,9 +102,9 @@ public class CustomerProfileService {
 
         boolean phoneChanged = !oldPhone.equals(phone.e164());
         if (phoneChanged) {
-            // The directory owns phone uniqueness across shards, so it is updated first
+            // Only one writer can reserve a change from the phone read on the shard.
             try {
-                if (!directory.updatePhone(userId, phone.e164())) {
+                if (!directory.updatePhone(userId, oldPhone, phone.e164())) {
                     throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
                 }
             } catch (DuplicateIdentifierException duplicate) {
@@ -111,15 +113,17 @@ public class CustomerProfileService {
         }
 
         try {
-            if (!accounts.updateProfile(shard, userId, changes)) {
-                // A move in another tab took the account off this shard while we waited (review P3)
+            if (!accounts.updateProfile(shard, userId, current.countryOfResidence(), changes)) {
+                // A concurrent move can change the country even when the shard stays the same.
                 throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
             }
         } catch (RuntimeException shardFailure) {
             if (phoneChanged) {
                 // Give the old phone back, so phone login still finds the account
                 try {
-                    directory.updatePhone(userId, oldPhone);
+                    if (!directory.updatePhone(userId, phone.e164(), oldPhone)) {
+                        log.warn("Directory phone reservation changed for {}", userId);
+                    }
                 } catch (RuntimeException rollbackFailure) {
                     log.error("Could not restore the directory phone for {}: {}", userId,
                             rollbackFailure.getClass().getSimpleName());

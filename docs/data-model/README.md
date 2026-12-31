@@ -14,6 +14,8 @@ The ledger covers 22 SQL migrations and two Java migrations, including the M2-32
 | --- | --- | --- |
 | Identity | migration/V1__baseline.sql | CP 1 · Directory baseline only. |
 | Identity | migration/V2__account_directory.sql | A1 · `account_shard`, `account_directory`, `country`. The implementation uses `shard_status` and `country_name`, adds creation times, enforces unique email, phone and SSO pair, and seeds VN/TH routes. Both shard references are local FKs. `account_migration` stays planned for M2-22. |
+| Identity | migration/V3__account_migration_state.sql | A1 · Adds the target shard, old phone and start time for interrupted account moves. |
+| Identity | migration/V4__us_residence_on_shard_two.sql | A1 · Changes the shard 2 selection from TH to US. Existing TH residences on shard 2 remain valid for unchanged profiles. |
 | Identity | shard/V1__user_account.sql | A2 · `user_account` and `account_token`. Email is unique on lower(email), phone on (dial code, number). Encrypted passport and token hash are bytea. Only activation tokens exist. Country and directory IDs are logical references. |
 | Identity | shard/V2__registration_claim.sql | A2 · Adds `registration_claim` with one registration or cleanup claim per user. A claim can precede its account. |
 | Identity | shard/V3__login_session.sql | A2 · `auth_session` replaces the design's refresh_session. Created, rotated and refresh expiry times are stored, while auth method, user agent and IP are absent. `login_failure` adds the indexed failure history. The three account child FKs cascade on deletion. |

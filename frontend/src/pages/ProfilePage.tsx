@@ -28,14 +28,14 @@ export function ChangePhotoPage() {
 }
 
 function ProfileEditor({ profile }: { profile: CustomerProfile }) {
-  return <EditProfile profile={profile} form={useProfileForm(profile, useBackToProfile('Your changes are saved.'))} />;
+  return <EditProfile profile={profile} form={useProfileForm(profile, useBackToProfile())} />;
 }
 
 function PhotoEditor({ profile }: { profile: CustomerProfile }) {
   return <ChangePhoto profile={profile} avatar={useAvatar(useBackToProfile('Your profile photo is saved.'))} />;
 }
 
-function useBackToProfile(saved: string) {
+function useBackToProfile(defaultMessage?: string) {
   const navigate = useNavigate();
   const open = useRef(false);
   useEffect(() => {
@@ -43,7 +43,7 @@ function useBackToProfile(saved: string) {
     return () => { open.current = false; };
   }, []);
   // A customer who left the page while it was saving stays where they are
-  return () => { if (open.current) void navigate('/profile', { state: { saved } }); };
+  return (saved = defaultMessage) => { if (open.current) void navigate('/profile', { state: { saved } }); };
 }
 
 function ProfileFrame({ children }: { children: (profile: CustomerProfile) => ReactNode }) {

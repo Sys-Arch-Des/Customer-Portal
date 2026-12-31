@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -110,9 +111,23 @@ class RegistrationFlowTests extends IdentityTestDatabases {
     }
 
     @Test
-    void placesAThaiAccountOnShardTwo() throws Exception {
+    void offersOnlyUnitedStatesAndVietnamAndRejectsNewThaiAccounts() throws Exception {
+        mvc.perform(get("/api/v1/auth/countries"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.length()").value(2))
+                .andExpect(jsonPath("$.data[0].code").value("US"))
+                .andExpect(jsonPath("$.data[0].name").value("United States"))
+                .andExpect(jsonPath("$.data[0].dialingCode").value("+1"))
+                .andExpect(jsonPath("$.data[1].code").value("VN"));
+        register(body(uniqueEmail(), uniquePhone(), "TH", "Passw0rd!", "null"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("countryOfResidence"));
+    }
+
+    @Test
+    void placesAUsAccountOnShardTwo() throws Exception {
         String email = uniqueEmail();
-        register(body(email, uniquePhone(), "TH", "Passw0rd!", "null")).andExpect(status().isCreated());
+        register(body(email, uniquePhone(), "US", "Passw0rd!", "null")).andExpect(status().isCreated());
 
         assertThat(countAccounts(shardTh, email)).isEqualTo(1);
         assertThat(countAccounts(shardVn, email)).isZero();
@@ -123,7 +138,7 @@ class RegistrationFlowTests extends IdentityTestDatabases {
         String email = uniqueEmail();
         register(body(email, uniquePhone(), "VN", "Passw0rd!", "null")).andExpect(status().isCreated());
 
-        register(body(email.toUpperCase(), uniquePhone(), "TH", "Passw0rd!", "null"))
+        register(body(email.toUpperCase(), uniquePhone(), "US", "Passw0rd!", "null"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("EMAIL_ALREADY_IN_USE"))
                 .andExpect(jsonPath("$.error.fieldErrors[0].field").value("email"));

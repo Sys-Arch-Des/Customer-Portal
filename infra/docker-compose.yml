@@ -64,7 +64,7 @@ services:
       - identity-shard-vn_data:/var/lib/postgresql/data
       - ./postgres/init-shard.sh:/docker-entrypoint-initdb.d/01-init-shard.sh:ro
 
-  identity-shard-th:  # account shard 2 (TH), Machine 2
+  identity-shard-th:  # US and existing TH accounts, Machine 2. Keep the original service and volume names.
     image: postgres:17-alpine
     environment:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}

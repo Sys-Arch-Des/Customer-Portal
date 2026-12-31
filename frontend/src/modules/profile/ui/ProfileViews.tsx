@@ -1,10 +1,9 @@
 import { useRef, type FormEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useSelect } from '../../../headless/select/useSelect';
 import { useTextField } from '../../../headless/text-field/useTextField';
-import { residenceCountries } from '../../auth/hooks/authValidation';
 import { Action, ActionLink, Details, Notice } from '../../bookings/ui/BookingParts';
 import { cropSquare, MAX_ZOOM, moveCrop, zoomCrop, type Crop, type Photo } from '../hooks/avatarCrop';
-import { initials, longDate, residence } from '../hooks/profileFormat';
+import { initials, longDate, profileCountries, residence } from '../hooks/profileFormat';
 import { AVATAR_TYPES, NAME_MAX_LENGTH } from '../hooks/profileValidation';
 import type { useAvatar } from '../hooks/useAvatar';
 import type { useProfileForm } from '../hooks/useProfile';
@@ -94,6 +93,7 @@ export function EditProfile({ profile, form }: {
   form: ReturnType<typeof useProfileForm>;
 }) {
   const { draft, edit, errors, problem, saving, save } = form;
+  const residenceCountries = profileCountries(profile.countryOfResidence);
   const country = useSelect({
     value: draft.countryOfResidence, options: residenceCountries, allowEmpty: false, disabled: saving,
     onValueChange: value => edit('countryOfResidence', value),
@@ -101,6 +101,29 @@ export function EditProfile({ profile, form }: {
   const field = (name: 'displayName' | 'phone' | 'birthday' | 'passportNumber') => ({
     id: name, value: draft[name], error: errors[name], disabled: saving, onChange: (value: string) => edit(name, value),
   });
+
+  if (form.confirming) {
+    return (
+      <>
+        <Intro title={form.moving ? 'Move your account?' : 'Change your country?'}>
+          You changed your country of residence.
+        </Intro>
+        <Details title="Review your change" rows={[
+          ['From', residence(profile.countryOfResidence)], ['To', residence(draft.countryOfResidence)],
+        ]} />
+        <Notice title={form.moving ? 'Your account region will change' : 'Your account region will stay the same'}
+          tone="warning" actions={<>
+            <Action primary loading={saving} onPress={() => void save()}>
+              {saving ? 'Saving…' : form.moving ? 'Confirm move' : 'Confirm change'}
+            </Action>
+            {!saving && <Action onPress={form.keepEditing}>Keep editing</Action>}
+          </>}>
+          {form.moving ? 'We’ll move your profile to the new region. Keep this page open while we save your changes.'
+            : 'We’ll save your new country of residence with the rest of your changes.'}
+        </Notice>
+      </>
+    );
+  }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

@@ -127,6 +127,17 @@ it.each(['', 'mailto:help@example.test'])('handles a non-pending account with su
   if (!url) expect(document.body.textContent).not.toContain('Contact RoomScanner support');
 });
 
+function expectResidenceOptions() {
+  const options = document.querySelectorAll<HTMLOptionElement>('#countryOfResidence option');
+  expect([...options].filter(option => option.value).map(option => [option.value, option.textContent]))
+    .toEqual([['VN', 'Vietnam'], ['US', 'United States']]);
+}
+
+it('offers Vietnam and the United States for registration', async () => {
+  await open('/register');
+  expectResidenceOptions();
+});
+
 async function submitRegistration(password = 'Example1!', phone = details.phone) {
   await open('/register');
   for (const [name, value] of Object.entries({ ...details, phone })) input(name).value = value;
@@ -298,6 +309,7 @@ it('exchanges the Google code once under StrictMode and asks a new identity for 
   expect(googleExchanges()[0][1]?.signal?.aborted).toBe(false);
   expect(window.location.search).toBe('');
   expect(document.body.textContent).toContain('Complete your details');
+  expectResidenceOptions();
   expect(document.body.textContent).toContain('guest@gmail.test');
 });
 
@@ -368,4 +380,5 @@ it('keeps a Google registration error for an editable field next to that field',
 
   expect(document.querySelector('#phone-error')?.textContent).toBe('This phone number is already registered.');
   expect(document.body.textContent).toContain('Complete your details');
+  expectResidenceOptions();
 });

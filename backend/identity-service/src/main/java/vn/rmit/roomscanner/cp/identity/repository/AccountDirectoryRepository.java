@@ -104,12 +104,13 @@ public class AccountDirectoryRepository {
                 .update();
     }
     
-    public boolean updatePhone(UUID userId, String phoneE164) {
+    public boolean updatePhone(UUID userId, String expectedPhone, String phoneE164) {
         try {
             return jdbc.sql("""
                     UPDATE account_directory SET phone_e164 = :phone, updated_at = now()
-                    WHERE user_id = :userId AND routing_state = 'ACTIVE'
+                    WHERE user_id = :userId AND routing_state = 'ACTIVE' AND phone_e164 = :expectedPhone
                     """)
+                    .param("expectedPhone", expectedPhone)
                     .param("phone", phoneE164)
                     .param("userId", userId)
                     .update() == 1;

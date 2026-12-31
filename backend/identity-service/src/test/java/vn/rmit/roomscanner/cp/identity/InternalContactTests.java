@@ -26,7 +26,7 @@ public class InternalContactTests extends LoginTestSupport{
 
     @Test
     void returnsTheEmailFromEitherShard() throws Exception {
-        for (String country : new String[] {"VN", "TH"}) {
+        for (String country : new String[] {"VN", "US"}) {
             Account account = activated(country);
             UUID id = directoryDb.sql("SELECT user_id FROM account_directory WHERE email_normalized = :email")
                     .param("email", account.email()).query(UUID.class).single();

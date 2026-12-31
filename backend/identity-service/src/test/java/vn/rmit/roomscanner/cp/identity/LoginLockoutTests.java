@@ -34,7 +34,7 @@ class LoginLockoutTests extends LoginTestSupport {
 
     @Test
     void correctPasswordIsRefusedDuringTheLockAndAcceptedAfterIt() throws Exception {
-        Account account = activated("TH");
+        Account account = activated("US");
         for (int i = 0; i < 4; i++) {
             login(account.email(), WRONG).andExpect(status().isUnauthorized());
         }

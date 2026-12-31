@@ -37,7 +37,7 @@ cp:
         enabled: ${PAYPAL_ENABLED:true}
         purposes: [BOOKING, MEMBERSHIP]
         currencies: [USD]
-        countries: [VN, TH]
+        countries: [VN, US]
         # Only what M2-19 implements. AUTHORIZE, CAPTURE, REFUND and PAYOUT are added with the code that runs them.
         capabilities: [PAY_NOW]
         # D23: USD 1.00, to be confirmed in the sandbox.

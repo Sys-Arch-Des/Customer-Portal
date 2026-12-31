@@ -18,6 +18,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -270,10 +272,32 @@ class PaymentFlowTests {
                 .andExpect(jsonPath("$.error.code").value("BOOKING_TEMPORARILY_UNAVAILABLE"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"", "&country=VN", "&country=US", "&country=us"})
+    void paypalAcceptsBothMarketsAndAnOmittedCountry(String filter) throws Exception {
+        BOOKING.put("q-ten", customer, "HELD", 1000, "USD", Instant.now().plusSeconds(600));
+        for (String query : List.of("purpose=BOOKING&quoteId=q-ten", "purpose=MEMBERSHIP&currency=USD")) {
+            mvc.perform(asCustomer(get("/api/v1/payments/providers?" + query + filter)))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items", hasSize(1)))
+                    .andExpect(jsonPath("$.data.items[0].provider").value("PAYPAL"))
+                    .andExpect(jsonPath("$.data.unavailableReason").isEmpty());
+        }
+    }
+
+    @Test
+    void explicitThaiFilterNoLongerOffersPaypal() throws Exception {
+        BOOKING.put("q-ten", customer, "HELD", 1000, "USD", Instant.now().plusSeconds(600));
+        for (String query : List.of("purpose=BOOKING&quoteId=q-ten", "purpose=MEMBERSHIP&currency=USD")) {
+            mvc.perform(asCustomer(get("/api/v1/payments/providers?" + query + "&country=TH")))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.items", hasSize(0)))
+                    .andExpect(jsonPath("$.data.unavailableReason").value("COUNTRY_NOT_SUPPORTED"));
+        }
+    }
+
     @Test
     void membershipProvidersUseTheCurrencyAndNoQuote() throws Exception {
-        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=USD&country=TH")))
-                .andExpect(jsonPath("$.data.items", hasSize(1)));
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=MEMBERSHIP&currency=VND")))
                 .andExpect(jsonPath("$.data.items", hasSize(0)))
                 .andExpect(jsonPath("$.data.unavailableReason").value("CURRENCY_NOT_SUPPORTED"));
