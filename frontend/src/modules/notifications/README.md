@@ -11,6 +11,7 @@ Header bell, notification centre and live toast (CP-UI-08, CP-UI-14, CP-MONEY-M0
 - `NotificationProvider` keeps one inbox and one connection for every page. Signing out drops both.
 - Every connect reads from the newest page down to the first known notification, so nothing missed offline is left out. It goes on to the oldest unread one, because another tab or device may have read it. No toast is shown for these.
 - `sourceId` is the PP booking ID. **View booking** finds the CP order ID in HTTP-20, or opens `/bookings`.
+- A stay suggestion (`sourceType` EVENT, CP-EVENT-M03) also has `event`, `suggestedProviders` and `searchLink`. It uses the same queue and toast.
 - The booking pages keep their own connection to refresh the view. Both use `shared/realtime/bookingQueue.ts`.
 
 ```

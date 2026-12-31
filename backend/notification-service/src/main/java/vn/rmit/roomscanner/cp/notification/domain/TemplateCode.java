@@ -10,5 +10,6 @@ public enum TemplateCode {
     // The return payment after a cancellation reached a final outcome (M2-40, V4).
     BOOKING_RETURN_SUCCEEDED,
     BOOKING_RETURN_FAILED,
-    BOOKING_RETURN_UNSUPPORTED
+    BOOKING_RETURN_UNSUPPORTED,
+    EVENT_SUGGESTIONS
 }

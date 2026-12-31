@@ -1,6 +1,8 @@
+import { Link } from 'react-router-dom';
 import { Action, ActionLink, Notice } from '../../bookings/ui/BookingParts';
 import { useNotifications, type NotificationsValue } from '../hooks/useNotifications';
 import type { Notification } from '../services/notificationService';
+import { notificationText, StaySuggestions } from './StaySuggestions';
 import './notifications.css';
 
 const received = (instant: string) =>
@@ -18,7 +20,7 @@ export function NotificationCentre() {
       <header className="stay-intro bk-intro">
         <h1>Notifications</h1>
         <p role={loading ? 'status' : undefined}>
-          {loading ? 'Checking for new updates…' : 'Updates about your bookings.'}
+          {loading ? 'Checking for new updates…' : 'Updates about your bookings and favourite events.'}
         </p>
       </header>
       {loading ? <LoadingRows /> : <Inbox inbox={inbox} />}
@@ -71,12 +73,17 @@ function Row({ item, opening, onOpen, onRead }: {
   return (
     <li>
       <h3>{item.title}</h3>
-      <p>{item.message}</p>
+      <p>{notificationText(item)}</p>
+      {item.event && <StaySuggestions providers={item.suggestedProviders ?? []} />}
       <div className="nt-status">
         {!item.isRead && <strong>Unread</strong>}
         <time dateTime={item.createdAt}>{received(item.createdAt)}</time>
       </div>
       <div className="bk-actions">
+        {item.event && item.searchLink?.startsWith('/search?') &&
+          <Link className="bk-button bk-button--primary" to={item.searchLink} onClick={onRead}>
+            See all stays in {item.event.cityName}
+          </Link>}
         {!item.isRead && <Action onPress={onRead}>Mark as read</Action>}
         {item.sourceType === 'BOOKING' && <Action loading={opening} onPress={onOpen}>View booking</Action>}
       </div>

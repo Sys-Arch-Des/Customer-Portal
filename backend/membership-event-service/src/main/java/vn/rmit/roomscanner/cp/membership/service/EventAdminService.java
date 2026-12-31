@@ -1,6 +1,7 @@
 package vn.rmit.roomscanner.cp.membership.service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,13 +25,15 @@ import vn.rmit.roomscanner.cp.membership.repository.FavouriteRepository;
 public class EventAdminService {
     private final EventRepository events;
     private final FavouriteRepository favourites;
+    private final SuggestionService suggestions;
     private final TransactionTemplate transaction;
     private final Clock clock;
 
-    public EventAdminService(EventRepository events, FavouriteRepository favourites, TransactionTemplate transaction,
-                             Clock clock) {
+    public EventAdminService(EventRepository events, FavouriteRepository favourites,
+                             SuggestionService suggestions, TransactionTemplate transaction, Clock clock) {
         this.events = events;
         this.favourites = favourites;
+        this.suggestions = suggestions;
         this.transaction = transaction;
         this.clock = clock;
     }
@@ -65,7 +68,10 @@ public class EventAdminService {
             if (!events.cancel(eventId)) {
                 throw MembershipException.eventNotFound();
             }
-            favourites.removeAll(eventId, clock.instant());
+            Instant now = clock.instant();
+            List<UUID> stopped = favourites.findAllActive(eventId);
+            favourites.removeAll(eventId, now);
+            stopped.forEach(favourite -> suggestions.cancel(favourite, "EVENT_DELETED", now));
         });
     }
 

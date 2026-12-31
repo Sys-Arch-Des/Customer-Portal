@@ -23,6 +23,11 @@ public record RegionalEvent(UUID eventId, String name, String description, Event
         return startDate.minusDays(60).atStartOfDay(city.zone()).toInstant();
     }
 
+    // CP's search page for the event's city.
+    public String searchLink() {
+        return "/search?country=" + city.country() + "&city=" + city.code();
+    }
+
     public boolean hasEndedAt(Instant now) {
         return now.isAfter(endsAt());
     }

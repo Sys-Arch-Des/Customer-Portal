@@ -6,6 +6,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import vn.rmit.roomscanner.cp.membership.domain.MembershipException;
 import vn.rmit.roomscanner.cp.membership.domain.RegionalEvent;
@@ -23,13 +24,17 @@ public class EventService {
     private final EventRepository events;
     private final FavouriteRepository favourites;
     private final MembershipRepository memberships;
+    private final SuggestionService suggestions;
+    private final TransactionTemplate transaction;
     private final Clock clock;
 
     public EventService(EventRepository events, FavouriteRepository favourites, MembershipRepository memberships,
-                        Clock clock) {
+                        SuggestionService suggestions, TransactionTemplate transaction, Clock clock) {
         this.events = events;
         this.favourites = favourites;
         this.memberships = memberships;
+        this.suggestions = suggestions;
+        this.transaction = transaction;
         this.clock = clock;
     }
 
@@ -58,10 +63,14 @@ public class EventService {
         return new FavouriteView(favourite, eventId, true, "QUEUED");
     }
 
-    // Removing a favourite that does not exist changes nothing.
+    // Removing a favourite that does not exist changes nothing. A queued PP-07a request is dropped with it.
     public void unfavourite(UUID customerId, UUID eventId) {
         Instant now = requirePremium(customerId);
-        favourites.remove(customerId, eventId, now);
+        transaction.executeWithoutResult(status ->
+                favourites.findActive(customerId, eventId).ifPresent(favourite -> {
+                    favourites.remove(customerId, eventId, now);
+                    suggestions.cancel(favourite, "FAVOURITE_REMOVED", now);
+                }));
     }
 
     private Instant requirePremium(UUID customerId) {
