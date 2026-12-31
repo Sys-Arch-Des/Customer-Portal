@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.orm.jpa.JpaTransactionManager;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -82,11 +83,47 @@ class PaymentApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndThePaymentCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9");
+                String.class)).containsExactly("1", "2", "3", "4", "5", "6", "7", "8", "9", "10");
         assertThat(jdbc.queryForList("SELECT to_regclass('payment_transaction')::text, "
                 + "to_regclass('payment_gateway_event')::text, to_regclass('payment_refund')::text, "
                 + "to_regclass('payment_operation')::text, to_regclass('provider_account')::text")).singleElement()
                 .satisfies(row -> assertThat(row.values()).doesNotContainNull());
+    }
+
+    @Test
+    void convertedAttemptsRequireAPositiveRateAndOnlyPayPalHasAQuoteId() {
+        assertThat(insertConvertedAttempt("PAYPAL", 25400, "quote-1")).isOne();
+        assertThat(insertConvertedAttempt("FIXED", 25400, null)).isOne();
+        assertThat(insertConvertedAttempt("VIETCOMBANK", 25400, null)).isOne();
+
+        assertInvalidFx("FIXED", null, null);
+        assertInvalidFx("PAYPAL", null, "quote-1");
+        assertInvalidFx("VIETCOMBANK", 0, null);
+        assertInvalidFx("FIXED", -1, null);
+        assertInvalidFx("FIXED", Double.NaN, null);
+        assertInvalidFx(null, 25400, null);
+        assertInvalidFx("PAYPAL", 25400, null);
+        assertInvalidFx("PAYPAL", 25400, "");
+        assertInvalidFx("PAYPAL", 25400, " \t\n");
+        assertInvalidFx("FIXED", 25400, "quote-1");
+        assertInvalidFx("VIETCOMBANK", 25400, "quote-1");
+    }
+
+    private void assertInvalidFx(String source, Number rate, String quoteId) {
+        assertThatThrownBy(() -> insertConvertedAttempt(source, rate, quoteId))
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("payment_transaction_fx_locked");
+    }
+
+    private int insertConvertedAttempt(String source, Number rate, String quoteId) {
+        return jdbc.update("""
+                INSERT INTO payment_transaction (payment_id, customer_id, purpose, purpose_ref_id,
+                    amount_minor, currency, gateway, status, idempotency_key, request_hash, pay_by,
+                    charge_amount_minor, charge_currency, fx_source, fx_rate, fx_quote_id)
+                VALUES (gen_random_uuid(), gen_random_uuid(), 'BOOKING', gen_random_uuid(),
+                    25400, 'VND', 'PAYPAL', 'CREATED', 'fx-test', 'hash', now() + interval '5 minutes',
+                    100, 'USD', ?, ?, ?)
+                """, source, rate, quoteId);
     }
 
     @Test
@@ -97,7 +134,7 @@ class PaymentApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(9);
+                .as("the service's own history holds only its own migrations").isEqualTo(10);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

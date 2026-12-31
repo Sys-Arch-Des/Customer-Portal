@@ -48,8 +48,11 @@ on HTTP-19, HTTP-22 and HTTP-31. CP keeps the original PP references scoped by p
 
 Use the [Joint Compose override and read-only smoke check](../../infra/pms/README.md) on both backend hosts.
 
-1. Apply Payment V9 before Booking V7 via Flyway. The internal refund endpoint accepts the additional
-   reason `PMS_CANCELLATION` for full refunds. The existing unique payment and PSP capture keys remain.
+1. Run the [FX preflight from #169](https://github.com/Sys-Arch-Des/Customer-Portal/pull/169) before
+   applying Payment V9. Apply Payment V10 (PMS cancellation) before Booking V7 via Flyway.
+   The internal refund endpoint accepts `PMS_CANCELLATION` for full refunds. The existing unique
+   payment and PSP capture keys remain. If a disposable test database already ran the old PMS V9,
+   use a fresh test database. Stop and investigate any shared history mismatch before deploying.
 2. Mount the Joint CP client file and CA read-only outside Git on Search and Booking. Set
    `-Dcp.pms.client-file=/run/pms/platform-14.properties` on both services. Use `machine5:9096` with
    SASL_SSL, SCRAM-SHA-512 and hostname verification. A relative truststore path resolves next to

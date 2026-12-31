@@ -129,5 +129,5 @@ erDiagram
 The dispatch correlation is the primary key. Only one request per operation and business ID can be
 open. Acknowledgements and results have no business ID and can be queued independently. Inbox IDs
 deduplicate received messages in the same transaction as application state changes.
-The payment ID is a logical cross-service reference. [Payment V9](../../backend/payment-service/src/main/resources/db/migration/V9__pms_cancellation.sql)
+The payment ID is a logical cross-service reference. [Payment V10](../../backend/payment-service/src/main/resources/db/migration/V10__pms_cancellation.sql)
 adds the cancellation reason to the existing refund constraint without relaxing uniqueness.
