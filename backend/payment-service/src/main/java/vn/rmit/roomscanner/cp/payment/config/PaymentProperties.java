@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.config;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -28,6 +29,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param escrow           when a booking checkout authorizes and captures into escrow instead of paying now (M2-41)
  * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
  *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
+ * @param fx               how a quote in another currency is charged in USD (PP contract D28, §4.5)
  */
 @ConfigurationProperties("cp.payment")
 public record PaymentProperties(
@@ -40,7 +42,44 @@ public record PaymentProperties(
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking,
         @DefaultValue Price premiumPrice,
+        @DefaultValue Fx fx,
         @DefaultValue Escrow escrow) {
+
+    /**
+     * @param chargeCurrency the currency PayPal charges
+     * @param fixedRates     units of each convertible currency per 1 {@code chargeCurrency}, used whenever PayPal
+     *                       has no valid rate. Only currencies listed here are converted
+     * @param paypalQuotes   ask PayPal's Currency Exchange API first ({@code /v2/pricing/quote-exchange-rates})
+     * @param refresh        how often the PayPal rates are fetched in the background; checkout never waits for it
+     * @param vietcombank    the VND rate used when PayPal has none, before the fixed rate
+     */
+    public record Fx(
+            @DefaultValue("USD") String chargeCurrency,
+            Map<String, BigDecimal> fixedRates,
+            @DefaultValue("true") boolean paypalQuotes,
+            @DefaultValue("1m") Duration refresh,
+            @DefaultValue Vietcombank vietcombank) {
+
+        public Fx {
+            fixedRates = fixedRates == null ? Map.of() : Map.copyOf(fixedRates);
+        }
+    }
+
+    /**
+     * Vietcombank's public rate list. It allows one request every five minutes.
+     *
+     * @param url     XML list ({@code ExrateList/Exrate[@CurrencyCode]}), VND per 1 unit of each currency
+     * @param refresh how often it is read; keep at least 5 minutes
+     * @param maxAge  a rate older than this (failed reads) is no longer used; the fixed rate applies
+     * @param timeout connect and read timeout for one read
+     */
+    public record Vietcombank(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx") URI url,
+            @DefaultValue("5m") Duration refresh,
+            @DefaultValue("30m") Duration maxAge,
+            @DefaultValue("3s") Duration timeout) {
+    }
 
     /**
      * Escrow capture (M2-41, ESCROW.md rules 1 and 6). Off by default: every checkout stays pay-now. When on, a booking

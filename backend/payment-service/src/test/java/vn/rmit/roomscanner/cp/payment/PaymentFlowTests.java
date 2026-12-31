@@ -60,7 +60,12 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
         "cp.payment.paypal.client-secret=" + PayPalStub.CLIENT_SECRET,
         "cp.payment.paypal.webhook-id=" + PayPalStub.WEBHOOK_ID,
         "cp.payment.paypal.read-timeout=1s",
-        "cp.payment.paypal.connect-timeout=1s"})
+        "cp.payment.paypal.connect-timeout=1s",
+        // The tests ask PayPal for a rate themselves (FxRates.refresh), never in the background.
+        "cp.payment.fx.paypal-quotes=false",
+        "cp.payment.fx.fixed-rates.VND=25400",
+        // The bank rate lapses quickly, so the other tests see the fixed rate again.
+        "cp.payment.fx.vietcombank.max-age=1s"})
 class PaymentFlowTests {
 
     @Container
@@ -93,6 +98,7 @@ class PaymentFlowTests {
         registry.add("PAYMENT_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("PAYMENT_DB_PASSWORD", () -> "payment-test-password");
         registry.add("cp.payment.paypal.base-url", PAYPAL::url);
+        registry.add("cp.payment.fx.vietcombank.url", () -> PAYPAL.url() + "/vietcombank/pXML.aspx");
         registry.add("cp.payment.booking.base-url", BOOKING::url);
         registry.add("cp.payment.booking.load-balanced", () -> "false");
     }
@@ -196,6 +202,8 @@ class PaymentFlowTests {
     @Autowired
     private SettlementService settlement;
     @Autowired
+    private vn.rmit.roomscanner.cp.payment.fx.FxRates fxRates;
+    @Autowired
     private vn.rmit.roomscanner.cp.payment.service.ReconciliationSweep sweep;
     @Autowired
     private vn.rmit.roomscanner.cp.payment.repository.RefundRepository refundRepository;
@@ -240,6 +248,8 @@ class PaymentFlowTests {
         BOOKING.put("q-ten", customer, "HELD", 1000, "USD", Instant.now().plusSeconds(600));
         BOOKING.put("q-cents", customer, "HELD", 99, "USD", Instant.now().plusSeconds(600));
         BOOKING.put("q-vnd", customer, "HELD", 250000, "VND", Instant.now().plusSeconds(600));
+        BOOKING.put("q-vnd-small", customer, "HELD", 25000, "VND", Instant.now().plusSeconds(600));
+        BOOKING.put("q-eur", customer, "HELD", 1000, "EUR", Instant.now().plusSeconds(600));
         BOOKING.put("q-gone", customer, "RELEASED", 1000, "USD", Instant.now().plusSeconds(600));
 
         // Two live quotes of one customer are priced separately (D23).
@@ -258,7 +268,15 @@ class PaymentFlowTests {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.items", hasSize(0)))
                 .andExpect(jsonPath("$.data.unavailableReason").value("AMOUNT_BELOW_MINIMUM"));
+        // D28: a VND quote is offered by the USD it would be charged (250,000 VND = US$9.85; 25,000 VND = US$0.99).
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-vnd")))
+                .andExpect(jsonPath("$.data.items", hasSize(1)))
+                .andExpect(jsonPath("$.data.items[0].provider").value("PAYPAL"))
+                .andExpect(jsonPath("$.data.unavailableReason").isEmpty());
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-vnd-small")))
+                .andExpect(jsonPath("$.data.items", hasSize(0)))
+                .andExpect(jsonPath("$.data.unavailableReason").value("AMOUNT_BELOW_MINIMUM"));
+        mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-eur")))
                 .andExpect(jsonPath("$.data.items", hasSize(0)))
                 .andExpect(jsonPath("$.data.unavailableReason").value("CURRENCY_NOT_SUPPORTED"));
         mvc.perform(asCustomer(get("/api/v1/payments/providers?purpose=BOOKING&quoteId=q-ten&country=SG")))
@@ -357,6 +375,196 @@ class PaymentFlowTests {
                                 + "\"payBy\":\"" + Instant.now().plusSeconds(600) + "\"}"))
                 .andExpect(status().isBadRequest());
         assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isZero();
+    }
+
+    // ------------------------------------------------------------------ D28: a VND quote charged in USD
+
+    @Test
+    void aVndQuoteIsChargedInUsdAtTheFixedRateAndPaidOutAsUsd() throws Exception {
+        // 1,143,000 VND at 25,400 VND per USD = US$45.00, as in the Figma payment frames.
+        String paymentId = tree(checkout(1_143_000, "VND").andExpect(status().isCreated()).andReturn()
+                .getResponse().getContentAsString()).path("cpPaymentId").asText();
+        JsonNode create = tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                .findFirst().orElseThrow().body());
+        assertThat(create.at("/purchase_units/0/amount/currency_code").asText()).isEqualTo("USD");
+        assertThat(create.at("/purchase_units/0/amount/value").asText()).isEqualTo("45.00");
+        assertThat(jdbc.queryForMap("""
+                SELECT amount_minor, currency, charge_amount_minor, charge_currency, fx_rate::text AS fx_rate,
+                       fx_source, fx_quote_id
+                FROM payment_transaction WHERE payment_id = ?::uuid""", paymentId))
+                .containsEntry("amount_minor", 1_143_000L).containsEntry("currency", "VND")
+                .containsEntry("charge_amount_minor", 4500L).containsEntry("charge_currency", "USD")
+                .containsEntry("fx_rate", "25400.00000000").containsEntry("fx_source", "FIXED")
+                .containsEntry("fx_quote_id", null);
+        mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                .andExpect(jsonPath("$.data.baseAmount.amount").value(1_143_000))
+                .andExpect(jsonPath("$.data.baseAmount.currency").value("VND"))
+                .andExpect(jsonPath("$.data.gatewayAmount.amount").value(4500))
+                .andExpect(jsonPath("$.data.gatewayAmount.currency").value("USD"))
+                .andExpect(jsonPath("$.data.fxQuote.baseCurrency").value("VND"))
+                .andExpect(jsonPath("$.data.fxQuote.gatewayCurrency").value("USD"))
+                .andExpect(jsonPath("$.data.fxQuote.rate").value(25400))
+                .andExpect(jsonPath("$.data.fxQuote.source").value("FIXED"))
+                .andExpect(jsonPath("$.data.fxQuote.fxQuoteId").isEmpty());
+
+        // The capture is checked against the USD PayPal was asked for, not the VND quote.
+        returnFromPayPal(paymentId);
+        assertThat(statusOf(order)).isEqualTo("SUCCEEDED");
+        JsonNode event = tree(jdbc.queryForObject("""
+                SELECT envelope::text FROM outbox_event WHERE topic = 'rs.cp.payment.events' AND message_key = ?""",
+                String.class, order.toString()));
+        assertThat(event.at("/payload/amount/amount").asLong()).isEqualTo(1_143_000);
+        assertThat(event.at("/payload/amount/currency").asText()).isEqualTo("VND");
+        assertThat(event.at("/payload/gatewayAmount/amount").asLong()).isEqualTo(4500);
+        assertThat(event.at("/payload/gatewayAmount/currency").asText()).isEqualTo("USD");
+        assertThat(event.at("/payload/fxRate").isNumber()).isTrue();
+        assertThat(event.at("/payload/fxRate").decimalValue()).isEqualByComparingTo("25400");
+        assertThat(event.at("/payload/fxQuoteId").isNull()).isTrue();
+
+        // A refund returns the USD that was captured; the VND quote is not an amount PayPal holds.
+        String operation = "refund-" + order + "-v1";
+        refund(paymentId, operation, order, 1_143_000).andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.error.code").value("REFUND_AMOUNT_MISMATCH"));
+        refund(paymentId, operation, order, 4500).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        JsonNode refund = tree(PAYPAL.calls.stream().filter(c -> c.path().endsWith("/refund")).findFirst()
+                .orElseThrow().body());
+        assertThat(refund.at("/amount/currency_code").asText()).isEqualTo("USD");
+        assertThat(refund.at("/amount/value").asText()).isEqualTo("45.00");
+    }
+
+    @Test
+    void theUsdChargeIsRoundedUpToTheCent() throws Exception {
+        // 1,000,000 / 25,400 = 39.3700… USD: the customer pays US$39.38, never less than the quote.
+        checkout(1_000_000, "VND").andExpect(status().isCreated());
+        JsonNode create = tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                .findFirst().orElseThrow().body());
+        assertThat(create.at("/purchase_units/0/amount/value").asText()).isEqualTo("39.38");
+    }
+
+    @Test
+    void rejectsBlankPayPalRateId() {
+        PAYPAL.fxRate = "25000";
+        PAYPAL.fxId = " ";
+        fxRates.refresh("VND");
+        assertThat(fxRates.rate("VND").orElseThrow().source()).isEqualTo("FIXED");
+    }
+
+    @Test
+    void rejectsMalformedPayPalRateExpiry() {
+        PAYPAL.fxRate = "25000";
+        PAYPAL.fxExpiry = "invalid-date";
+        fxRates.refresh("VND");
+        assertThat(fxRates.rate("VND").orElseThrow().source()).isEqualTo("FIXED");
+    }
+
+    @Test
+    void excessPrecisionFallsBackBeforeChargingAndPersistsTheSameRate() throws Exception {
+        PAYPAL.fxRate = "25399.999999999";
+        fxRates.refresh("VND");
+        String id = tree(checkout(1_143_000, "VND").andExpect(status().isCreated()).andReturn()
+                .getResponse().getContentAsString()).path("cpPaymentId").asText();
+        mvc.perform(asCustomer(get("/api/v1/payments/" + id)))
+                .andExpect(jsonPath("$.data.gatewayAmount.amount").value(4500))
+                .andExpect(jsonPath("$.data.fxQuote.rate").value(25400))
+                .andExpect(jsonPath("$.data.fxQuote.source").value("FIXED"));
+    }
+
+    @Test
+    void aPayPalRateCarriesItsFxIdAndStaysLockedForTheAttempt() throws Exception {
+        PAYPAL.fxRate = "25000.000000";
+        PAYPAL.fxId = "FX-LOCKED";
+        fxRates.refresh("VND");
+        try {
+            mvc.perform(get("/api/v1/payments/exchange-rates?currency=vnd"))
+                    .andExpect(jsonPath("$.data.rate").value(25000))
+                    .andExpect(jsonPath("$.data.source").value("PAYPAL"));
+            JsonNode quote = tree(PAYPAL.calls.stream()
+                    .filter(c -> c.path().equals("/v2/pricing/quote-exchange-rates")).findFirst().orElseThrow()
+                    .body()).at("/quote_items/0");
+            assertThat(quote.path("base_currency").asText()).isEqualTo("USD");
+            assertThat(quote.path("quote_currency").asText()).isEqualTo("VND");
+
+            // 2,400,000 VND at 25,000 = US$96.00 (PP contract §4.5 example).
+            String paymentId = tree(checkout(2_400_000, "VND").andExpect(status().isCreated()).andReturn()
+                    .getResponse().getContentAsString()).path("cpPaymentId").asText();
+
+            // PayPal moves the rate; Booking's retry with the same key keeps the attempt's own rate and order.
+            PAYPAL.fxRate = "30000";
+            PAYPAL.fxId = "FX-NEW";
+            fxRates.refresh("VND");
+            checkout(2_400_000, "VND").andExpect(status().isCreated())
+                    .andExpect(jsonPath("$.cpPaymentId").value(paymentId));
+            assertThat(PAYPAL.count("POST", "/v2/checkout/orders")).isEqualTo(1);
+            assertThat(tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                    .findFirst().orElseThrow().body()).at("/purchase_units/0/amount/value").asText())
+                    .isEqualTo("96.00");
+            mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                    .andExpect(jsonPath("$.data.gatewayAmount.amount").value(9600))
+                    .andExpect(jsonPath("$.data.fxQuote.rate").value(25000))
+                    .andExpect(jsonPath("$.data.fxQuote.source").value("PAYPAL"))
+                    .andExpect(jsonPath("$.data.fxQuote.fxQuoteId").value("FX-LOCKED"));
+        } finally {
+            // An expired PayPal rate is never used: back to the fixed rate for the other tests.
+            PAYPAL.fxRate = "1";
+            PAYPAL.fxExpiry = "2000-01-01T00:00Z";
+            fxRates.refresh("VND");
+        }
+        mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                .andExpect(jsonPath("$.data.source").value("FIXED"))
+                .andExpect(jsonPath("$.data.rate").value(25400));
+    }
+
+    @Test
+    void withoutAPayPalRateTheVietcombankTransferRateIsLockedAndLapsesToTheFixedRate() throws Exception {
+        PAYPAL.vietcombankXml = new String(getClass().getResourceAsStream("/vietcombank-2026-12-29.xml")
+                .readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        fxRates.refresh("VND");
+        fxRates.refreshVietcombank();
+        try {
+            mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                    .andExpect(jsonPath("$.data.rate").value(25770))
+                    .andExpect(jsonPath("$.data.source").value("VIETCOMBANK"));
+            // 1,143,000 / 25,770 = 44.354… USD → US$44.36
+            String paymentId = tree(checkout(1_143_000, "VND").andExpect(status().isCreated()).andReturn()
+                    .getResponse().getContentAsString()).path("cpPaymentId").asText();
+            assertThat(tree(PAYPAL.calls.stream().filter(c -> c.path().equals("/v2/checkout/orders"))
+                    .findFirst().orElseThrow().body()).at("/purchase_units/0/amount/value").asText())
+                    .isEqualTo("44.36");
+            mvc.perform(asCustomer(get("/api/v1/payments/" + paymentId)))
+                    .andExpect(jsonPath("$.data.fxQuote.rate").value(25770))
+                    .andExpect(jsonPath("$.data.fxQuote.source").value("VIETCOMBANK"))
+                    .andExpect(jsonPath("$.data.fxQuote.fxQuoteId").isEmpty());
+        } finally {
+            PAYPAL.vietcombankXml = null;
+            Thread.sleep(1_100);
+        }
+        // The bank stopped answering and its last rate is older than max-age.
+        fxRates.refreshVietcombank();
+        mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                .andExpect(jsonPath("$.data.source").value("FIXED"));
+    }
+
+    @Test
+    void withoutAPayPalContractTheFixedRateIsUsedAndShownAsAnEstimate() throws Exception {
+        fxRates.refresh("VND");
+        assertThat(PAYPAL.count("POST", "/v2/pricing/quote-exchange-rates")).isEqualTo(1);
+
+        mvc.perform(get("/api/v1/payments/exchange-rates?currency=VND"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "max-age=60, public"))
+                .andExpect(jsonPath("$.data.baseCurrency").value("USD"))
+                .andExpect(jsonPath("$.data.currency").value("VND"))
+                .andExpect(jsonPath("$.data.rate").value(25400))
+                .andExpect(jsonPath("$.data.source").value("FIXED"))
+                .andExpect(jsonPath("$.data.expiresAt").isEmpty());
+        mvc.perform(get("/api/v1/payments/exchange-rates?currency=EUR"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CURRENCY_NOT_SUPPORTED"));
+        mvc.perform(get("/api/v1/payments/exchange-rates"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.fieldErrors[0].field").value("currency"));
+        checkout(1_143_000, "VND").andExpect(status().isCreated());
     }
 
     @Test

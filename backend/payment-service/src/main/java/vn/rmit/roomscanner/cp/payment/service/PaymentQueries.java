@@ -13,14 +13,20 @@ import vn.rmit.roomscanner.cp.payment.config.PaymentProperties;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.ExchangeRate;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.FxQuote;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Money;
+import vn.rmit.roomscanner.cp.payment.fx.FxRates;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.PaymentView;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.ProviderList;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
 
-/** HTTP-28 and HTTP-29. Reads only; neither call ever talks to PayPal. HTTP-28 for a booking reads Booking. */
+/**
+ * HTTP-28, HTTP-29 and the display exchange rate. Reads only; none of them ever talks to PayPal. HTTP-28 for a
+ * booking reads Booking.
+ */
 @Service
 public class PaymentQueries {
 
@@ -29,10 +35,12 @@ public class PaymentQueries {
     private final BookingQuotes quotes;
     private final Clock clock;
     private final PaymentProperties properties;
+    private final FxRates fx;
 
     public PaymentQueries(AdapterRegistry registry, PaymentRepository payments, BookingQuotes quotes, Clock clock,
-                          PaymentProperties properties) {
+                          PaymentProperties properties, FxRates fx) {
         this.properties = properties;
+        this.fx = fx;
         this.registry = registry;
         this.payments = payments;
         this.quotes = quotes;
@@ -80,7 +88,23 @@ public class PaymentQueries {
             throw new PaymentException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
                     "This room hold has ended. Request a new quote.");
         }
-        return list(parsed, quote.totalAmount().currency(), countryCode, quote.totalAmount().amount());
+        // A quote in another currency is offered by what it would be charged now (D28); HTTP-19 locks its own rate.
+        BookingQuotes.Money total = quote.totalAmount();
+        return fx.charge(total.amount(), total.currency())
+                .map(charge -> list(parsed, charge.currency(), countryCode, charge.amountMinor()))
+                .orElseGet(() -> list(parsed, total.currency(), countryCode, total.amount()));
+    }
+
+    /** The public display rate for {@code currency} against USD; 404 when CP cannot convert it. */
+    public ExchangeRate exchangeRate(String currency) {
+        String code = currency == null ? "" : currency.toUpperCase(Locale.ROOT);
+        if (!code.matches("[A-Z]{3}")) {
+            throw PaymentException.invalid("currency", "An ISO 4217 code such as VND is required.");
+        }
+        FxRates.Rate rate = fx.rate(code).orElseThrow(() -> new PaymentException(HttpStatus.NOT_FOUND,
+                "CURRENCY_NOT_SUPPORTED", "CP has no exchange rate for " + code + "."));
+        return new ExchangeRate(rate.chargeCurrency(), rate.currency(), rate.rate(), rate.source(),
+                rate.expiresAt());
     }
 
     private ProviderList list(PaymentPurpose purpose, String currency, String country, Long amount) {
@@ -98,8 +122,11 @@ public class PaymentQueries {
 
     static PaymentView view(PaymentRecord payment) {
         Money base = new Money(payment.amountMinor(), payment.currency());
-        Money gateway = payment.gatewayAmountMinor() == null ? base
+        Money gateway = payment.gatewayAmountMinor() == null
+                ? new Money(payment.chargeAmountMinor(), payment.chargeCurrency())
                 : new Money(payment.gatewayAmountMinor(), payment.gatewayCurrency());
+        FxQuote fxQuote = payment.fxRate() == null ? null : new FxQuote(payment.currency(), payment.chargeCurrency(),
+                payment.fxRate(), payment.fxSource(), payment.fxQuoteId());
         // Only while PayPal still waits for the buyer: not once CP asked to authorize or capture (escrow, M2-41).
         boolean waiting = payment.status() == PaymentStatus.PAYER_ACTION_REQUIRED
                 && payment.captureRequestedAt() == null && payment.authorizeRequestedAt() == null
@@ -109,6 +136,6 @@ public class PaymentQueries {
         return new PaymentView(payment.paymentId(), payment.purpose().name(), payment.purposeRefId(),
                 payment.gateway(), payment.status().name(), base, gateway, payment.authorizedAt(), payment.capturedAt(),
                 payment.failureCode(), payment.failureMessage(), waiting ? payment.checkoutUrl() : null,
-                payment.payBy());
+                payment.payBy(), fxQuote);
     }
 }

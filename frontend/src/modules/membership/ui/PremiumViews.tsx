@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { openPayPal } from '../../bookings/hooks/useQuoteHold';
 import { Action, ActionLink, Details, Notice } from '../../bookings/ui/BookingParts';
 import { money } from '../../bookings/ui/format';
+import { Converted } from '../../payments/ui/Converted';
 import type { PaymentOutcome } from '../hooks/usePremiumPayment';
 import type { Membership, Money } from '../services/membershipService';
 import './membership.css';
@@ -36,7 +37,7 @@ export function PremiumOffer() {
         </section>
         <Details title="Annual membership" rows={[
           ['Your plan', 'Standard'],
-          ['Price', money(PREMIUM_PRICE) + ' / year'],
+          ['Price', <>{money(PREMIUM_PRICE) + ' / year'}<Converted value={PREMIUM_PRICE} suffix=" / year" /></>],
           ['Renewal', 'One-time purchase'],
         ]}><ActionLink to="/membership/buy" primary>Get Premium</ActionLink></Details>
       </div>
@@ -59,7 +60,7 @@ export function BuyPremium({ problem, starting, onContinue }: {
           <ul>
             <li>
               <div className="premium-option">
-                <h3>PayPal</h3><strong>{money(PREMIUM_PRICE)}</strong>
+                <h3>PayPal</h3><strong>{money(PREMIUM_PRICE)}</strong><Converted value={PREMIUM_PRICE} />
               </div>
               <p>Pay in USD · One-time membership purchase</p>
               <span className="premium-selected">Selected</span>
@@ -74,7 +75,7 @@ export function BuyPremium({ problem, starting, onContinue }: {
         </section>
         <Details title="Purchase summary" rows={[
           ['Plan', 'Premium annual'],
-          ['Total', money(PREMIUM_PRICE)],
+          ['Total', <>{money(PREMIUM_PRICE)}<Converted value={PREMIUM_PRICE} /></>],
           ['Current plan', 'Standard'],
         ]} />
       </div>

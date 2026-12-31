@@ -62,8 +62,13 @@ import vn.rmit.roomscanner.cp.payment.service.ReconciliationSweep;
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "cp.payment.fx.vietcombank.enabled=false",
+        "cp.payment.fx.paypal-quotes=false",
+        "cp.payment.fx.fixed-rates.VND=25400",
         "cp.messaging.outbox.relay-enabled=false",
         "cp.payment.operation-listener.enabled=false",
+        "cp.payment.escrow.enabled=true",
+        "cp.payment.providers.paypal.capabilities=PAY_NOW,REFUND,RETURN_PAYOUT,AUTHORIZE,CAPTURE",
         "cp.payment.frontend-base-url=https://app.example",
         "cp.payment.callback-base-url=https://app.example",
         "cp.payment.expiry-sweep=1h",
@@ -442,12 +447,16 @@ class PaymentOperationTests {
         jdbc.update("UPDATE payment_transaction SET status='CAPTURED_HELD', capture_mode='ESCROW', captured_at=now() "
                 + "WHERE payment_id=?::uuid", payment);
         BOOKING.bind(order, booking, payment, provider, 4500, "USD", "APPROVED");
+        registerPayee();
+        return payment;
+    }
+
+    private void registerPayee() {
         jdbc.update("""
                 INSERT INTO provider_account (platform_code, pp_provider_id, gateway, purpose, status,
                         receiver, receiver_type, masked_reference)
                 VALUES (?, ?, 'PAYPAL', 'RELEASE_PAYEE', 'ACTIVE', 'desk@hotel.example', 'EMAIL', 'mple')
                 """, PLATFORM, provider);
-        return payment;
     }
 
     private String release(String payment) throws Exception {
@@ -490,10 +499,22 @@ class PaymentOperationTests {
     }
 
     private String heldVndBooking() throws Exception {
-        String payment = held();
-        // Model D28 after capture. The original PayPal capture is still USD 45.00.
-        jdbc.update("UPDATE payment_transaction SET amount_minor=1143000, currency='VND' WHERE payment_id=?::uuid",
-                payment);
+        registerPayee();
+        String body = json.writeValueAsString(Map.of("orderId", order, "customerId", customer,
+                "attemptKey", "booking-" + order + "-attempt-1", "purpose", "BOOKING", "paymentProvider", "PAYPAL",
+                "amount", Map.of("amount", 1143000, "currency", "VND"), "platformCode", PLATFORM,
+                "providerId", provider, "checkIn", java.time.LocalDate.now().plusDays(10).toString(),
+                "payBy", java.time.Instant.now().plusSeconds(600).toString()));
+        String created = mvc.perform(post("/internal/v1/booking-payments").contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String payment = json.readTree(created).path("cpPaymentId").asText();
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=" + orderRef(payment)))
+                .andExpect(status().isSeeOther());
+        assertThat(paymentStatus(payment)).isEqualTo("CAPTURED_HELD");
+        assertThat(jdbc.queryForMap("SELECT amount_minor, currency, gateway_amount_minor, gateway_currency "
+                + "FROM payment_transaction WHERE payment_id=?::uuid", payment))
+                .containsEntry("amount_minor", 1143000L).containsEntry("currency", "VND")
+                .containsEntry("gateway_amount_minor", 4500L).containsEntry("gateway_currency", "USD");
         BOOKING.bind(order, booking, payment, provider, 1143000, "VND", "APPROVED");
         return payment;
     }
@@ -501,6 +522,10 @@ class PaymentOperationTests {
     @Test
     void releasesTheFullUsdCaptureForAVndBookingAndKeepsEscrowStatus() throws Exception {
         String payment = heldVndBooking();
+        var capture = PAYPAL.calls.stream().filter(c -> c.path().endsWith("/capture")).findFirst().orElseThrow();
+        var charged = json.readTree(capture.body()).path("amount");
+        assertThat(charged.path("currency_code").asText()).isEqualTo("USD");
+        assertThat(charged.path("value").asText()).isEqualTo("45.00");
         String id = release(payment);
         sweepUntilFinal(id);
         var result = resultData(id);
