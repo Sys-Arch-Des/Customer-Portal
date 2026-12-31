@@ -1,0 +1,10 @@
+// Merge into the existing policy after review. Do not replace the tailnet policy.
+// Check for wider existing rules because Tailscale grants are additive.
+{
+  "tagOwners": {
+    "tag:machine5": ["autogroup:admin"]
+  },
+  "grants": [
+    {"src": ["tag:cp-backend"], "dst": ["tag:machine5"], "ip": ["tcp:9094"]}
+  ]
+}

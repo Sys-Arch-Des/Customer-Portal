@@ -116,14 +116,18 @@ export function EventForm({ event, cities, onSaved }: {
   const { input, errors, problem, saving, edit, save } = useEventForm(event, onSaved);
   const [country, setCountry] = useState(event?.country ?? cities[0]?.country ?? '');
   const form = useRef<HTMLFormElement>(null);
+  const focusError = useRef(false);
 
-  // Moves to the first field with an error after a failed save.
+  // Moves to the first field with an error once after a failed save, not while the admin types.
   useEffect(() => {
-    if (!saving) form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
+    if (saving || !focusError.current) return;
+    focusError.current = false;
+    form.current?.querySelector<HTMLElement>('[aria-invalid=true]')?.focus();
   }, [errors, saving]);
 
   function submit(submitted: FormEvent) {
     submitted.preventDefault();
+    focusError.current = true;
     void save();
   }
 

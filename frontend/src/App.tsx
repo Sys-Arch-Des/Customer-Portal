@@ -16,6 +16,8 @@ import { LoginPage } from './pages/LoginPage';
 import { LogoutPage } from './pages/LogoutPage';
 import { GoogleCallbackPage } from './pages/GoogleCallbackPage';
 import { authService } from './modules/auth/services/authService';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { NotificationProvider } from './modules/notifications/ui/NotificationProvider';
 
 function RequireSession() {
   const { isAuthenticated } = useSession();
@@ -34,7 +36,8 @@ export function App() {
   return (
     <SessionProvider refreshSession={authService.refresh} getCurrentCustomer={authService.getCurrentCustomer}>
       <BrowserRouter>
-        <Routes>
+        <NotificationProvider>
+          <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/providers/:providerId/rooms" element={<ProviderRoomsPage />} />
@@ -44,6 +47,7 @@ export function App() {
             <Route path="/reviews/new" element={<WriteReviewPage />} />
             <Route path="/reviews/me" element={<MyReviewsPage />} />
             <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/membership" element={<MembershipPage />} />
             <Route path="/membership/buy" element={<BuyPremiumPage />} />
             <Route path="/events" element={<EventsPage />} />
@@ -69,6 +73,7 @@ export function App() {
           <Route path="/auth/google/callback" element={<GoogleCallbackPage />} />
           <Route path="*" element={<NotFoundPage />} />
         </Routes>
+        </NotificationProvider>
       </BrowserRouter>
     </SessionProvider>
   );
