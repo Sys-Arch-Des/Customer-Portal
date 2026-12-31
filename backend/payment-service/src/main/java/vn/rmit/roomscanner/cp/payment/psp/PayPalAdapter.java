@@ -3,6 +3,8 @@ package vn.rmit.roomscanner.cp.payment.psp;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Base64;
@@ -39,7 +41,7 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * timeout returns PayPal's first answer instead of creating or capturing again.
  */
 @Component
-public class PayPalAdapter implements PspAdapter {
+public class PayPalAdapter implements PspAdapter, PspAdapter.MerchantPayouts {
 
     public static final String PROVIDER = "PAYPAL";
     private static final Logger log = LoggerFactory.getLogger(PayPalAdapter.class);
@@ -393,18 +395,61 @@ public class PayPalAdapter implements PspAdapter {
     @Override
     public PayoutResult payout(SourceCredentials source, String requestId, String receiverPayerId, long amountMinor,
                                String currency, String note) {
-        String bearer = sourceToken(source);
+        return submit(source, requestId, payoutBody(requestId, requestId, "PAYPAL_ID",
+                receiverPayerId, amountMinor, currency, note, "RoomScanner: your booking payment is returned"));
+    }
+
+    @Override
+    public String releaseBody(String operation, String type, String receiver, long amount, String currency) {
+        return payoutBody("rs-release-" + operation, operation, type, receiver, amount, currency,
+                "RoomScanner booking release", "RoomScanner: booking payment");
+    }
+
+    @Override
+    public PayoutResult release(String operation, String body, String batch, boolean cancelling) {
+        PayoutResult result = batch == null ? submit(null, "rs-release-" + operation, body) : queryPayout(null, batch);
+        if (cancelling && "UNCLAIMED".equals(result.failureCode()) && result.itemReference() != null) {
+            // A concurrent claim may win. Only the subsequent batch query decides the outcome.
+            try {
+                paypal.post().uri("/v1/payments/payouts-item/{id}/cancel", result.itemReference())
+                        .headers(h -> h.setBearerAuth(token())).retrieve().toBodilessEntity();
+            } catch (RestClientException uncertain) {
+                log.warn("Checking unclaimed payout again after cancellation request for {}", operation);
+            }
+            return queryPayout(null, result.batchReference());
+        }
+        return result;
+    }
+
+    // PayPal allows 63 characters per item. Keep the full business ID in the ledger and batch.
+    private static String payoutItemId(String id) {
+        if (id.length() <= 63) return id;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+            return "rs-" + Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException(impossible);
+        }
+    }
+
+    private String payoutBody(String requestId, String itemId, String type, String receiverPayerId,
+                              long amountMinor, String currency, String note, String subject) {
         ObjectNode body = json.createObjectNode();
         body.putObject("sender_batch_header").put("sender_batch_id", requestId)
-                .put("recipient_type", "PAYPAL_ID")
-                .put("email_subject", "RoomScanner: your booking payment is returned")
+                .put("recipient_type", type)
+                .put("email_subject", subject)
                 .put("email_message", note);
         ObjectNode item = body.putArray("items").addObject()
-                .put("recipient_type", "PAYPAL_ID")
+                .put("recipient_type", type)
                 .put("receiver", receiverPayerId)
                 .put("note", note)
-                .put("sender_item_id", requestId);
+                .put("sender_item_id", payoutItemId(itemId));
         item.putObject("amount").put("currency", currency).put("value", decimal(amountMinor, currency));
+        return body.toString();
+    }
+
+    private PayoutResult submit(SourceCredentials source, String requestId, String payload) {
+        String bearer = source == null ? token() : sourceToken(source);
         String reply;
         try {
             reply = paypal.post().uri("/v1/payments/payouts")
@@ -413,11 +458,11 @@ public class PayPalAdapter implements PspAdapter {
                         h.setContentType(MediaType.APPLICATION_JSON);
                         h.set("PayPal-Request-Id", requestId);
                     })
-                    .body(body.toString()).retrieve().body(String.class);
+                    .body(payload).retrieve().body(String.class);
         } catch (RestClientResponseException response) {
             int status = response.getStatusCode().value();
             if (status == 401) {
-                forgetSourceToken(source);
+                if (source == null) forgetToken(); else forgetSourceToken(source);
             }
             if (status == 403) {
                 // NOT_AUTHORIZED: the provider's app has no Payouts permission, so PayPal created no batch.
@@ -450,14 +495,14 @@ public class PayPalAdapter implements PspAdapter {
 
     @Override
     public PayoutResult queryPayout(SourceCredentials source, String batchReference) {
-        String bearer = sourceToken(source);
+        String bearer = source == null ? token() : sourceToken(source);
         String reply;
         try {
             reply = paypal.get().uri("/v1/payments/payouts/{id}", batchReference)
                     .headers(h -> h.setBearerAuth(bearer)).retrieve().body(String.class);
         } catch (RestClientResponseException response) {
             if (response.getStatusCode().value() == 401) {
-                forgetSourceToken(source);
+                if (source == null) forgetToken(); else forgetSourceToken(source);
             }
             // CP created this batch, so a refusal to show it is not an answer about money.
             throw new PspUnavailable("PayPal show payout answered " + response.getStatusCode().value(), response);
@@ -487,6 +532,7 @@ public class PayPalAdapter implements PspAdapter {
         String status = item.path("transaction_status").asText("");
         return switch (status) {
             case "SUCCESS" -> new PayoutResult(PayoutResult.Kind.SUCCEEDED, batchId, itemId, null);
+            case "UNCLAIMED" -> new PayoutResult(PayoutResult.Kind.PENDING, batchId, itemId, "UNCLAIMED");
             case "FAILED", "DENIED", "BLOCKED", "RETURNED", "REFUNDED", "REVERSED" -> {
                 String name = item.path("errors").path("name").asText("");
                 yield new PayoutResult(PayoutResult.Kind.FAILED, batchId, itemId,

@@ -193,9 +193,18 @@ final class PayPalStub {
                 send(exchange, 200, "{\"access_token\":\"" + TOKEN + "\",\"token_type\":\"Bearer\",\"expires_in\":32400}");
                 return;
             }
+            if (path.startsWith("/v1/payments/payouts-item/") && path.endsWith("/cancel")) {
+                String batch = path.split("/")[4].substring("ITEM-".length());
+                ObjectNode item = (ObjectNode) payoutBatches.get(batch).at("/items/0");
+                item.put("transaction_status", "RETURNED");
+                send(exchange, 200, item.toString());
+                return;
+            }
             if (path.startsWith("/v1/payments/payouts")) {
-                // Payouts are sent from the provider's own account: only its token is accepted.
-                if (!("Bearer " + PROVIDER_TOKEN).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
+                boolean release = method.equals("POST") ? requestId.startsWith("rs-release-")
+                        : payoutBatches.getOrDefault(path.substring("/v1/payments/payouts/".length()), json.createObjectNode())
+                                .at("/batch_header/sender_batch_header/sender_batch_id").asText().startsWith("rs-release-");
+                if (!("Bearer " + (release ? TOKEN : PROVIDER_TOKEN)).equals(exchange.getRequestHeaders().getFirst("Authorization"))) {
                     send(exchange, 401, "{\"name\":\"AUTHENTICATION_FAILURE\"}");
                 } else if (method.equals("POST") && path.equals("/v1/payments/payouts")) {
                     createPayout(exchange, requestId, body);
