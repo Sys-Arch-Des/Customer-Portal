@@ -13,6 +13,8 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.List;
+import java.time.Duration;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -44,6 +46,9 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import vn.rmit.roomscanner.cp.notification.domain.TemplateCode;
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestions;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestionsReady;
+import vn.rmit.roomscanner.cp.notification.service.EventNotifications;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "eureka.client.enabled=false",
@@ -71,6 +76,9 @@ class NotificationLiveTests extends NotificationTestDatabase{
 
     @Autowired
     private BookingNotifications notifications;
+
+    @Autowired
+    private EventNotifications suggestions;
 
     @Autowired
     private StringRedisTemplate redis;
@@ -121,6 +129,30 @@ class NotificationLiveTests extends NotificationTestDatabase{
         assertThat(returned.get("message").asText()).isEqualTo("The payment provider confirmed the return for your "
                 + "cancelled booking at Example Hotel from 2027-01-10 to 2027-01-12.");
         assertThat(client.messages.poll(1, TimeUnit.SECONDS)).as("repeats are not pushed").isNull();
+    }
+
+    @Test
+    void pushesStaySuggestionsWithTheirDetails() throws Exception {
+        UUID customer = UUID.randomUUID();
+        Client client = subscribed(customer, UUID.randomUUID().toString());
+
+        suggestions.suggest(ready(customer, Instant.now().minusSeconds(1))); // ended, so it is not pushed
+        suggestions.suggest(ready(customer, Instant.now().plus(Duration.ofDays(1))));
+
+        JsonNode pushed = client.messages.poll(5, TimeUnit.SECONDS);
+        assertThat(pushed).isNotNull();
+        assertThat(pushed.get("type").asText()).isEqualTo("EVENT_SUGGESTIONS");
+        assertThat(pushed.at("/suggestedProviders/0/name").asText()).isEqualTo("Example Hotel");
+        assertThat(pushed.get("searchLink").asText()).isEqualTo("/search?country=VN&city=hcmc");
+        assertThat(client.messages.poll(1, TimeUnit.SECONDS)).as("only the event that is still open").isNull();
+    }
+
+    private static EventSuggestionsReady ready(UUID customer, Instant endsAt) {
+        return new EventSuggestionsReady(UUID.randomUUID(), customer, UUID.randomUUID(), "City Festival", "hcmc",
+                "Ho Chi Minh City", "VN", "Nguyen Hue", LocalDate.now(), LocalDate.now(),
+                endsAt.minus(Duration.ofDays(1)), endsAt, "/search?country=VN&city=hcmc",
+                List.of(new EventSuggestions.Provider("p-1", "Example Hotel", "HOTEL", null,
+                        new EventSuggestions.Money(8500, "USD"), 4.6)));
     }
 
     @Test

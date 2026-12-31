@@ -1,7 +1,8 @@
 .profile {
   display: grid;
   gap: 24px;
-  color: #172c45;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
 }
 
 .profile__header h1 {
@@ -11,7 +12,7 @@
 
 .profile__layout {
   display: grid;
-  grid-template-columns: 280px 1fr;
+  grid-template-columns: 280px minmax(0, 1fr);
   gap: 40px;
   align-items: start;
 }
@@ -40,18 +41,32 @@
 
 .profile__upload {
   cursor: pointer;
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
   font-weight: 700;
-  color: #17654f;
+  color: #655b00;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .profile__upload input {
-  display: none;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.profile__upload:focus-within {
+  outline: 2px solid #655b00;
+  outline-offset: 3px;
 }
 
 .profile__form {
   display: grid;
   gap: 16px;
   max-width: 480px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .profile__form label {
@@ -62,6 +77,9 @@
 
 .profile__form input,
 .profile__form select {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
   width: 100%;
   padding: 10px 12px;
   border: 1px solid #c5d2df;
@@ -75,9 +93,11 @@
 
 .profile__hint {
   margin: 0;
-  color: #61738a;
+  color: #5b5a55;
   font-size: 0.85rem;
 }
+
+.profile__form .profile__hint { margin-top: 6px; }
 
 .profile__notice {
   margin: 0;
@@ -98,11 +118,12 @@
 
 .profile__save {
   justify-self: start;
+  min-height: 44px;
   padding: 10px 20px;
   border: 0;
   border-radius: 8px;
-  background: #17654f;
-  color: #fff;
+  background: #bfb21a;
+  color: #171714;
   font-weight: 700;
 }
 
@@ -113,6 +134,21 @@
 /* Mobile: avatar on top, one field per row (CP-UI-12 responsive notes) */
 @media (max-width: 760px) {
   .profile__layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
+
+  .profile__avatar {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+  }
+
+  .profile__avatar :is(img, .profile__avatar-empty) {
+    width: 72px;
+    height: 72px;
+    font-size: 2rem;
+  }
+
+  .profile__avatar > :is(p, div[role]) { grid-column: 1 / -1; }
+  .profile__save { justify-self: stretch; }
 }
