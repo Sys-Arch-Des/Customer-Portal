@@ -32,7 +32,7 @@ public class SuggestionRepository {
 
     // The favourite is active, its event is still open and the customer is Premium now (D13).
     private static final String ELIGIBLE = """
-            AND f.removed_at IS NULL
+            f.removed_at IS NULL
             AND e.status = 'PUBLISHED'
             AND CAST(e.end_date + 1 AS timestamp) AT TIME ZONE c.timezone > :now
             AND EXISTS (SELECT 1 FROM membership_subscription m
@@ -53,7 +53,7 @@ public class SuggestionRepository {
                         FROM event_favorite f
                         JOIN regional_event e ON e.event_id = f.event_id
                         JOIN event_city c ON c.city_code = e.city_code
-                        WHERE f.notify_status = 'SCHEDULED' AND f.notify_on <= :now
+                        WHERE f.notify_status = 'SCHEDULED' AND f.notify_on <= :now AND
                         """ + ELIGIBLE + """
                         ORDER BY f.notify_on, f.favorite_id LIMIT :limit
                         FOR UPDATE OF f SKIP LOCKED""")
@@ -80,9 +80,26 @@ public class SuggestionRepository {
                         JOIN event_favorite f ON f.favorite_id = s.favorite_id
                         JOIN regional_event e ON e.event_id = f.event_id
                         JOIN event_city c ON c.city_code = e.city_code
-                        WHERE s.status = 'PENDING' AND s.next_attempt_at <= :now
+                        WHERE s.status = 'PENDING' AND s.next_attempt_at <= :now AND
                         """ + ELIGIBLE + """
                         ORDER BY s.next_attempt_at, s.correlation_id LIMIT :limit
+                        FOR UPDATE OF s, f SKIP LOCKED""")
+                .param("now", utc(now)).param("limit", limit)
+                .query(SuggestionRepository::request).list();
+    }
+
+    // Waiting requests that no longer count: the event was edited or is over, the favourite was removed or the customer
+    // lost Premium.
+    public List<SuggestionRequest> lockOutdated(Instant now, int limit) {
+        return db.sql("""
+                        SELECT s.correlation_id, s.favorite_id, f.event_id, s.event_version, s.attempt
+                        FROM suggestion_request s
+                        JOIN event_favorite f ON f.favorite_id = s.favorite_id
+                        JOIN regional_event e ON e.event_id = f.event_id
+                        JOIN event_city c ON c.city_code = e.city_code
+                        WHERE s.status = 'PENDING' AND (s.event_version <> e.version OR NOT (
+                        """ + ELIGIBLE + """
+                        )) ORDER BY s.correlation_id LIMIT :limit
                         FOR UPDATE OF s, f SKIP LOCKED""")
                 .param("now", utc(now)).param("limit", limit)
                 .query(SuggestionRepository::request).list();
@@ -95,8 +112,14 @@ public class SuggestionRepository {
                 .params(utc(nextAttemptAt), correlationId).update();
     }
 
-    // Empty when CP never sent this request or it has already ended.
+    // Empty when CP never sent this request or it has already ended. The favourite is locked first, as in a removal,
+    // so the two cannot deadlock.
     public Optional<WaitingRequest> lockWaiting(UUID correlationId) {
+        db.sql("""
+                        SELECT favorite_id FROM event_favorite
+                        WHERE favorite_id = (SELECT favorite_id FROM suggestion_request WHERE correlation_id = ?)
+                        FOR UPDATE""")
+                .params(correlationId).query((rs, row) -> rs.getObject("favorite_id", UUID.class)).optional();
         return db.sql("""
                         SELECT s.correlation_id, s.favorite_id, f.event_id, s.event_version, s.attempt,
                             f.customer_id, f.removed_at IS NOT NULL AS removed
@@ -107,6 +130,14 @@ public class SuggestionRepository {
                 .params(correlationId)
                 .query((rs, row) -> new WaitingRequest(request(rs, row), rs.getObject("customer_id", UUID.class),
                         rs.getBoolean("removed"))).optional();
+    }
+
+    // Ends the waiting request of a favourite, if there is one.
+    public void closeWaiting(UUID favoriteId, Outcome outcome, String reason, Instant now) {
+        db.sql("""
+                        UPDATE suggestion_request SET status = ?, closed_reason = ?, closed_at = ?
+                        WHERE favorite_id = ? AND status = 'PENDING'""")
+                .params(outcome.name(), reason, utc(now), favoriteId).update();
     }
 
     // The customer gets the suggestions now.

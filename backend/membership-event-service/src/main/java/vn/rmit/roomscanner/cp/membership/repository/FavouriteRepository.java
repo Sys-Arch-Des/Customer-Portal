@@ -3,6 +3,7 @@ package vn.rmit.roomscanner.cp.membership.repository;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -36,6 +37,11 @@ public class FavouriteRepository {
                         WHERE customer_id = ? AND event_id = ? AND removed_at IS NULL""")
                 .params(customerId, eventId)
                 .query((rs, row) -> rs.getObject("favorite_id", UUID.class)).optional();
+    }
+
+    public List<UUID> findAllActive(UUID eventId) {
+        return db.sql("SELECT favorite_id FROM event_favorite WHERE event_id = ? AND removed_at IS NULL")
+                .params(eventId).query((rs, row) -> rs.getObject("favorite_id", UUID.class)).list();
     }
 
     public long countActive(UUID eventId) {

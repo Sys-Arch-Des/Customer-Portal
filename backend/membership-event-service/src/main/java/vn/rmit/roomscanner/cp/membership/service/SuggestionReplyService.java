@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,14 +34,17 @@ public class SuggestionReplyService {
     private final SuggestionRepository suggestions;
     private final EventRepository events;
     private final MembershipRepository memberships;
+    private final SuggestionService requests;
     private final SuggestionEvents notifications;
     private final Clock clock;
 
     public SuggestionReplyService(SuggestionRepository suggestions, EventRepository events,
-                                  MembershipRepository memberships, SuggestionEvents notifications, Clock clock) {
+                                  MembershipRepository memberships, SuggestionService requests,
+                                  SuggestionEvents notifications, Clock clock) {
         this.suggestions = suggestions;
         this.events = events;
         this.memberships = memberships;
+        this.requests = requests;
         this.notifications = notifications;
         this.clock = clock;
     }
@@ -57,6 +61,33 @@ public class SuggestionReplyService {
             return;
         }
         Instant now = clock.instant();
+        wantedEvent(waiting, now).ifPresent(event -> {
+            suggestions.close(correlationId, Outcome.ANSWERED, null, now);
+            suggestions.markDelivered(request.favoriteId(), now);
+            notifications.ready(request.favoriteId(), waiting.customerId(), event, top(reply.providers()));
+        });
+    }
+
+    // A retryable error changes nothing: the request is still waiting and will be sent again. A final error counts
+    // only while the request is still wanted. PP may have refused an older version of the event.
+    public void refused(UUID correlationId, ReplyError error) {
+        if (error.retryable()) {
+            log.info("PP could not answer request {} yet: {}", correlationId, error.code());
+            return;
+        }
+        Instant now = clock.instant();
+        suggestions.lockWaiting(correlationId).ifPresent(waiting -> wantedEvent(waiting, now).ifPresent(event -> {
+            log.error("PP refused request {}: {}", correlationId, error.code());
+            suggestions.close(correlationId, Outcome.FAILED, reason(error.code()), now);
+            suggestions.markFailed(waiting.request().favoriteId());
+        }));
+    }
+
+    /* The event of a request that still counts. Otherwise the request is skipped, and an edited event or a customer
+     * without Premium makes the favourite due again.
+     */
+    private Optional<RegionalEvent> wantedEvent(WaitingRequest waiting, Instant now) {
+        SuggestionRequest request = waiting.request();
         RegionalEvent event = events.find(request.eventId()).orElse(null);
         if (waiting.removed()) {
             skip(request, "FAVOURITE_REMOVED", now);
@@ -69,28 +100,14 @@ public class SuggestionReplyService {
             skip(request, "PREMIUM_ENDED", now);
             suggestions.reschedule(request.favoriteId()); // due again if the customer buys Premium again
         } else {
-            suggestions.close(correlationId, Outcome.ANSWERED, null, now);
-            suggestions.markDelivered(request.favoriteId(), now);
-            notifications.ready(request.favoriteId(), waiting.customerId(), event, top(reply.providers()));
+            return Optional.of(event);
         }
-    }
-
-    // A retryable error changes nothing: the request is still waiting and will be sent again.
-    public void refused(UUID correlationId, ReplyError error) {
-        if (error.retryable()) {
-            log.info("PP could not answer request {} yet: {}", correlationId, error.code());
-            return;
-        }
-        suggestions.lockWaiting(correlationId).ifPresent(waiting -> {
-            log.error("PP refused request {}: {}", correlationId, error.code());
-            suggestions.close(correlationId, Outcome.FAILED, reason(error.code()), clock.instant());
-            suggestions.markFailed(waiting.request().favoriteId());
-        });
+        return Optional.empty();
     }
 
     private void skip(SuggestionRequest request, String reason, Instant now) {
         log.info("Skipped the reply to request {}: {}", request.correlationId(), reason);
-        suggestions.close(request.correlationId(), Outcome.SKIPPED, reason, now);
+        requests.cancel(request.favoriteId(), reason, now);
     }
 
     // PP sorts by rating. There can be fewer than two, or none.

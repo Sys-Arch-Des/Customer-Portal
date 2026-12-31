@@ -26,6 +26,8 @@ import vn.rmit.roomscanner.cp.membership.domain.RegionalEvent;
 import vn.rmit.roomscanner.cp.membership.repository.EventRepository;
 import vn.rmit.roomscanner.cp.membership.repository.FavouriteRepository;
 import vn.rmit.roomscanner.cp.membership.repository.MembershipRepository;
+import vn.rmit.roomscanner.cp.membership.service.EventAdminService;
+import vn.rmit.roomscanner.cp.membership.service.EventService;
 import vn.rmit.roomscanner.cp.membership.service.SuggestionService;
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
@@ -38,6 +40,12 @@ class SuggestionServiceTests extends MembershipTestDatabase {
     @Autowired
     private SuggestionService service;
 
+    @Autowired
+    private EventService eventService;
+
+    @Autowired
+    private EventAdminService admin;
+    
     @Autowired
     private EventRepository events;
 
@@ -122,6 +130,7 @@ class SuggestionServiceTests extends MembershipTestDatabase {
         RegionalEvent event = event();
         UUID favourite = save(event, Instant.now());
         service.sweep();
+        String first = sent(favourite).getFirst().correlationId();
         events.update(new RegionalEvent(event.eventId(), "Moved Festival", event.description(),
                 events.findCity("da-nang").orElseThrow(), null, event.venue(), event.startDate(), event.endDate(), 1));
 
@@ -129,26 +138,69 @@ class SuggestionServiceTests extends MembershipTestDatabase {
         service.sweep();
 
         List<KafkaEnvelope<JsonNode>> sent = sent(favourite);
-        assertThat(sent).hasSize(2);
-        assertThat(sent.get(1).correlationId()).isNotEqualTo(sent.get(0).correlationId());
-        assertThat(sent.get(1).attempt()).isEqualTo(1);
-        assertThat(sent.get(1).payload().get("eventName").asText()).isEqualTo("Moved Festival");
-        assertThat(sent.get(1).payload().get("city").asText()).isEqualTo("da-nang");
-        assertThat(jdbc.queryForList("SELECT status FROM suggestion_request WHERE favorite_id = ? ORDER BY created_at",
-                String.class, favourite)).containsExactly("SKIPPED", "PENDING");
+        assertThat(sent).as("the send with the old details never left the outbox").hasSize(1);
+        assertThat(sent.getFirst().correlationId()).isNotEqualTo(first);
+        assertThat(sent.getFirst().attempt()).isEqualTo(1);
+        assertThat(sent.getFirst().payload().get("eventName").asText()).isEqualTo("Moved Festival");
+        assertThat(sent.getFirst().payload().get("city").asText()).isEqualTo("da-nang");
+        assertThat(statuses(favourite)).containsExactly("SKIPPED", "PENDING");
+    }
+
+    // Kafka is down: the relay is off, so every send waits in the outbox.
+    @Test
+    void onlyTheNewFavouriteReachesThePartnerAfterARemovalWhileKafkaWasDown() {
+        RegionalEvent event = event();
+        UUID removed = eventService.favourite(customer, event.eventId()).favoriteId();
+        service.sweep();
+        replyTimeoutPasses(removed);
+        service.sweep();
+        assertThat(sent(removed)).hasSize(2);
+
+        eventService.unfavourite(customer, event.eventId());
+        UUID saved = eventService.favourite(customer, event.eventId()).favoriteId();
+        service.sweep();
+
+        assertThat(sent(removed)).isEmpty();
+        assertThat(sent(saved)).hasSize(1);
+        assertThat(statuses(removed)).containsExactly("SKIPPED");
     }
 
     @Test
-    void aRemovedFavouriteIsNotSentAgain() {
+    void aPublishedSendStaysInTheOutboxAfterARemoval() {
         RegionalEvent event = event();
-        UUID favourite = save(event, Instant.now());
+        UUID favourite = eventService.favourite(customer, event.eventId()).favoriteId();
         service.sweep();
-        favourites.remove(customer, event.eventId(), Instant.now());
+        jdbc.update("UPDATE outbox_event SET published_at = now() WHERE message_key = ?", favourite.toString());
 
-        replyTimeoutPasses(favourite);
+        eventService.unfavourite(customer, event.eventId());
         service.sweep();
 
         assertThat(sent(favourite)).hasSize(1);
+    }
+
+    @Test
+    void deletingAnEventDropsItsQueuedRequests() {
+        RegionalEvent event = event();
+        UUID favourite = eventService.favourite(customer, event.eventId()).favoriteId();
+        service.sweep();
+
+        admin.delete(event.eventId());
+
+        assertThat(sent(favourite)).isEmpty();
+        assertThat(statuses(favourite)).containsExactly("SKIPPED");
+    }
+
+    @Test
+    void queuedRequestsAreDroppedWhenPremiumEnds() {
+        UUID favourite = save(event(), Instant.now());
+        service.sweep();
+        jdbc.update("UPDATE membership_subscription SET period_end = now() - interval '1 second' "
+                + "WHERE customer_id = ?", customer);
+
+        service.sweep();
+
+        assertThat(sent(favourite)).isEmpty();
+        assertThat(statuses(favourite)).containsExactly("SKIPPED");
     }
 
     private UUID save(RegionalEvent event, Instant notifyOn) {
@@ -160,6 +212,11 @@ class SuggestionServiceTests extends MembershipTestDatabase {
                 events.findCity("hcmc").orElseThrow(), null, "Nguyen Hue", START, START.plusDays(1), 1);
         events.insert(event, UUID.randomUUID());
         return event;
+    }
+
+    private List<String> statuses(UUID favourite) {
+        return jdbc.queryForList("SELECT status FROM suggestion_request WHERE favorite_id = ? ORDER BY created_at",
+                String.class, favourite);
     }
 
     private void replyTimeoutPasses(UUID favourite) {

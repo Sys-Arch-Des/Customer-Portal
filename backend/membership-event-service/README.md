@@ -65,6 +65,9 @@ HTTP-11 to HTTP-13 errors: `403 PREMIUM_REQUIRED` for a Standard or expired cust
 | Retryable error from PP | The request stays open and is sent again |
 | Final error from PP | The request and the favourite become `FAILED` |
 
+Removing the favourite, deleting or editing the event, or losing Premium also drops the sends that still wait in the
+outbox, for example while Kafka is down. A final error from PP follows the same checks as a reply.
+
 A valid reply becomes `event.suggestions.ready` with at most two providers. PP may return none; the customer then still
 gets the event and the search link.
 

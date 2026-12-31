@@ -175,6 +175,24 @@ class SuggestionReplyTests extends MembershipTestDatabase {
     }
 
     @Test
+    void aFinalErrorAboutAnOlderVersionIsSkippedAndAskedAgain() {
+        String refusal = reply(Map.of("error",
+                Map.of("code", "EVENT_ENDED", "message", "Ended.", "retryable", false)));
+        String first = correlationId();
+        events.update(new RegionalEvent(event.eventId(), "Moved Festival", event.description(),
+                events.findCity("da-nang").orElseThrow(), null, event.venue(), START.plusDays(5), START.plusDays(6),
+                1));
+
+        listener.onMessage(refusal);
+
+        assertThat(request()).isEqualTo("SKIPPED");
+        assertThat(schedule()).isEqualTo("SCHEDULED");
+        service.sweep();
+        assertThat(request()).isEqualTo("PENDING");
+        assertThat(correlationId()).isNotEqualTo(first);
+    }
+
+    @Test
     void repliesThatDoNotBelongToTheRequestAreIgnored() {
         listener.onMessage("not json");
         listener.onMessage(reply(Map.of()));
@@ -195,9 +213,12 @@ class SuggestionReplyTests extends MembershipTestDatabase {
 
     // PP's reply to the latest request of the favourite.
     private String reply(Map<String, Object> payload) {
-        String correlationId = jdbc.queryForObject("SELECT correlation_id::text FROM suggestion_request "
+        return codec.encode(KafkaEnvelope.event("event.suggestions.response", correlationId(), payload));
+    }
+
+    private String correlationId() {
+        return jdbc.queryForObject("SELECT correlation_id::text FROM suggestion_request "
                 + "WHERE favorite_id = ? ORDER BY created_at DESC LIMIT 1", String.class, favourite);
-        return codec.encode(KafkaEnvelope.event("event.suggestions.response", correlationId, payload));
     }
 
     private static Map<String, Object> provider(String id, String logoUrl, Double rating) {

@@ -35,4 +35,11 @@ public class SuggestionRequests {
                 UUID.randomUUID().toString(), correlationId.toString(), PP_07A_EVENT_SUGGESTIONS.requestType(),
                 Instant.now(), attempt, details));
     }
+
+    /* Drops the sends of a favourite that still wait in the outbox, for example while Kafka is down. Runs inside the
+     * caller's transaction.
+     */
+    public void discardUnsent(UUID favoriteId) {
+        outbox.discard(PP_07A_EVENT_SUGGESTIONS.requestTopic(), favoriteId.toString());
+    }
 }

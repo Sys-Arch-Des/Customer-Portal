@@ -51,10 +51,21 @@ public class SuggestionService {
             fixedDelayString = "${cp.membership.suggestion-sweep:2s}")
     public void sweep() {
         Instant now = clock.instant();
+        transaction.executeWithoutResult(status -> suggestions.lockOutdated(now, BATCH).forEach(request -> {
+            cancel(request.favoriteId(), "OUTDATED", now);
+            suggestions.reschedule(request.favoriteId()); // asked again below or once it is eligible
+        }));
         transaction.executeWithoutResult(status -> suggestions.lockDue(now, BATCH).forEach(due ->
                 events.find(due.eventId()).ifPresent(event -> ask(due.favoriteId(), event, now))));
         transaction.executeWithoutResult(status -> suggestions.lockUnanswered(now, BATCH).forEach(request ->
                 events.find(request.eventId()).ifPresent(event -> askAgain(request, event, now))));
+    }
+
+    // Stops a favourite's request, also the sends that Kafka has not received yet. A late reply is then stale.
+    // Runs inside the caller's transaction.
+    public void cancel(UUID favoriteId, String reason, Instant now) {
+        suggestions.closeWaiting(favoriteId, Outcome.SKIPPED, reason, now);
+        requests.discardUnsent(favoriteId);
     }
 
     private void ask(UUID favoriteId, RegionalEvent event, Instant now) {
@@ -67,7 +78,7 @@ public class SuggestionService {
     private void askAgain(SuggestionRequest request, RegionalEvent event, Instant now) {
         if (event.version() != request.eventVersion()) {
             // PP answers a known correlationId with the old event, so the new details need a new request.
-            suggestions.close(request.correlationId(), Outcome.SKIPPED, "EVENT_CHANGED", now);
+            cancel(request.favoriteId(), "EVENT_CHANGED", now);
             ask(request.favoriteId(), event, now);
             return;
         }
