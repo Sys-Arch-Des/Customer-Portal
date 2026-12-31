@@ -82,7 +82,7 @@ class NotificationApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndNotificationCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "3.1");
+                String.class)).containsExactly("1", "2", "3", "5");
         assertThat(jdbc.queryForList("SELECT template_code FROM notification_template", String.class))
                 .containsExactlyInAnyOrder("BOOKING_CONFIRMED_EMAIL", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
                         "MEMBERSHIP_ACTIVATED_EMAIL", "MEMBERSHIP_EXPIRED_EMAIL", "EVENT_SUGGESTIONS");
