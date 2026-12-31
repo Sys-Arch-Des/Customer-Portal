@@ -194,6 +194,40 @@ class ProfileEditFlowTests extends LoginTestSupport {
     // ---------- shard move (CP-PROFILE-U02) ----------
 
     @Test
+    void overlappingThaiToUsEditsCannotUndoTheWinningPhone() throws Exception {
+        Account account = activated("US");
+        shardTh.update("UPDATE user_account SET country_of_residence = 'TH' WHERE email = ?", account.email());
+        String access = accessToken(account);
+        String phone = newPhone("US");
+        String patch = body(phone, "US", "2000-06-15");
+        try (Connection lock = shardTh.getDataSource().getConnection()) {
+            lock.setAutoCommit(false);
+            try (PreparedStatement row = lock.prepareStatement("SELECT user_id FROM user_account WHERE email = ? FOR UPDATE")) {
+                row.setString(1, account.email());
+                assertThat(row.executeQuery().next()).isTrue();
+            }
+            // Pause the first writer between the directory reservation and the shard write.
+            var first = CompletableFuture.supplyAsync(() -> {
+                try {
+                    return updateMe(access, patch).andReturn().getResponse().getStatus();
+                } catch (Exception e) {
+                    throw new java.util.concurrent.CompletionException(e);
+                }
+            });
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).until(() ->
+                    directoryJdbc.sql("SELECT phone_e164 FROM account_directory WHERE email_normalized = lower(:email)")
+                            .param("email", account.email()).query(String.class).single().equals(phone));
+            updateMe(access, patch).andExpect(status().isServiceUnavailable());
+            lock.rollback();
+            assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(200);
+        }
+        me(access).andExpect(jsonPath("$.data.phone").value(phone))
+                .andExpect(jsonPath("$.data.countryOfResidence").value("US"));
+        login(phone, PASSWORD).andExpect(status().isOk());
+        login(account.phone(), PASSWORD).andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void legacyThaiResidenceIsPreservedUntilExplicitlyChanged() throws Exception {
         Account account = activated("US");
         shardTh.update("UPDATE user_account SET country_of_residence = 'TH' WHERE email = ?", account.email());

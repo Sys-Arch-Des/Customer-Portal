@@ -102,9 +102,9 @@ public class CustomerProfileService {
 
         boolean phoneChanged = !oldPhone.equals(phone.e164());
         if (phoneChanged) {
-            // The directory owns phone uniqueness across shards, so it is updated first
+            // Only one writer can reserve a change from the phone read on the shard.
             try {
-                if (!directory.updatePhone(userId, phone.e164())) {
+                if (!directory.updatePhone(userId, oldPhone, phone.e164())) {
                     throw ApiException.unavailable("Your account is being updated. Try again in a moment.");
                 }
             } catch (DuplicateIdentifierException duplicate) {
@@ -121,7 +121,9 @@ public class CustomerProfileService {
             if (phoneChanged) {
                 // Give the old phone back, so phone login still finds the account
                 try {
-                    directory.updatePhone(userId, oldPhone);
+                    if (!directory.updatePhone(userId, phone.e164(), oldPhone)) {
+                        log.warn("Directory phone reservation changed for {}", userId);
+                    }
                 } catch (RuntimeException rollbackFailure) {
                     log.error("Could not restore the directory phone for {}: {}", userId,
                             rollbackFailure.getClass().getSimpleName());
