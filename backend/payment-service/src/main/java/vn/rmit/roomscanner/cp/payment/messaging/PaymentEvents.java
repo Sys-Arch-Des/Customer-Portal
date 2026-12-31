@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.messaging;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -21,10 +22,12 @@ public final class PaymentEvents {
 
     /**
      * The verified winning attempt of an order. {@code captureReference} is the completed PayPal capture ID and
-     * {@code merchantReference} the order ID, both carried unchanged into PP-04.
+     * {@code merchantReference} the order ID, both carried unchanged into PP-04. {@code amount} is the quote and
+     * {@code gatewayAmount} what PayPal captured; {@code fxRate} (quote-currency units per 1 USD) and
+     * {@code fxQuoteId} (PayPal's {@code fx_id}, null for the fixed rate) are null when nothing was converted (D28).
      */
     public record Succeeded(UUID paymentId, String purpose, UUID purposeRefId, UUID customerId, String paymentProvider,
                             String paymentStatus, Money amount, Money gatewayAmount, String captureReference,
-                            String merchantReference, Instant paidAt) {
+                            String merchantReference, Instant paidAt, BigDecimal fxRate, String fxQuoteId) {
     }
 }

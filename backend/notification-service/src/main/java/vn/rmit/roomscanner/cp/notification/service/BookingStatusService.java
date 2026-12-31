@@ -5,6 +5,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import vn.rmit.roomscanner.cp.notification.domain.TemplateCode;
 import vn.rmit.roomscanner.cp.notification.dto.BookingStatusChanged;
 import vn.rmit.roomscanner.cp.notification.repository.BookingStatusRepository;
 
@@ -35,8 +36,26 @@ public class BookingStatusService {
         }
         if (confirmed) {
             notifications.confirmed(event.details());
-        } else {
-            notifications.cancelled(event.details());
+            return;
         }
+        // Repeated for each return update; the cancellation notification itself is stored once (dedup key).
+        notifications.cancelled(event.details());
+        TemplateCode outcome = returnTemplate(event.returnStatus());
+        if (outcome != null) {
+            notifications.returnOutcome(event.details(), outcome);
+        }
+    }
+
+    // Final return outcomes the customer is told about. PENDING is part of the cancellation; the rest stays silent.
+    static TemplateCode returnTemplate(String returnStatus) {
+        if (returnStatus == null) {
+            return null;
+        }
+        return switch (returnStatus) {
+            case "SUCCEEDED" -> TemplateCode.BOOKING_RETURN_SUCCEEDED;
+            case "FAILED" -> TemplateCode.BOOKING_RETURN_FAILED;
+            case "UNSUPPORTED" -> TemplateCode.BOOKING_RETURN_UNSUPPORTED;
+            default -> null;
+        };
     }
 }

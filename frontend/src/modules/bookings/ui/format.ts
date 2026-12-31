@@ -1,12 +1,11 @@
 import type { Money } from '../services/bookingService';
+import { formatMoney } from '../../payments/ui/Converted';
 
 /** Hold deadlines use ICT regardless of the property location. */
 const PROPERTY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
-export function money({ amount, currency }: Money, sign = '') {
-  const format = new Intl.NumberFormat('en-GB', { style: 'currency', currency });
-  const unit = 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
-  return sign + format.format(amount / unit);
+export function money(value: Money, sign = '') {
+  return formatMoney(value, sign);
 }
 
 /** "14:38 ICT": hold and payment deadlines in ICT, as in the design. */

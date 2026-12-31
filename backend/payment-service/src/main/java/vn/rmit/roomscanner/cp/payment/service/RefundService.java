@@ -121,8 +121,10 @@ public class RefundService {
             throw new PaymentException(HttpStatus.CONFLICT, "PAYMENT_NOT_REFUNDABLE",
                     "Only the verified payment of this order can be refunded.");
         }
-        long captured = payment.gatewayAmountMinor() == null ? payment.amountMinor() : payment.gatewayAmountMinor();
-        String currency = payment.gatewayCurrency() == null ? payment.currency() : payment.gatewayCurrency();
+        // The captured USD after a D28 conversion, never the VND quote.
+        long captured = payment.gatewayAmountMinor() == null ? payment.chargeAmountMinor()
+                : payment.gatewayAmountMinor();
+        String currency = payment.gatewayCurrency() == null ? payment.chargeCurrency() : payment.gatewayCurrency();
         if (request.amount().amount() != captured || !currency.equals(request.amount().currency())) {
             throw new PaymentException(HttpStatus.UNPROCESSABLE_ENTITY, "REFUND_AMOUNT_MISMATCH",
                     "A rejected booking is refunded in full: " + captured + " " + currency + ".");
@@ -134,7 +136,8 @@ public class RefundService {
             throw new PaymentException(HttpStatus.CONFLICT, "IDEMPOTENCY_CONFLICT",
                     "This payment already has a refund with another operationId.");
         }
-        if (payment.status() == PaymentStatus.SUCCEEDED) {
+        if (payment.status() == PaymentStatus.SUCCEEDED || payment.status() == PaymentStatus.CAPTURED_HELD) {
+            // CAPTURED_HELD: an escrow capture is refunded the same way (M2-41, ESCROW.md rule 1).
             refunds.markRefundPending(paymentId);
         }
         return new Claim(payment, refund);

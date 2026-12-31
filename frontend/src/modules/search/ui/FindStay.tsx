@@ -53,7 +53,8 @@ export function SearchForm({ initial, submitted = false }: { initial: Criteria; 
 }
 
 export function ProviderResults({ criteria }: { criteria: Criteria }) {
-  const { items, more, button, error, loading, load } = useProviderSearch(criteria);
+  const { items, partnerRooms, partnersUnavailable, more, button, error, loading, load } = useProviderSearch(criteria);
+  const hasResults = items.length + partnerRooms.length > 0;
   const query = criteriaQuery(criteria);
   const results = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -63,6 +64,9 @@ export function ProviderResults({ criteria }: { criteria: Criteria }) {
   return (
     <section ref={results} className="stay-results" aria-label="Search results">
       <h2>Stay results · {dates(criteria)} · {guests(criteria)}</h2>
+      {partnersUnavailable && <p className="stay-problem" role="status">
+        Some partner rooms are temporarily unavailable. You can still browse the other stays.
+      </p>}
       {items.map(provider => (
         <Link className="stay-card" key={provider.providerId}
           to={'/providers/' + encodeURIComponent(provider.providerId) + '/rooms?' + query}>
@@ -77,11 +81,28 @@ export function ProviderResults({ criteria }: { criteria: Criteria }) {
           <span className="stay-action">View rooms</span>
         </Link>
       ))}
-      {loading && <p role="status">{items.length ? 'Loading more stays…' : 'Finding stays…'}</p>}
+      {partnerRooms.map(room => {
+        const params = new URLSearchParams(query);
+        params.set('platformId', room.room.platformId);
+        return (
+          <Link className="stay-card stay-partner" key={JSON.stringify([room.room.platformId, room.room.entityId])}
+            to={'/rooms/' + encodeURIComponent(room.room.entityId) + '?' + params}>
+            <Photo url={room.images?.[0]} alt="" />
+            <div className="stay-info">
+              <h3>{room.providerName} · {room.roomName}</h3>
+              <p>Partner property · Sleeps {room.capacity} per room · {room.availableQuantity} available</p>
+              <small>{describe(room.amenities, amenities)}</small>
+            </div>
+            <Price rate={room.priceHintPerNight} criteria={criteria} mode="room" />
+            <span className="stay-action">View details</span>
+          </Link>
+        );
+      })}
+      {loading && <p role="status">{hasResults ? 'Loading more stays…' : 'Finding stays…'}</p>}
       {error && <Problem error={error} retry={load} />}
       {!loading && !error && (more
         ? <button ref={button} className="stay-more" onClick={load}>Load more stays</button>
-        : <p role="status">{items.length ? 'No more results' : 'No providers found. Try other dates or fewer filters.'}</p>)}
+        : !partnersUnavailable && <p role="status">{hasResults ? 'No more results' : 'No providers found. Try other dates or fewer filters.'}</p>)}
     </section>
   );
 }

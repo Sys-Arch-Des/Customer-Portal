@@ -48,6 +48,7 @@ jobs:
       - run: npm run lint --if-present
       - run: npm run build
       - run: npm test
+      - run: npm run test:responsive
 
   # Builds every container image and runs the whole stack on the runner (TW-U01, M2-04 / M2-05 DoD).
   images:

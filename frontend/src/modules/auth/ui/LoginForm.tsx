@@ -39,7 +39,7 @@ function formatTimeLeft(ms: number) {
 /** `booking` renders the "Sign in to book" variant for a route that needs a session (Figma signin-for-booking). */
 export function LoginForm({ booking }: { booking?: { backTo: string } } = {}) {
   const { submit, isSubmitting, fieldErrors, error, errorCode, lockedUntil, unlockAt: unlockInstant, clearError } = useLogin();
-  const { isAuthenticated, sessionExpired, restoreStatus, retryRestore } = useSession();
+  const { isAuthenticated, user, sessionExpired, restoreStatus, retryRestore } = useSession();
   const [showForm, setShowForm] = useState(false);
   const temporarilyLocked = errorCode === 'ACCOUNT_LOCKED';
   const unavailable = errorCode === 'SIGN_IN_UNAVAILABLE';
@@ -61,7 +61,7 @@ export function LoginForm({ booking }: { booking?: { backTo: string } } = {}) {
     });
   }
 
-  if (isAuthenticated) return <Navigate to="/" replace />;
+  if (isAuthenticated) return <Navigate to={user?.role === 'ADMIN' ? '/admin/events' : '/'} replace />;
 
   if (restoreStatus === 'restoring') {
     return (
