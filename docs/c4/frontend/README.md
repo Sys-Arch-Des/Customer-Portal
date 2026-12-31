@@ -24,7 +24,7 @@ The [SPA](../../../frontend/src/App.tsx) runs in the customer's browser. Machine
 
 ### Shared PMS boundary
 
-The amber inset shows planned backend responsibilities. This revision has no live Machine 5 adapter. The SPA continues to use the gateway and never needs broker credentials.
+The amber inset shows planned backend responsibilities under the [signed Shared PMS contract v0.3.3](../../contracts/README.md). This revision has no live Machine 5 adapter. The SPA continues to use the gateway and never needs broker credentials.
 
 | Owner | Planned integration | Refresh the diagram after |
 | --- | --- | --- |
