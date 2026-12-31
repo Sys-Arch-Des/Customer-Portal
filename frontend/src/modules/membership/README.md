@@ -10,7 +10,7 @@ Premium purchase and status. Screens follow the "Premium membership · M2-10 · 
 | `/payments/:paymentId` | HTTP-29, HTTP-09 | Checks the payment every 3 seconds for a minute, until it ends or Premium is active. A booking payment opens the M2-42 page. |
 
 The header shows a Premium badge while the membership is active. Not included yet: the VND estimate (CP has no exchange
-rate), the event links (M2-44) and the "Renew Premium" screen (HTTP-09 has no past end date).
+rate) and the "Renew Premium" screen (HTTP-09 has no past end date).
 
 ```
 ui/        React components (.tsx): rendering and user interaction only

@@ -1,0 +1,75 @@
+/* Regional events. Sizes follow the M2-10 "Regional events" and M2-36 "Event administration" frames. */
+.ev-tabs { display: flex; border-bottom: 1px solid var(--bk-rule); }
+.catalogue .ev-tabs a {
+  min-width: 115px;
+  padding: 12px 8px 11px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  font: 500 14px/18px Inter, sans-serif;
+  text-align: center;
+  text-decoration: none;
+}
+.catalogue .ev-tabs a[aria-current] { border-color: var(--bk-olive); color: var(--ink); font-weight: 600; }
+.ev-tabs + .bk-notice { margin-top: 17px; }
+
+.catalogue .ev-heading { margin: 17px 0 12px; font: 600 19px/24px Inter, sans-serif; }
+.catalogue .ev-heading--first { margin-top: 0; }
+.ev-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
+.ev-list li { padding: 14px 0 15px; border-top: 1px solid var(--bk-rule); }
+.catalogue .ev-list h3 { font: 600 18px/23px Inter, sans-serif; }
+.ev-list li p { margin-top: 5px; font-size: 14px; line-height: 19px; }
+.ev-status { display: block; margin-top: 9px; color: var(--ink); font: 600 13px/18px Inter, sans-serif; }
+.ev-status::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 9px;
+  border-radius: 50%;
+  background: #28613d;
+}
+.ev-list .bk-actions { margin-top: 12px; }
+.ev-create { margin-top: 16px; }
+
+.catalogue .ev-description { margin-bottom: 17px; white-space: pre-line; }
+.ev-aside { display: grid; gap: 17px; justify-items: start; }
+.ev-aside > .bk-notice, .ev-aside > .bk-problem { width: 100%; }
+
+.ev-form { max-width: 828px; }
+.ev-fields { display: grid; grid-template-columns: 1fr 1fr; column-gap: 16px; }
+.ev-field--wide { grid-column: 1 / -1; }
+.catalogue .ev-input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--bk-rule);
+  border-radius: 6px;
+  background: white;
+  color: var(--ink);
+  font: 14px/20px Inter, sans-serif;
+}
+.catalogue textarea.ev-input { height: 88px; min-height: 88px; padding-block: 12px; resize: vertical; }
+.ev-input[aria-invalid=true] { border-color: var(--bk-red); }
+
+.ev-dialog {
+  width: min(465px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  padding: 20px 23px 23px;
+  border: 1px solid var(--bk-rule);
+  border-radius: 8px;
+  background: white;
+  color: var(--ink);
+}
+.ev-dialog::backdrop { background: rgb(22 22 22 / 40%); }
+.catalogue .ev-dialog h2 { margin: 0; font: 500 30px/33px 'Funnel Display', Inter, sans-serif; letter-spacing: -.02em; }
+.catalogue .ev-dialog p { margin: 12px 0 19px; font-size: 15px; line-height: 21px; }
+.ev-dialog .bk-actions { justify-content: flex-end; padding-top: 14px; border-top: 1px solid var(--bk-rule); }
+
+@media (max-width: 580px) {
+  .ev-tabs a { flex: 1; }
+  .ev-fields { grid-template-columns: 1fr; }
+  .catalogue .ev-input, .bk-form .bk-select select { font-size: 16px; }
+  .ev-create .bk-button { width: 100%; }
+}
