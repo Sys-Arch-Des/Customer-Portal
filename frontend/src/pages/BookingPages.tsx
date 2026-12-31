@@ -47,6 +47,12 @@ export function StayDetailsPage() {
   const { roomId = '' } = useParams();
   const { search, state } = useLocation();
   const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
+  // Partner IDs are scoped to their PP. A bookmarked link must never quote a same-ID local room.
+  if (new URLSearchParams(search).has('platformId')) {
+    return <CatalogueLayout><p role="alert">Partner bookings are not available yet.{' '}
+      <Link to={'/rooms/' + encodeURIComponent(roomId) + search}>Back to room</Link>
+    </p></CatalogueLayout>;
+  }
   // Check the dates before mounting the room, so a past or over-long stay never calls HTTP-17.
   if (!validStay(criteria)) {
     return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
@@ -95,8 +101,9 @@ export function QuoteHoldPage() {
     );
   }
   const { quote, providerName, roomName, query, providerId } = state;
-  const criteria = readCriteria(new URLSearchParams(query));
-  const links = paths(quote.roomId, providerId, query, !searchError(criteria));
+  const criteria = { ...readCriteria(new URLSearchParams(query)), adults: quote.adults,
+    children: quote.children, rooms: quote.quantity, checkIn: quote.checkIn, checkOut: quote.checkOut };
+  const links = paths(quote.roomId, providerId, criteriaQuery(criteria).toString(), !searchError(criteria));
   return (
     <CatalogueLayout>
       <QuoteHold key={quote.quoteId} quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}

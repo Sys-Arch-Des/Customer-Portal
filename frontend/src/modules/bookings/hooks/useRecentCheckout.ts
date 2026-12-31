@@ -4,10 +4,13 @@ import { checkoutService, type Stay } from '../services/checkoutService';
 
 // HTTP-20 deliberately excludes unpaid orders. Keep only a pointer to this tab's
 // latest checkout, never the PayPal URL or a client-side payment decision.
-export function rememberCheckout(customer: string | undefined, paymentId: string) {
+export function rememberCheckout(customer: string | undefined, paymentId: string, source: 'created' | 'return') {
   if (!customer || !paymentId) return;
   try {
-    sessionStorage.setItem('rs.last-checkout.' + customer, paymentId);
+    const key = 'rs.last-checkout.' + customer;
+    // Browser history can reopen an older attempt after a successful retry.
+    if (source === 'return' && sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, paymentId);
   } catch {
     // A storage restriction must not interrupt the PayPal redirect.
   }

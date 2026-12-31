@@ -1,5 +1,6 @@
 import { useSession } from '../../../state/session/useSession';
 import { rememberCheckout } from './useRecentCheckout';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { checkoutService, type Order } from '../services/checkoutService';
@@ -38,13 +39,15 @@ function keyFor(scope: string) {
 
 export function useBookingStatus(target: StatusTarget) {
   const customer = useSession().user?.id;
+  const navigate = useNavigate();
+  const location = useLocation();
   const read = useCallback((signal: AbortSignal) => readStatus(target, signal), [target]);
   const view = useBookingUpdates(read);
   const { refresh, data } = view;
   const { order, payment } = data ?? {};
   useEffect(() => {
     if ('paymentId' in target && order?.orderStatus === 'PAYMENT_PENDING' && payment) {
-      rememberCheckout(customer, payment.paymentId);
+      rememberCheckout(customer, payment.paymentId, 'return');
     }
   }, [customer, target, order, payment]);
   const [problem, setProblem] = useState('');
@@ -60,7 +63,12 @@ export function useBookingStatus(target: StatusTarget) {
   const [holdEnded, setHoldEnded] = useState(false);
   const holdExpired = (retryable || resumable) && (holdEnded || deadline <= Date.now());
   const canRetry = retryable && !holdExpired && Number.isFinite(deadline);
-  const canResume = resumable && !holdExpired && Number.isFinite(deadline);
+  const fx = payment?.fxQuote;
+  const needsFx = location.state?.reviewFx || payment?.baseAmount?.currency === 'VND' || !!fx;
+  const missingRate = resumable && needsFx && !(payment.baseAmount?.currency === 'VND' &&
+    fx?.baseCurrency === 'VND' && fx.gatewayCurrency === 'USD' && Number.isFinite(fx.rate) && fx.rate > 0 &&
+    payment.gatewayAmount.currency === 'USD' && payment.gatewayAmount.amount > 0);
+  const canResume = resumable && !missingRate && !holdExpired && Number.isFinite(deadline);
 
   useEffect(() => {
     if (!canRetry && !canResume) return;
@@ -107,8 +115,11 @@ export function useBookingStatus(target: StatusTarget) {
           setHoldEnded(true);
           return;
         }
-        rememberCheckout(customer, attempt.cpPaymentId);
-        openPayPal(attempt.checkoutUrl);
+        rememberCheckout(customer, attempt.cpPaymentId, 'created');
+        if (needsFx) {
+          if (!attempt.cpPaymentId) throw new Error('Missing payment ID');
+          navigate('/payments/' + encodeURIComponent(attempt.cpPaymentId), { replace: true, state: { reviewFx: true } });
+        } else openPayPal(attempt.checkoutUrl);
       }
     } catch (error) {
       if (error instanceof HttpError && error.error.code === 'QUOTE_EXPIRED') setHoldEnded(true);
@@ -135,5 +146,5 @@ export function useBookingStatus(target: StatusTarget) {
     }
   }
 
-  return { ...view, order, payment, problem, busy, canResume, canRetry, holdExpired, canCancel, cancellation, pay, cancel };
+  return { ...view, order, payment, missingRate, problem, busy, canResume, canRetry, holdExpired, canCancel, cancellation, pay, cancel };
 }

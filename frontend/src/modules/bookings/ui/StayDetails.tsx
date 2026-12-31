@@ -3,6 +3,7 @@ import type { Money, Quote } from '../services/bookingService';
 import { ROOM_MESSAGE, useStayDetails, type StaySelection } from '../hooks/useStayDetails';
 import { Action, ActionLink, CountField, Details, Notice } from './BookingParts';
 import { dateRange, money, nights, party, stayDates } from './format';
+import { Converted } from '../../payments/ui/Converted';
 
 export interface BookableRoom {
   roomId: string;
@@ -90,7 +91,7 @@ export function StayDetails({ room, stay, initial, roomPath, providerPath, searc
               ['Property', room.providerName],
               ['Room', room.name + ' · ' + party(selection.adults, selection.children)],
               ['Dates', stayDates(stay.checkIn, stay.checkOut)],
-              ['Estimated total', money(estimate)],
+              ['Estimated total', <>{money(estimate)}<Converted value={estimate} /></>],
             ]} />
           </aside>
         )}

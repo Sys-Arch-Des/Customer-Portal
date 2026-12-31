@@ -90,7 +90,6 @@ function changesOf(event: AdminEvent, input: EventInput): Partial<EventInput> {
 export function useEventForm(event: AdminEvent | null, onSaved: (open: boolean) => void) {
   const [input, setInput] = useState<EventInput>(() => event ? inputOf(event) : EMPTY_EVENT);
   const [errors, setErrors] = useState<EventErrors>({});
-  const [invalidSubmit, setInvalidSubmit] = useState(0);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
   const open = useRef(false);
@@ -109,10 +108,7 @@ export function useEventForm(event: AdminEvent | null, onSaved: (open: boolean) 
     const found = validateEvent(input);
     setErrors(found);
     setProblem('');
-    if (Object.keys(found).length > 0) {
-      setInvalidSubmit(count => count + 1);
-      return;
-    }
+    if (Object.keys(found).length > 0) return;
     setSaving(true);
     try {
       if (event) {
@@ -124,15 +120,13 @@ export function useEventForm(event: AdminEvent | null, onSaved: (open: boolean) 
       onSaved(open.current);
     } catch (cause) {
       const fields = cause instanceof HttpError ? cause.error.fieldErrors ?? [] : [];
-      if (fields.length > 0) {
-        setErrors(Object.fromEntries(fields.map(({ field, message }) => [field, message])));
-        setInvalidSubmit(count => count + 1);
-      } else if (cause instanceof HttpError && [403, 404].includes(cause.status)) setProblem(cause.error.message);
+      if (fields.length > 0) setErrors(Object.fromEntries(fields.map(({ field, message }) => [field, message])));
+      else if (cause instanceof HttpError && [403, 404].includes(cause.status)) setProblem(cause.error.message);
       else setProblem('We couldn’t save the event. Try again.');
     } finally {
       setSaving(false);
     }
   }
 
-  return { input, errors, invalidSubmit, problem, saving, edit, save };
+  return { input, errors, problem, saving, edit, save };
 }

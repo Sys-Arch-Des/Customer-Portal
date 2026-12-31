@@ -1,0 +1,14 @@
+services:
+  inventory:
+    image: ${PMS_IMAGE:?fixture image required}
+    command: ["python", "provider.py", "serve"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8m,mode=1777
+    volumes:
+      - ./fixture/provider.py:/app/provider.py:ro
+      - ./runtime/fixture-pp.properties:/run/secrets/client:ro
+      - ./runtime/broker/ca.crt:/run/secrets/machine5_ca:ro

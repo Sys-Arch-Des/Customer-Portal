@@ -1,5 +1,6 @@
 import { useSession } from '../../../state/session/useSession';
 import { rememberCheckout } from './useRecentCheckout';
+import { useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
 import { bookingService, type Quote } from '../services/bookingService';
@@ -37,11 +38,13 @@ function isOver(quote: Quote) {
 /** Watches the hold expiry and starts the PayPal checkout for a held quote. */
 export function useQuoteHold(quote: Quote | null) {
   const customer = useSession().user?.id;
+  const navigate = useNavigate();
   const [expired, setExpired] = useState(() => (quote ? isOver(quote) : false));
   const [problem, setProblem] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [providers, setProviders] = useState<ProviderList>();
   const [released, setReleased] = useState(false);
+  const [hasOrder, setHasOrder] = useState(quote?.holdStatus === 'CONVERTED');
   const [choosing, setChoosing] = useState(false);
   const paypal = providers?.items.some(item => item.provider === 'PAYPAL' && item.available);
 
@@ -69,9 +72,14 @@ export function useQuoteHold(quote: Quote | null) {
       const result = await checkoutService.release(quote.quoteId);
       if (result.holdStatus === 'EXPIRED') setExpired(true);
       else if (['RELEASE_REQUESTED', 'RELEASED'].includes(result.holdStatus)) setReleased(true);
-      else setProblem('The room hold has already been used. Check My bookings.');
-    } catch {
-      setProblem('We couldn’t confirm the release. Check your connection and try again.');
+      else if (result.holdStatus === 'CONVERTED') setHasOrder(true);
+      else setProblem('We couldn’t confirm the release. Try again.');
+    } catch (cause) {
+      if (cause instanceof HttpError && cause.status === 409 && cause.error.code === 'ORDER_IN_PROGRESS') {
+        setHasOrder(true);
+      } else {
+        setProblem('We couldn’t confirm the release. Check your connection and try again.');
+      }
     } finally {
       setStarting(false);
     }
@@ -90,13 +98,17 @@ export function useQuoteHold(quote: Quote | null) {
     setProblem(null);
     try {
       const order = await bookingService.createOrder(quote, checkoutKey(quote.quoteId));
-      rememberCheckout(customer, order.cpPaymentId);
-      openPayPal(order.checkoutUrl);
+      rememberCheckout(customer, order.cpPaymentId, 'created');
+      if (quote.totalAmount.currency === 'USD') openPayPal(order.checkoutUrl);
+      else {
+        if (!order.cpPaymentId) throw new Error('Missing payment ID');
+        navigate('/payments/' + encodeURIComponent(order.cpPaymentId), { replace: true, state: { reviewFx: true } });
+      }
     } catch (cause) {
       if (cause instanceof HttpError && cause.error.code === 'QUOTE_EXPIRED') {
         setExpired(true);
       } else if (cause instanceof HttpError && cause.error.code === 'QUOTE_ALREADY_ORDERED') {
-        setProblem('Checkout has already started for this quote.');
+        setHasOrder(true);
       } else if (cause instanceof HttpError && cause.status === 503) {
         setProblem('Checkout is temporarily unavailable. Your room is still held; try again in a moment.');
       } else if (cause instanceof HttpError) {
@@ -107,8 +119,8 @@ export function useQuoteHold(quote: Quote | null) {
     } finally {
       setStarting(false);
     }
-  }, [customer, expired, quote, starting, paypal]);
+  }, [customer, expired, quote, starting, paypal, navigate]);
 
-  return { expired, problem, starting, checkout, providers, paypal, released, release,
+  return { expired, problem, starting, checkout, providers, paypal, hasOrder, released, release,
     choose: () => setChoosing(true), choosing };
 }

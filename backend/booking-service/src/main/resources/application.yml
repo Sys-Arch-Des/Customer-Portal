@@ -20,10 +20,10 @@ spring:
       accept-float-as-int: false
   task:
     scheduling:
-      # PP-04 submission, resends, reconciliation, refunds and PP-10 resends each get a thread, so a slow call in one
-      # job does not delay the others.
+      # PP-04 submission, resends, reconciliation, refunds, PP-10 and PP-05 resends each get a thread, so a slow call
+      # in one job does not delay the others.
       pool:
-        size: 5
+        size: 6
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9094}
     consumer:

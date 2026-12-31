@@ -6,6 +6,7 @@ import { App } from '../../App';
 import { clock } from '../search/criteria';
 import { checkoutRedirect, openPayPal } from './hooks/useQuoteHold';
 import * as updates from './services/bookingUpdates';
+import { forgetExchangeRates } from '../payments/services/exchangeRateService';
 import { holdTime } from './ui/format';
 
 const request = vi.fn<typeof fetch>();
@@ -51,6 +52,7 @@ beforeEach(() => {
     return route(init ?? {});
   }));
   sessionStorage.clear();
+  forgetExchangeRates();
   root = createRoot(document.body.appendChild(document.createElement('div')));
 });
 
@@ -79,6 +81,14 @@ async function choose(id: string, value: string) {
 async function requestQuote() {
   await act(async () => document.querySelector<HTMLFormElement>('.bk-form')!.requestSubmit());
 }
+
+it('never opens a local quote for a partner room with the same ID', async () => {
+  await open('/rooms/r-1/book?' + query + '&platformId=platform-sq1-pp');
+  expect(text()).toContain('Partner bookings are not available yet');
+  expect(byText('a', 'Back to room')?.getAttribute('href')).toBe('/rooms/r-1?' + query + '&platformId=platform-sq1-pp');
+  expect(calls('GET', '/api/v1/rooms/r-1')).toHaveLength(0);
+  expect(document.querySelector('.bk-form')).toBeNull();
+});
 
 it('offers booking from the room and asks a guest to sign in first', async () => {
   await open('/rooms/r-1?' + query, false);
@@ -197,6 +207,66 @@ it('starts checkout once per quote and reuses the Idempotency-Key on retry', asy
   expect(redirect).toHaveBeenCalledWith('https://www.sandbox.paypal.com/checkoutnow?token=T');
 });
 
+it('shows a VND quote with its USD estimate and says PayPal charges USD (D28)', async () => {
+  const vnd = (amount: number) => ({ amount, currency: 'VND' });
+  routes['POST /api/v1/booking-quotes'] = () => result(quote({ membership: 'STANDARD', discountPackageId: null,
+    subtotalAmount: vnd(1_143_000), discountAmount: vnd(0), totalAmount: vnd(1_143_000) }));
+  routes['GET /api/v1/payments/exchange-rates'] = () => result({ baseCurrency: 'USD', currency: 'VND', rate: 25400,
+    source: 'FIXED', expiresAt: null });
+  routes['GET /api/v1/payments/providers'] = () => result({ items: [{ provider: 'PAYPAL', available: true }] });
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+
+  expect(document.querySelector('.bk-details')!.textContent).toContain('Quoted total1,143,000 VND≈ US$45.00');
+  await click(byText('button', 'Continue to checkout'));
+  const option = document.querySelector('.bk-options label')!.textContent;
+  expect(option).toBe('PayPalPay once in USD≈ US$45.001,143,000 VND');
+  expect(document.querySelector('.bk-notice')!.textContent).toContain(
+    'PayPal charges about US$45.00 for 1,143,000 VND (1 USD = 25,400 VND). The exact USD amount is');
+  expect(String(calls('GET', '/api/v1/payments/exchange-rates')[0][0])).toContain('?currency=VND');
+  expect(calls('GET', '/api/v1/payments/exchange-rates')).toHaveLength(1);
+  liveView();
+  await reviewAttempt('/api/v1/bookings', 'Review PayPal amount');
+});
+
+async function reviewAttempt(path: string, label: string) {
+  const redirect = vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
+  const checkoutUrl = 'https://www.sandbox.paypal.com/checkoutnow?token=locked';
+  routes['POST ' + path] = () => result({ orderId: 'o-1', cpPaymentId: 'locked', quoteId: 'q-1',
+    paymentStatus: 'PAYER_ACTION_REQUIRED', orderStatus: 'PAYMENT_PENDING', paymentProvider: 'PAYPAL',
+    checkoutUrl, expiresAt: inTenMinutes() }, 202);
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING',
+    bookingId: null, reservationStatus: null });
+  routes['GET /api/v1/payments/locked'] = () => result({ ...payment, paymentId: 'locked',
+    status: 'PAYER_ACTION_REQUIRED', checkoutUrl, expiresAt: inTenMinutes(),
+    baseAmount: { amount: 1143000, currency: 'VND' }, gatewayAmount: { amount: 4436, currency: 'USD' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25770.00000001, source: 'VIETCOMBANK' } });
+  await click(byText('button', label));
+  expect(redirect).not.toHaveBeenCalled();
+  expect(text()).toContain('PayPal amount US$44.36 · 1 USD = 25,770.00000001 VND');
+  await click(byText('button', 'Open PayPal'));
+  expect(redirect).toHaveBeenCalledExactlyOnceWith(checkoutUrl);
+  expect(calls('POST', path)).toHaveLength(1);
+}
+
+it('reviews the new locked rate before opening a retried VND payment', async () => {
+  pendingAttempt('FAILED', inTenMinutes());
+  routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry',
+    status: 'FAILED', expiresAt: inTenMinutes(), baseAmount: { amount: 1143000, currency: 'VND' } });
+  await open('/payments/retry');
+  await reviewAttempt('/api/v1/bookings/o-1/payment-attempts', 'Try PayPal again');
+});
+
+it('shows a USD quote alone when the display rate is unavailable', async () => {
+  routes['POST /api/v1/booking-quotes'] = () => result(quote({ membership: 'STANDARD', discountPackageId: null,
+    subtotalAmount: { amount: 4500, currency: 'USD' }, discountAmount: { amount: 0, currency: 'USD' } }));
+  routes['GET /api/v1/payments/exchange-rates'] = () => failure(503, 'SERVICE_UNAVAILABLE');
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+  expect(document.querySelector('.bk-details')!.textContent).toContain('Quoted totalUS$45.00');
+  expect(document.querySelector('.money-converted')).toBeNull();
+});
+
 it('replaces an expired hold with a new-quote prompt', async () => {
   routes['POST /api/v1/booking-quotes'] = () => result(quote({ expiresAt: new Date(Date.now() - 1000).toISOString(),
     holdStatus: 'EXPIRED' }));
@@ -206,6 +276,33 @@ it('replaces an expired hold with a new-quote prompt', async () => {
   expect(text()).toContain('Check current availability before starting a new payment.');
   expect((byText('a', 'Check availability') as HTMLAnchorElement).getAttribute('href')).toBe('/rooms/r-1?' + query);
   expect(byText('button', 'Continue to checkout')).toBeNull();
+});
+
+it('links to My bookings instead of retrying release when the quote already has an order', async () => {
+  routes['POST /api/v1/booking-quotes'] = () => result(quote());
+  routes['POST /api/v1/booking-quotes/q-1/release'] = () => failure(409, 'ORDER_IN_PROGRESS');
+  await open('/rooms/r-1/book?' + query);
+  await requestQuote();
+  await click(byText('button', 'Release room hold'));
+  expect(text()).toContain('Checkout has already started');
+  expect(byText('button', 'Release room hold')).toBeNull();
+  expect(byText('button', 'Continue to checkout')).toBeNull();
+  expect(document.querySelector('main a[href="/bookings"]')).not.toBeNull();
+  expect(text()).not.toContain('Check your connection');
+});
+
+it('returns to the room with the edited party from the released quote', async () => {
+  routes['POST /api/v1/booking-quotes'] = () => result(quote({ adults: 1, children: 1, quantity: 2 }));
+  routes['POST /api/v1/booking-quotes/q-1/release'] = () => result({ holdStatus: 'RELEASED' });
+  await open('/rooms/r-1/book?' + query);
+  await choose('stay-adults', '1');
+  await choose('stay-children', '1');
+  await choose('stay-rooms', '2');
+  await requestQuote();
+  await click(byText('button', 'Release room hold'));
+  await click(byText('a', 'Back to room'));
+  expect(location.pathname + location.search).toBe('/rooms/r-1?' +
+    query.replace('adults=2&children=0&rooms=1', 'adults=1&children=1&rooms=2'));
 });
 
 it('requires explicit release before returning to the room and keeps the stay after a retry', async () => {
@@ -304,6 +401,35 @@ it('ignores PSP query claims, blocks a second payment and re-reads verified stat
   expect(text()).toContain('Return paymentNot reported');
 });
 
+it('shows the VND total and the USD PayPal charged at the locked rate', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25400, source: 'FIXED', fxQuoteId: null } });
+  await open('/payments/pay-1');
+  expect(text()).toContain('Payment amount1,143,000 VNDCharged US$45.00 · 1 USD = 25,400 VND');
+});
+
+it('names the Vietcombank rate locked for the attempt', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, gatewayAmount: { amount: 4436, currency: 'USD' },
+    baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25770, source: 'VIETCOMBANK', fxQuoteId: null } });
+  await open('/payments/pay-1');
+  expect(text()).toContain('1,143,000 VNDCharged US$44.36 · 1 USD = 25,770 VND, Vietcombank transfer rate');
+});
+
+it('does not call an unpaid converted attempt charged', async () => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', failureMessage: 'Cancelled',
+    baseAmount: { amount: 1_143_000, currency: 'VND' },
+    fxQuote: { baseCurrency: 'VND', gatewayCurrency: 'USD', rate: 25400, source: 'FIXED', fxQuoteId: null } });
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'PAYMENT_PENDING', reservationStatus: null,
+    bookingId: null });
+  await open('/payments/pay-1');
+  expect(text()).toContain('Payment amount1,143,000 VNDPayPal amount US$45.00 · 1 USD = 25,400 VND');
+  expect(text()).not.toContain('Charged');
+});
+
 it('shows the verified winner when a guest reopens an old failed PayPal return', async () => {
   liveView();
   routes['GET /api/v1/payments/old'] = () => result({ ...payment, paymentId: 'old', status: 'FAILED',
@@ -333,6 +459,23 @@ function pendingAttempt(status: string, expiresAt: string) {
   routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry', status, expiresAt,
     checkoutUrl: status === 'PAYER_ACTION_REQUIRED' ? 'https://www.sandbox.paypal.com/checkoutnow?token=T' : null });
 }
+
+it('keeps the HTTP-30 retry in My bookings after reopening the older PayPal return', async () => {
+  vi.spyOn(checkoutRedirect, 'open').mockImplementation(() => {});
+  pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'FAILED', expiresAt: inTenMinutes() });
+  routes['GET /api/v1/bookings'] = () => result({ items: [], nextCursor: null });
+  routes['POST /api/v1/bookings/o-1/payment-attempts'] = () => result({ orderId: 'o-1', cpPaymentId: 'retry',
+    paymentProvider: 'PAYPAL', expiresAt: inTenMinutes(), checkoutUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=T' }, 202);
+  await open('/payments/pay-1');
+  await click(byText('button', 'Try PayPal again'));
+  await act(async () => root.render(null));
+  await open('/payments/pay-1');
+  expect(calls('GET', '/api/v1/payments/pay-1').length).toBeGreaterThan(1);
+  await click(byText('a', 'My bookings'));
+  expect(byText('a', 'Review payment')?.getAttribute('href')).toBe('/payments/retry');
+  expect(calls('POST', '/api/v1/bookings/o-1/payment-attempts')).toHaveLength(1);
+});
 
 it('reopens the latest failed attempt from My bookings without adding a reservation or starting a payment', async () => {
   pendingAttempt('FAILED', inTenMinutes());
@@ -369,6 +512,16 @@ it('never offers a payment from another customer or an expired checkout', async 
   expect(calls('GET', '/api/v1/payments/pay-1')).toHaveLength(0);
   expect(calls('GET', '/api/v1/payments/retry').length).toBeGreaterThan(reads);
   expect(byText('a', 'Review payment')).toBeNull();
+});
+
+it('blocks PayPal until HTTP-29 supplies the locked rate for a VND payment', async () => {
+  pendingAttempt('PAYER_ACTION_REQUIRED', inTenMinutes());
+  routes['GET /api/v1/payments/retry'] = () => result({ ...payment, paymentId: 'retry',
+    status: 'PAYER_ACTION_REQUIRED', expiresAt: inTenMinutes(), baseAmount: { amount: 1143000, currency: 'VND' },
+    checkoutUrl: 'https://www.sandbox.paypal.com/checkoutnow?token=T', fxQuote: null });
+  await open('/payments/retry');
+  expect(text()).toContain('Payment amount unavailable');
+  expect(text()).not.toContain('Open PayPal');
 });
 
 it('keeps the return attempt while the pending order still links to the first payment', async () => {

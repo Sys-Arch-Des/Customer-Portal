@@ -105,6 +105,18 @@ class JweAuthFilterTests {
     }
 
     @Test
+    void theDisplayExchangeRateIsPublicButPaymentsAreNot() {
+        filter(Set.of()).filter(get("/api/v1/payments/exchange-rates", null), chain).block();
+        assertThat(forwarded.get()).isNotNull();
+
+        MockServerWebExchange payment = get("/api/v1/payments/" + java.util.UUID.randomUUID(), null);
+        forwarded.set(null);
+        filter(Set.of()).filter(payment, chain).block();
+        assertThat(forwarded.get()).isNull();
+        assertThat(payment.getResponse().getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
     void writingAReviewIsNotPublicEvenThoughReadingIs() {
         MockServerWebExchange exchange = MockServerWebExchange.from(
                 MockServerHttpRequest.post("/api/v1/providers/p-1/reviews"));

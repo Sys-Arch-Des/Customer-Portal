@@ -222,6 +222,35 @@ it('reports missing fields, then publishes an event with its location', async ()
   expect(window.location.pathname).toBe('/admin/events');
 });
 
+it('keeps the focus while an admin types after a validation error', async () => {
+  await open('/admin/events/new');
+  await press('Publish event');
+  expect(document.activeElement?.id).toBe('event-name');
+
+  await fill('event-name', 'D');
+  expect(document.activeElement?.id).toBe('event-name');
+  await fill('event-name', 'Da Nang Coastal Walk');
+  expect(document.activeElement?.id).toBe('event-name');
+
+  document.getElementById('event-venue')!.focus();
+  await fill('event-venue', 'M');
+  expect(document.activeElement?.id).toBe('event-venue');
+
+  await press('Publish event');
+  expect(document.activeElement?.id).toBe('event-city');
+});
+
+it('moves to the field the server rejected, then keeps the focus while the admin types', async () => {
+  routes['PATCH /api/v1/admin/events/e-1'] = () => failure(400, 'VALIDATION_ERROR', 'Check', [
+    { field: 'name', message: 'Check the name.' }, { field: 'venue', message: 'Check the address.' }]);
+  await open('/admin/events/e-1/edit');
+  await fill('event-name', 'New name');
+  await press('Save changes');
+  expect(document.activeElement?.id).toBe('event-name');
+  await fill('event-name', 'New name 2');
+  expect(document.activeElement?.id).toBe('event-name');
+});
+
 it('edits an event from its saved details', async () => {
   routes['PATCH /api/v1/admin/events/e-1'] = () => result(admin);
   await open('/admin/events');
