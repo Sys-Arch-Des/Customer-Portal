@@ -32,6 +32,10 @@ const event = {
 };
 const favourite = { ...event, isFavourite: true };
 const responses = {
+  notifications: { items: [{ notificationId: 'n1', type: 'BOOKING_CONFIRMED', sourceType: 'BOOKING',
+    sourceId: stay.bookingId, title: 'Booking confirmed', message: 'Your stay is confirmed.',
+    isRead: false, createdAt: '2027-01-09T12:00:00Z' }], nextCursor: null },
+  'payments/exchange-rates': { baseCurrency: 'USD', currency: 'VND', rate: 25400, source: 'FIXED', expiresAt: null },
   events: { items: [favourite] },
   'events/e1': favourite,
   'admin/events': { items: [{ ...event, endsAt: '2027-01-20T17:00:00Z', favouriteCount: 1 }] },
@@ -121,7 +125,8 @@ try {
   await page.addInitScript(() => sessionStorage.setItem('cp.refreshToken', 'fixture'));
   for (const [name, url, selector] of [
     ['home', '/', 'a[href="/profile"]'], ['logout', '/logout', '.auth-form'],
-    ['profile', '/profile', '.profile__save'], ['search', '/search' + query, '.stay-card'],
+    ['profile', '/profile', '.profile__save'], ['search', '/search' + query, '.stay-card .money-converted'],
+    ['notifications', '/notifications', '.nt-list button'],
     ['rooms', '/providers/p1/rooms' + query, '.stay-room'], ['detail', '/rooms/r1' + query, '.stay-gallery'],
     ['public', '/providers/p1/reviews', '.review-card'], ['order', '/bookings/o1', '.bk-details'],
     ['payment', '/payments/pay1', '.bk-details'], ['bookings', '/bookings', '.bk-stay'],

@@ -1,0 +1,105 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: RoomScanner Machine 5 - Team 14 PMS host in Mumbai
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public subnet in VpcId with outbound Internet access
+  SsmInstanceProfile:
+    Type: String
+    Default: ''
+    AllowedPattern: '[A-Za-z0-9_+=,.@-]{0,128}'
+    Description: Optional existing EC2 instance profile for Systems Manager. Leave empty to create a dedicated profile.
+  UbuntuImage:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+Rules:
+  MumbaiOnly:
+    Assertions:
+      - Assert: !Equals [!Ref 'AWS::Region', ap-south-1]
+        AssertDescription: Machine 5 is restricted to Mumbai
+Conditions:
+  CreateProfile: !Equals [!Ref SsmInstanceProfile, '']
+Resources:
+  HostRole:
+    Type: AWS::IAM::Role
+    Condition: CreateProfile
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: {Service: ec2.amazonaws.com}
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: Machine5SSMChannels
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:UpdateInstanceInformation
+                  - ssmmessages:CreateControlChannel
+                  - ssmmessages:CreateDataChannel
+                  - ssmmessages:OpenControlChannel
+                  - ssmmessages:OpenDataChannel
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: ap-south-1
+  HostProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: CreateProfile
+    Properties:
+      Roles: [!Ref HostRole]
+  Machine5Group:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      VpcId: !Ref VpcId
+      GroupDescription: Outbound only - SSM, updates and Tailscale
+      SecurityGroupEgress:
+        - IpProtocol: '-1'
+          CidrIp: 0.0.0.0/0
+  Machine5:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref UbuntuImage
+      InstanceType: m7i-flex.large
+      IamInstanceProfile: !If [CreateProfile, !Ref HostProfile, !Ref SsmInstanceProfile]
+      MetadataOptions:
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      NetworkInterfaces:
+        - DeviceIndex: '0'
+          SubnetId: !Ref SubnetId
+          GroupSet: [!Ref Machine5Group]
+          AssociatePublicIpAddress: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 30
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: rs-sq7-machine5
+        - Key: Service
+          Value: roomscanner-pms
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y ca-certificates curl git docker.io docker-compose-v2 openssl
+          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list
+          apt-get update
+          apt-get install -y tailscale
+          systemctl enable --now docker tailscaled
+          docker compose version
+Outputs:
+  InstanceId:
+    Value: !Ref Machine5

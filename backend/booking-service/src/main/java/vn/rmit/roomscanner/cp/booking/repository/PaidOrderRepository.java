@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.booking.repository;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -31,12 +32,22 @@ public class PaidOrderRepository {
                             String merchantReference, Long gatewayAmountMinor, String gatewayCurrency, Instant paidAt,
                             String reservationId, String reservationStatus, long reservationVersion,
                             String rejectionCode, String compensationOperationId, int reconcileAttempts,
-                            int compensationAttempts) {
+                            int compensationAttempts, BigDecimal fxRate, String fxQuoteId, String ppPaymentStatus,
+                            String returnPayoutStatus, String paymentStatus) {
     }
 
-    /** The winner Payment reported (payment.attempt.succeeded). */
+    /**
+     * The payment mirror of the newest applied snapshot (PP v0.6 §4.5). Values PP may send but CP's column does
+     * not allow are dropped by the caller before they get here.
+     */
+    public record PaymentMirror(String paymentStatus, String returnPayoutStatus, String returnPayoutReference,
+                                String refundReference) {
+    }
+
+    /** The winner Payment reported (payment.attempt.succeeded), with the rate it locked for a VND quote (D28). */
     public record VerifiedPayment(UUID paymentId, String captureReference, String merchantReference,
-                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt) {
+                                  long gatewayAmountMinor, String gatewayCurrency, Instant paidAt, BigDecimal fxRate,
+                                  String fxQuoteId, String paymentStatus) {
     }
 
     /** A reservation snapshot that passed the version check. */
@@ -50,7 +61,8 @@ public class PaidOrderRepository {
             check_out_date, room_quantity, adult_count, child_count, currency, total_minor, payment_provider,
             payment_id, payment_capture_reference, payment_merchant_reference, gateway_amount_minor,
             gateway_currency, paid_at, pp_reservation_id, pp_reservation_status, last_pp_outcome_version,
-            rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts""";
+            rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts, fx_rate,
+            fx_quote_id, pp_payment_status, return_payout_status, payment_status""";
 
     private final JdbcClient db;
 
@@ -61,6 +73,30 @@ public class PaidOrderRepository {
     public Optional<PaidOrder> lock(UUID orderId) {
         return db.sql("SELECT " + COLUMNS + " FROM booking_order WHERE booking_id = ? FOR UPDATE")
                 .param(orderId).query(PaidOrderRepository::map).optional();
+    }
+
+    /** The order without a lock, for reads such as Payment's binding check. */
+    public Optional<PaidOrder> find(UUID orderId) {
+        return db.sql("SELECT " + COLUMNS + " FROM booking_order WHERE booking_id = ?")
+                .param(orderId).query(PaidOrderRepository::map).optional();
+    }
+
+    /** The customer's order that PP accepted as reservation {@code bookingId}, locked (HTTP-22). */
+    public Optional<PaidOrder> lockByReservation(UUID customerId, String bookingId) {
+        return db.sql("SELECT " + COLUMNS + """
+                 FROM booking_order WHERE customer_id = ? AND pp_reservation_id = ?
+                ORDER BY created_at LIMIT 1 FOR UPDATE""")
+                .params(customerId, bookingId).query(PaidOrderRepository::map).optional();
+    }
+
+    /** Stores the payment mirror that came with a snapshot {@link #applyReservation} has just applied. */
+    public void applyPaymentMirror(UUID orderId, PaymentMirror mirror) {
+        db.sql("""
+                UPDATE booking_order SET pp_payment_status = ?, return_payout_status = ?, return_payout_reference = ?,
+                    refund_reference = ?, payment_mirror_at = now(), updated_at = now()
+                WHERE booking_id = ?
+                """).params(mirror.paymentStatus(), mirror.returnPayoutStatus(), mirror.returnPayoutReference(),
+                        mirror.refundReference(), orderId).update();
     }
 
     /**
@@ -83,11 +119,13 @@ public class PaidOrderRepository {
     public boolean verifyPayment(UUID orderId, VerifiedPayment payment, String sourceMessageId) {
         int updated = db.sql("""
                 UPDATE booking_order SET payment_id = ?, payment_capture_reference = ?, payment_merchant_reference = ?,
-                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?, status = 'PAYMENT_VERIFIED',
-                    version = version + 1, updated_at = now()
+                    gateway_amount_minor = ?, gateway_currency = ?, paid_at = ?,
+                    fx_rate = ?, fx_quote_id = ?, payment_status = ?,
+                    status = 'PAYMENT_VERIFIED', version = version + 1, updated_at = now()
                 WHERE booking_id = ? AND status = 'PAYMENT_PENDING' AND closed_at IS NULL
                 """).params(payment.paymentId(), payment.captureReference(), payment.merchantReference(),
-                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()), orderId)
+                        payment.gatewayAmountMinor(), payment.gatewayCurrency(), utc(payment.paidAt()),
+                        payment.fxRate(), payment.fxQuoteId(), payment.paymentStatus(), orderId)
                 .update();
         if (updated == 1) {
             history(orderId, "PAYMENT_PENDING", "PAYMENT_VERIFIED", "SYSTEM", "Winning payment verified by Payment",
@@ -96,11 +134,16 @@ public class PaidOrderRepository {
         return updated == 1;
     }
 
-    /** Adopts a newer reservation snapshot. Returns false for an older or equal reservationVersion. */
+    /**
+     * Adopts a newer reservation snapshot. Returns false for an older or equal reservationVersion. A snapshot without
+     * {@code propertyTimeZone} or {@code reviewEligibleFrom} (a PP-05 reply carries neither) keeps the stored value.
+     */
     public boolean applyReservation(UUID orderId, Reservation reservation, String previousStatus, String channelMessageId) {
         int updated = db.sql("""
                 UPDATE booking_order SET pp_reservation_id = ?, pp_reservation_status = ?, last_pp_outcome_version = ?,
-                    pp_review_eligibility = ?, pp_review_eligible_from = ?, pp_property_time_zone = ?,
+                    pp_review_eligibility = ?,
+                    pp_review_eligible_from = COALESCE(?, pp_review_eligible_from),
+                    pp_property_time_zone = COALESCE(?, pp_property_time_zone),
                     version = version + 1, updated_at = now()
                 WHERE booking_id = ? AND last_pp_outcome_version < ?
                     AND (pp_reservation_id IS NULL OR pp_reservation_id = ?)
@@ -215,7 +258,17 @@ public class PaidOrderRepository {
                 instant(rs, "paid_at"), rs.getString("pp_reservation_id"), rs.getString("pp_reservation_status"),
                 rs.getLong("last_pp_outcome_version"), rs.getString("rejection_code"),
                 rs.getString("compensation_operation_id"), rs.getInt("reconcile_attempts"),
-                rs.getInt("compensation_attempts"));
+                rs.getInt("compensation_attempts"), rate(rs.getBigDecimal("fx_rate")), rs.getString("fx_quote_id"),
+                rs.getString("pp_payment_status"), rs.getString("return_payout_status"), rs.getString("payment_status"));
+    }
+
+    /** 25400.00000000 → 25400: PP-04 sends the rate as a plain JSON number. */
+    private static BigDecimal rate(BigDecimal stored) {
+        if (stored == null) {
+            return null;
+        }
+        BigDecimal stripped = stored.stripTrailingZeros();
+        return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

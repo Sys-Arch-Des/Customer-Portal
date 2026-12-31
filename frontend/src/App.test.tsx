@@ -52,6 +52,7 @@ it('restores the session before the first My Reviews request on a direct reload'
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(request.mock.calls.map(([url]) => url)).toEqual([
         '/api/v1/auth/refresh', '/api/v1/customers/me', '/api/v1/reviews/me', '/api/v1/memberships/me',
+        '/api/v1/notifications?limit=20',
   ]);
   expect(request.mock.calls[2][1]?.headers).toMatchObject({ Authorization: 'Bearer fixture-restored' });
   expect(document.querySelector('[role="alert"]')).toBeNull();
@@ -97,6 +98,7 @@ it.each(['a newer login', 'logout'])('ignores a late login response after %s', a
   let release!: (response: Response) => void;
   request.mockReturnValueOnce(new Promise<Response>((resolve) => { release = resolve; }))
     .mockResolvedValueOnce(loginResponse('second'))
+    .mockResolvedValueOnce(Response.json({ data: { items: [], nextCursor: null } }))
     .mockResolvedValueOnce(new Response(null, { status: 204 }));
   await open('/login');
   await signInAs('first');

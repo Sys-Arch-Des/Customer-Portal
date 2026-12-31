@@ -7,7 +7,7 @@ import java.util.UUID;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
-/** REST shapes for HTTP-18, HTTP-19 and the hold release (frontend → CP). */
+/** REST shapes for HTTP-18, HTTP-19, HTTP-22 and the hold release (frontend → CP). */
 public final class Bookings {
     private Bookings() {
     }
@@ -40,6 +40,18 @@ public final class Bookings {
     /** HTTP-19 {@code 202 Accepted} body (contract §8.4). */
     public record OrderCheckout(UUID orderId, UUID cpPaymentId, String quoteId, String paymentProvider,
                                 String orderStatus, String paymentStatus, String checkoutUrl, Instant expiresAt) {
+    }
+
+    /** HTTP-22 request body (optional). {@code reason} is shown to the property, at most 500 characters. */
+    public record CancellationRequest(String reason) {
+    }
+
+    /**
+     * HTTP-22 {@code 202 Accepted} body. {@code cancellationStatus} is {@code REQUESTED} until PP decides;
+     * {@code reservationStatus} is PP's status, still {@code PENDING} or {@code APPROVED} at this point.
+     */
+    public record CancellationAccepted(String bookingId, UUID cancellationId, String cancellationStatus,
+                                       String reservationStatus) {
     }
 
     public record Envelope<T>(T data) {

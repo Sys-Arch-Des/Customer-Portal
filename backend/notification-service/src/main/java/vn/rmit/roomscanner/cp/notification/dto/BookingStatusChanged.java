@@ -3,9 +3,13 @@ package vn.rmit.roomscanner.cp.notification.dto;
 import java.time.LocalDate;
 import java.util.UUID;
 
-//Payload of {@code booking.status.changed} (contract §8.16), limited to the fields Notification uses.
+/* Payload of {@code booking.status.changed} (contract §8.16), limited to the fields Notification uses.
+ * {@code returnStatus} (M2-40) is optional: the customer's return payment after a cancellation, null when unknown or
+ * sent by an older Booking.
+ */
 public record BookingStatusChanged(String bookingId, UUID customerId, String providerName, LocalDate checkIn,
-                                   LocalDate checkOut, Money total, String status, Long reservationVersion) {
+                                   LocalDate checkOut, Money total, String status, Long reservationVersion,
+                                   String returnStatus) {
     // {@code amount} is in minor units.
     public record Money(Long amount, String currency) {
     }

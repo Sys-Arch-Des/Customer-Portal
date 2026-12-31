@@ -79,6 +79,41 @@ class NotificationKafkaTests extends NotificationTestDatabase {
         assertThat(templatesOf(booking)).containsExactly("BOOKING_CANCELLED");
     }
 
+    // M2-40: a PP-side cancellation, then its return outcome as a later version of the same CANCELLED booking.
+    @Test
+    void aCancellationAndItsReturnOutcomeAreShownOnceEach() throws Exception {
+        String booking = UUID.randomUUID().toString();
+
+        publish(booking, status(booking, "CANCELLED", 3, "Example Hotel", "PENDING"));
+        publish(booking, status(booking, "CANCELLED", 4, "Example Hotel", "SUCCEEDED"));
+        publish(booking, status(booking, "CANCELLED", 4, "Example Hotel", "SUCCEEDED")); // new messageId, same version
+        publish(booking, status(booking, "CANCELLED", 5, "Example Hotel", "SUCCEEDED")); // newer, same outcome
+        handleEverythingSent();
+
+        assertThat(templatesOf(booking)).containsExactly("BOOKING_CANCELLED", "BOOKING_RETURN_SUCCEEDED");
+        assertThat(jdbc.queryForMap("SELECT payload->>'atProperty' AS at, status, channel FROM notification "
+                + "WHERE source_id = ? AND template_code = 'BOOKING_RETURN_SUCCEEDED'", booking))
+                .containsEntry("at", " at Example Hotel").containsEntry("status", "SENT")
+                .containsEntry("channel", "IN_APP");
+    }
+
+    @Test
+    void aFailedOrUnsupportedReturnIsShownAndPendingIsNot() throws Exception {
+        String failed = UUID.randomUUID().toString();
+        String unsupported = UUID.randomUUID().toString();
+        String pending = UUID.randomUUID().toString();
+
+        publish(failed, status(failed, "CANCELLED", 3, null, "FAILED"));
+        publish(unsupported, status(unsupported, "CANCELLED", 3, null, "UNSUPPORTED"));
+        publish(pending, status(pending, "CANCELLED", 3, null, "PENDING"));
+        publish(pending, status(pending, "CANCELLED", 4, null, "UNKNOWN_REQUIRES_RECONCILIATION"));
+        handleEverythingSent();
+
+        assertThat(templatesOf(failed)).containsExactly("BOOKING_CANCELLED", "BOOKING_RETURN_FAILED");
+        assertThat(templatesOf(unsupported)).containsExactly("BOOKING_CANCELLED", "BOOKING_RETURN_UNSUPPORTED");
+        assertThat(templatesOf(pending)).containsExactly("BOOKING_CANCELLED");
+    }
+
     @Test
     void aMissingProviderNameUsesGenericWording() throws Exception {
         String booking = UUID.randomUUID().toString();
@@ -131,6 +166,10 @@ class NotificationKafkaTests extends NotificationTestDatabase {
     }
 
     private String status(String booking, String status, long version, String providerName) {
+        return status(booking, status, version, providerName, null);
+    }
+
+    private String status(String booking, String status, long version, String providerName, String returnStatus) {
         Map<String, Object> payload = new HashMap<>(Map.of(
                 "bookingId", booking, "orderId", UUID.randomUUID().toString(),
                 "customerId", UUID.randomUUID().toString(), "providerId", "p-1",
@@ -138,6 +177,9 @@ class NotificationKafkaTests extends NotificationTestDatabase {
                 "total", Map.of("amount", 9000, "currency", "USD"),
                 "status", status, "reservationVersion", version, "occurredAt", "2027-01-05T03:04:59Z"));
         payload.put("providerName", providerName);
+        if (returnStatus != null) {
+            payload.put("returnStatus", returnStatus);
+        }
         return codec.encode(KafkaEnvelope.event("booking.status.changed", booking, payload));
     }
 

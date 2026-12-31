@@ -46,6 +46,12 @@ public class BookingNotifications {
         storeInApp(booking, TemplateCode.BOOKING_CANCELLED);
     }
 
+    // The return payment of a cancelled booking reached an outcome: in-app only, one per outcome (dedup key).
+    @Transactional
+    public void returnOutcome(BookingDetails booking, TemplateCode template) {
+        storeInApp(booking, template);
+    }
+
     private void storeInApp(BookingDetails booking, TemplateCode template) {
         store(booking, template)
                 .ifPresent(id -> events.publishEvent(new NotificationStored(booking.customerId(), id)));

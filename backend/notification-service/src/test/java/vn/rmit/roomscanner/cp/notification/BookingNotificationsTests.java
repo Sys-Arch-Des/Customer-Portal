@@ -18,6 +18,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.MountableFile;
 
+import vn.rmit.roomscanner.cp.notification.domain.TemplateCode;
 import vn.rmit.roomscanner.cp.notification.dto.BookingDetails;
 import vn.rmit.roomscanner.cp.notification.service.BookingNotifications;
 
@@ -85,6 +86,20 @@ class BookingNotificationsTests {
         assertThat(templatesOf(booking))
                 .containsExactly("BOOKING_CANCELLED", "BOOKING_CONFIRMED", "BOOKING_CONFIRMED_EMAIL");
         assertThat(emailOf(booking)).containsEntry("status", "FAILED");
+    }
+
+    @Test
+    void aReturnOutcomeIsStoredOnceAndPushedOnceInTheWordingOfFigma() {
+        BookingDetails booking = booking("Pine House Đà Lạt");
+
+        notifications.cancelled(booking);
+        notifications.returnOutcome(booking, TemplateCode.BOOKING_RETURN_SUCCEEDED);
+        notifications.returnOutcome(booking, TemplateCode.BOOKING_RETURN_SUCCEEDED);
+
+        assertThat(templatesOf(booking)).containsExactly("BOOKING_CANCELLED", "BOOKING_RETURN_SUCCEEDED");
+        assertThat(jdbc.queryForObject("SELECT t.subject_template FROM notification n JOIN notification_template t "
+                + "USING (template_code) WHERE n.source_id = ? AND n.template_code = 'BOOKING_RETURN_SUCCEEDED'",
+                String.class, booking.bookingId())).isEqualTo("Your return payment is complete");
     }
 
     private java.util.List<String> templatesOf(BookingDetails booking) {

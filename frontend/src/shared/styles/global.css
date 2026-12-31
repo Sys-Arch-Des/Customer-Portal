@@ -28,3 +28,6 @@ body {
   outline: 2px solid #655b00;
   outline-offset: 3px;
 }
+
+/* D28: the same amount in the other currency ("≈ US$45.00"), an estimate under the room-currency price. */
+.money-converted { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; opacity: 0.75; }

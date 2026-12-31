@@ -19,6 +19,13 @@ public record FailureCause(String code, String message) {
             "PayPal could not complete the payment. No money was taken.");
     public static final FailureCause HOLD_ENDED_BEFORE_CAPTURE = new FailureCause("HOLD_ENDED_BEFORE_CAPTURE",
             "The room hold ended before PayPal confirmed the payment. We are checking it with PayPal.");
+    /** M2-41: the hold ended after PayPal authorized the payment, so CP voided the authorization. */
+    public static final FailureCause HOLD_ENDED_AUTHORIZATION_VOIDED = new FailureCause(
+            "HOLD_ENDED_AUTHORIZATION_VOIDED",
+            "The room hold ended before the payment was completed. PayPal released the authorization; no money was "
+                    + "taken.");
+    public static final FailureCause AUTHORIZATION_DENIED = new FailureCause("AUTHORIZATION_DENIED",
+            "PayPal did not authorize the payment. No money was taken.");
     public static final FailureCause AMOUNT_MISMATCH = new FailureCause("AMOUNT_MISMATCH",
             "PayPal reported a different amount. We are checking this payment.");
 

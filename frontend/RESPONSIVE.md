@@ -13,12 +13,13 @@ npm run test:responsive
 
 ## Coverage
 
-Each of the 35 states is measured at **320, 390, 581, 768, 1120 and 1440 CSS pixels**. The 581 px case exercises the header immediately above the bottom navigation breakpoint. The 390 and 1120 px cases match the mobile and desktop frame widths.
+Each of the 36 states is measured at **320, 390, 581, 768, 1120 and 1440 CSS pixels**. The 581 px case exercises the header immediately above the bottom navigation breakpoint. The 390 and 1120 px cases match the mobile and desktop frame widths.
 
 | Area | States | Count |
 | --- | --- | ---: |
 | Entry and identity | Guest home, signed-in home, register, login, activation without a token, Google callback without credentials, logout confirmation, profile, unknown URL | 9 |
-| Search | Results, provider rooms, room detail | 3 |
+| Search | Results with converted prices, provider rooms, room detail | 3 |
+| Notifications | Inbox with an unread booking update | 1 |
 | Reviews | Public reviews, my reviews, archive dialog, edit, eligible stay picker, write with a selected category | 6 |
 | Booking | Guest counts, held quote, payment choice, order status, payment return, pending and active, not reviewed, empty past | 8 |
 | Membership | Standard customer's offer, Premium purchase screen, active membership with the Premium header badge | 3 |
