@@ -81,9 +81,6 @@ WHERE channel = 'EMAIL' AND status = 'FAILED';
 
 ## Data
 
-No amount is shown: PP decides what is returned (D18), and the event carries the booking total only.
-
-`V5__event_suggestions.sql` (M2-44) adds the nullable `notification.details` (jsonb) for stay suggestions. See page A6 of the
 `V2__notification.sql` creates `notification_template`, `notification` and `booking_status_seen`.
 `V3__membership_emails.sql` (M2-35) adds the two Premium email templates.
 `V4__return_notifications.sql` (M2-40) adds the three return templates (no schema change). Their wording:
@@ -94,7 +91,11 @@ No amount is shown: PP decides what is returned (D18), and the event carries the
 | `BOOKING_RETURN_FAILED` | We couldn't complete your return payment | The return for your cancelled booking{{atProperty}} … did not go through. We're following up with the property. |
 | `BOOKING_RETURN_UNSUPPORTED` | Your return payment isn't available yet | The property's return method isn't available yet for your cancelled booking{{atProperty}} …. We're following up. |
 
-No amount is shown: PP decides what is returned (D18), and the event carries the booking total only. See page A6 of the
+No amount is shown: PP decides what is returned (D18), and the event carries the booking total only.
+
+`V5__event_suggestions.sql` (M2-44) adds the nullable `notification.details` (jsonb) for stay suggestions.
+
+See page A6 of the
 [data model](../../docs/data-model/README.md). Set `is_enabled` to false on a template to stop storing new
 notifications of that kind.
 

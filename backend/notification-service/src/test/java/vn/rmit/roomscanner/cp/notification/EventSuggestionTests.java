@@ -63,14 +63,14 @@ class EventSuggestionTests extends NotificationTestDatabase {
         assertThat(item.get("sourceType").asText()).isEqualTo("EVENT");
         assertThat(item.get("title").asText()).isEqualTo("Places to stay for City Festival");
         assertThat(item.get("message").asText())
-                .isEqualTo("City Festival is at Nguyen Hue, Ho Chi Minh City, from 2027-03-20 to 2027-03-21.");
+                .isEqualTo("City Festival is at Nguyen Hue, Ho Chi Minh City, from 2099-03-20 to 2099-03-21.");
         assertThat(item.get("eventId").asText()).isEqualTo(event.toString());
         assertThat(item.get("favoriteId").asText()).isEqualTo(favourite.toString());
         assertThat(item.get("searchLink").asText()).isEqualTo("/search?country=VN&city=hcmc");
         assertThat(item.at("/event/name").asText()).isEqualTo("City Festival");
         assertThat(item.at("/event/venue").asText()).isEqualTo("Nguyen Hue");
-        assertThat(item.at("/event/startDate").asText()).isEqualTo("2027-03-20");
-        assertThat(item.at("/event/startsAt").asText()).isEqualTo("2027-03-19T17:00:00Z");
+        assertThat(item.at("/event/startDate").asText()).isEqualTo("2099-03-20");
+        assertThat(item.at("/event/startsAt").asText()).isEqualTo("2099-03-19T17:00:00Z");
         assertThat(item.get("suggestedProviders")).hasSize(2);
         assertThat(item.at("/suggestedProviders/0/name").asText()).isEqualTo("Example Hotel");
         assertThat(item.at("/suggestedProviders/0/category").asText()).isEqualTo("HOTEL");
@@ -155,10 +155,10 @@ class EventSuggestionTests extends NotificationTestDatabase {
         ready.put("cityName", "Ho Chi Minh City");
         ready.put("country", "VN");
         ready.put("venue", "Nguyen Hue");
-        ready.put("startDate", "2027-03-20");
-        ready.put("endDate", "2027-03-21");
-        ready.put("startsAt", "2027-03-19T17:00:00Z");
-        ready.put("endsAt", "2027-03-21T16:59:59Z");
+        ready.put("startDate", "2099-03-20");
+        ready.put("endDate", "2099-03-21");
+        ready.put("startsAt", "2099-03-19T17:00:00Z");
+        ready.put("endsAt", "2099-03-21T16:59:59Z");
         ready.put("searchLink", "/search?country=VN&city=hcmc");
         ready.put("providers", List.of(hotel, homestay));
         return ready;

@@ -36,7 +36,7 @@ public class EventNotifications {
             log.info("Notification EVENT_SUGGESTIONS for favourite {}: skipped, the event has ended",
                     ready.favoriteId());
             return;
-        } {
+        }
         notifications.insert(new NewNotification(ready.customerId(), TemplateCode.EVENT_SUGGESTIONS,
                 SourceType.EVENT, ready.favoriteId().toString(), ready.templateValues(), ready.details()))
                 .ifPresentOrElse(id -> {
@@ -44,6 +44,6 @@ public class EventNotifications {
                     events.publishEvent(new NotificationStored(ready.customerId(), id));
                 }, () -> log.info("Notification EVENT_SUGGESTIONS for favourite {}: skipped, already stored or "
                         + "template disabled", ready.favoriteId()));
-        }
+        
     }
 }

@@ -42,7 +42,7 @@ The ledger covers 22 SQL migrations and two Java migrations, including the M2-32
 | Notification | migration/V1__baseline.sql | CP 9 · Baseline only. |
 | Notification | migration/V2__notification.sql | CP 9 and A6 · `notification_template` and `notification` follow the design. `attempt_count` and `next_attempt_at` are the email retry columns agreed in #50. The second was called `next_retry_at` there and also holds the time of the first send. `booking_status_seen` is new and keeps the latest handled reservation version per booking (contract §8.16). The FK uses (template_code, channel), so a notification always has its template's channel. Customer and source IDs are logical references. |
 | Notification | migration/V3__membership_emails.sql | CP 9 · Two email templates, `MEMBERSHIP_ACTIVATED_EMAIL` and `MEMBERSHIP_EXPIRED_EMAIL`. No new table. |
-| Notification | migration/V3_1__event_suggestions.sql | CP 9 · Adds the nullable `notification.details` (jsonb) with the event, up to two providers and the search link, plus the in-app template `EVENT_SUGGESTIONS`. Apply V3.1 before V4. |
+| Notification | migration/V5__event_suggestions.sql | CP 9 · Adds the nullable `notification.details` (jsonb) with the event, up to two providers and the search link, plus the in-app template `EVENT_SUGGESTIONS`. |
 | cp-messaging | messaging/V1__outbox_inbox.sql | A5 · Each primary service DB and each Rating shard has its own `flyway_schema_history_cp_messaging`, `outbox_event` and `inbox_message`. The outbox has a unique message ID and a partial index on unpublished rows. Each Rating shard relays its own outbox to `rs.cp.rating.events`. Booking deduplicates deliveries by `(consumer, message_id)` in its inbox. |
 
 ## Rating foreign key and upgrade
