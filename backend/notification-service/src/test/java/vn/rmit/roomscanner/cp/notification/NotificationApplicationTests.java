@@ -82,10 +82,12 @@ class NotificationApplicationTests {
     @Test
     void flywayAppliesTheBaselineAndNotificationCoreOnStart() {
         assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
-                String.class)).containsExactly("1", "2", "3", "5");
+                String.class)).containsExactly("1", "2", "3", "4", "5");
         assertThat(jdbc.queryForList("SELECT template_code FROM notification_template", String.class))
                 .containsExactlyInAnyOrder("BOOKING_CONFIRMED_EMAIL", "BOOKING_CONFIRMED", "BOOKING_CANCELLED",
-                        "MEMBERSHIP_ACTIVATED_EMAIL", "MEMBERSHIP_EXPIRED_EMAIL", "EVENT_SUGGESTIONS");
+                        "MEMBERSHIP_ACTIVATED_EMAIL", "MEMBERSHIP_EXPIRED_EMAIL",
+                        "BOOKING_RETURN_SUCCEEDED", "BOOKING_RETURN_FAILED", "BOOKING_RETURN_UNSUPPORTED",
+                        "EVENT_SUGGESTIONS");
     }
 
     @Test
@@ -109,7 +111,7 @@ class NotificationApplicationTests {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history_cp_messaging "
                 + "WHERE version = '1' AND success", Integer.class)).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT count(*) FROM flyway_schema_history", Integer.class))
-                .as("the service's own history holds only its own migrations").isEqualTo(4);
+                .as("the service's own history holds only its own migrations").isEqualTo(5);
         assertThat(jdbc.queryForList("SELECT to_regclass('outbox_event')::text, to_regclass('inbox_message')::text"))
                 .singleElement().satisfies(row -> assertThat(row.values()).doesNotContainNull());
     }

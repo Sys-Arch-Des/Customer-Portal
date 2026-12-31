@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 public class IdempotencyRepository {
 
     public static final String CREATE_BOOKING = "CREATE_BOOKING";
+    public static final String CANCEL_BOOKING = "CANCEL_BOOKING";
 
     /** {@code responseStatus} is null until a final response is stored; the request may then be resumed. */
     public record IdempotencyRecord(String requestHash, UUID bookingId, Integer responseStatus, String responseBody) {

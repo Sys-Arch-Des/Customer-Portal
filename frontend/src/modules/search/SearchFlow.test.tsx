@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../../App';
 import { clock } from './criteria';
 
+// The display rate has its own tests (payments module); here it is fixed so the catalogue calls stay in order.
+vi.mock('../payments/services/exchangeRateService', () => ({
+  exchangeRate: () => Promise.resolve({ baseCurrency: 'USD', currency: 'VND', rate: 25400, source: 'FIXED', expiresAt: null }),
+}));
+
 const request = vi.fn<typeof fetch>();
 let root: Root;
 const query = 'country=VN&city=hcmc&checkIn=2027-01-18&checkOut=2027-01-20&adults=2';
@@ -60,18 +65,21 @@ it('searches as a guest and carries the stay to provider rooms and dated room de
   expect(url(0).searchParams.get('q')).toBe('pine');
   expect(url(0).searchParams.getAll('roomTypes')).toEqual(['DOUBLE_BED']);
   expect(url(0).searchParams.getAll('amenities')).toHaveLength(4);
-  expect(document.querySelector('.stay-price strong')?.textContent).toBe('From $85.00 / night');
+  expect(document.querySelector('.stay-price strong')?.textContent).toBe('From US$85.00 / night');
+  expect(document.querySelector('.stay-price .money-converted')?.textContent).toBe('≈ 2,159,000 VND / night');
   expect(document.querySelector('.stay-price small')?.textContent).toContain('$170.00 total');
   expect(document.querySelector('[role=status]')?.textContent).toBe('No more results');
   await click('.stay-card');
   expect(url(1).pathname).toBe('/api/v1/providers/p-1/rooms');
   expect(url(1).search).toBe(url(0).search);
-  expect(document.querySelector('.stay-room .stay-price strong')?.textContent).toContain('571,500 / night');
-  expect(document.querySelector('.stay-room .stay-price small')?.textContent).toContain('1,143,000 total');
+  expect(document.querySelector('.stay-room .stay-price strong')?.textContent).toContain('571,500 VND / night');
+  expect(document.querySelector('.stay-room .stay-price small')?.textContent).toContain('1,143,000 VND total');
+  expect(document.querySelector('.stay-room .money-converted')?.textContent).toBe('≈ US$22.50 / night');
   await click('.stay-room');
   expect(url(2).pathname + url(2).search).toBe('/api/v1/rooms/r-1?checkIn=2027-01-18&checkOut=2027-01-20');
   expect(document.body.textContent).toContain('12 Garden Street');
   expect(document.querySelector('aside .stay-price strong')?.textContent).toContain('1,143,000');
+  expect(document.querySelector('aside .money-converted')?.textContent).toBe('≈ US$45.00');
   expect(document.querySelector('.stay-intro')?.textContent).toContain(provider.name);
   expect(request).toHaveBeenCalledTimes(3);
   expect(document.querySelector<HTMLAnchorElement>('.stay-back')?.pathname).toBe('/providers/p-1/rooms');
@@ -182,7 +190,7 @@ it.each([
   await open('/providers/p-1/rooms?' + params);
   expect(document.querySelector('.stay-room')?.textContent?.includes('Unavailable for your dates')).toBe(!fits);
   expect(document.querySelector('.stay-room')?.textContent?.includes('$340.00 total')).toBe(fits);
-  if (fits) expect(document.querySelector('.stay-price strong')?.textContent).toBe('$85.00 / night');
+  if (fits) expect(document.querySelector('.stay-price strong')?.textContent).toBe('US$85.00 / night');
   await click('.stay-room');
   expect(document.body.textContent?.includes('Unavailable for your dates')).toBe(!fits);
   expect(document.body.textContent?.includes('$340.00')).toBe(fits);

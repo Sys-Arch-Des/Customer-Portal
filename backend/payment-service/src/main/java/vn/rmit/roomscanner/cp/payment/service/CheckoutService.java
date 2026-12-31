@@ -15,12 +15,15 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 import vn.rmit.roomscanner.cp.payment.config.PaymentProperties;
 import vn.rmit.roomscanner.cp.payment.domain.Capability;
+import vn.rmit.roomscanner.cp.payment.domain.CaptureMode;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentStatus;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.BookingPaymentRequest;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Checkout;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.CheckoutRequest;
+import vn.rmit.roomscanner.cp.payment.fx.FxRates;
+import vn.rmit.roomscanner.cp.payment.fx.FxRates.Charge;
 import vn.rmit.roomscanner.cp.payment.psp.AdapterRegistry;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter;
 import vn.rmit.roomscanner.cp.payment.psp.PspAdapter.CheckoutCommand;
@@ -31,9 +34,17 @@ import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.NewPayment;
 import vn.rmit.roomscanner.cp.payment.repository.PaymentRepository.PaymentRecord;
 
-/*Opens a pay-now checkout for Booking ({@code POST /internal/v1/booking-payments}) and, over Kafka, for a
- * membership. The caller's {@code attemptKey} is the idempotency key: the same key and body always return the same
- * attempt and the same PayPal order, also after a timeout on either side.
+/**
+ * Opens a pay-now checkout for Membership, or a booking checkout with pay-now or escrow when
+ * {@link CaptureModePolicy} allows it (M2-41). The caller's {@code attemptKey} is the idempotency key: the same key
+ * and body always return the same attempt, mode and PayPal order, also after a timeout on either side.
+ *
+ * <p>The request hash covers the money fields only (order, customer, provider, amount, currency, payBy). The mode is
+ * decided by CP and stored with the attempt on its first claim, and {@code platformCode}, {@code providerId} and
+ * {@code checkIn} are fixed by {@code orderId}, so leaving them out keeps keys stored before M2-41 replayable.
+ *
+ * <p>A quote in another currency is charged in USD at the rate {@link FxRates} gives when the attempt is created
+ * (D28). The attempt keeps that rate and amount; a retry with the same key never takes a new rate.
  */
 @Service
 public class CheckoutService {
@@ -48,11 +59,15 @@ public class CheckoutService {
     private final AdapterRegistry registry;
     private final TransactionTemplate transaction;
     private final PaymentProperties properties;
+    private final FxRates fx;
     private final Clock clock;
+    private final CaptureModePolicy modes;
 
     public CheckoutService(PaymentRepository payments, AdapterRegistry registry, TransactionTemplate transaction,
-                           PaymentProperties properties, Clock clock) {
+                           PaymentProperties properties, FxRates fx, Clock clock, CaptureModePolicy modes) {
+        this.modes = modes;
         this.payments = payments;
+        this.fx = fx;
         this.registry = registry;
         this.transaction = transaction;
         this.properties = properties;
@@ -85,7 +100,17 @@ public class CheckoutService {
         String provider = request.paymentProvider().toUpperCase(Locale.ROOT);
         long amount = request.amount().amount();
         String currency = request.amount().currency();
-        PspAdapter adapter = registry.select(provider, purpose, currency, amount, Capability.PAY_NOW);
+        // A retry keeps the attempt's locked charge. Another total under the same key gets its own, so the claim
+        // answers IDEMPOTENCY_CONFLICT instead of storing a charge that belongs to a different total.
+        Charge charge = payments.findByKey(request.customerId(), request.attemptKey())
+                .filter(known -> known.amountMinor() == amount && known.currency().equals(currency))
+                .map(known -> new Charge(known.chargeAmountMinor(), known.chargeCurrency(), known.fxRate(),
+                        known.fxSource(), known.fxQuoteId()))
+                .or(() -> fx.charge(amount, currency))
+                // No rate for this currency: the registry refuses it with CURRENCY_NOT_SUPPORTED.
+                .orElse(Charge.unconverted(amount, currency));
+        PspAdapter adapter = registry.select(provider, purpose, charge.currency(), charge.amountMinor(),
+                Capability.PAY_NOW);
         if (!request.payBy().isAfter(clock.instant())) {
             throw purpose == PaymentPurpose.BOOKING
                     ? new PaymentException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
@@ -97,7 +122,7 @@ public class CheckoutService {
                 request.customerId(), "provider", provider, "amount", amount, "currency", currency, "payBy",
                 request.payBy());
 
-        PaymentRecord attempt = transaction.execute(status -> claim(purpose, request, provider, hash));
+        PaymentRecord attempt = transaction.execute(status -> claim(purpose, request, provider, hash, charge));
         if (attempt.status() == PaymentStatus.CREATED) {
             attempt = open(adapter, attempt);
         }
@@ -105,7 +130,7 @@ public class CheckoutService {
     }
 
     private PaymentRecord claim(PaymentPurpose purpose, BookingPaymentRequest request, String provider,
-                                String hash) {
+                                String hash, Charge charge) {
         // Held until commit: a winner recorded by SettlementService is either visible here or waits for this claim,
         // and then finds this attempt open, so a paid order never gets a second checkout.
         payments.lockOrder(purpose, request.orderId());
@@ -113,9 +138,13 @@ public class CheckoutService {
         if (!known && payments.hasWinner(purpose, request.orderId())) {
             throw alreadyPaid(purpose);
         }
-        payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), purpose,
-                request.orderId(), request.amount().amount(), request.amount().currency(), provider,
-                request.attemptKey(), hash, request.payBy()));
+        if (!known) {
+            CaptureMode mode = modes.forNewAttempt(purpose, request.orderId(), provider,
+                    new CaptureModePolicy.Stay(request.platformCode(), request.providerId(), request.checkIn()));
+            payments.insertIfAbsent(new NewPayment(UUID.randomUUID(), request.customerId(), purpose,
+                    request.orderId(), request.amount().amount(), request.amount().currency(), provider,
+                    request.attemptKey(), hash, request.payBy(), charge, mode));
+        }
         PaymentRecord attempt = payments.lockByKey(request.customerId(), request.attemptKey())
                 // Nothing inserted and no row for this key: the order already has an open attempt.
                 .orElseThrow(() -> new PaymentException(HttpStatus.CONFLICT, "PAYMENT_ATTEMPT_IN_PROGRESS",
@@ -130,11 +159,14 @@ public class CheckoutService {
     // Creates the PayPal order outside any transaction, then records it. A retry reuses PayPal's first answer.
     private PaymentRecord open(PspAdapter adapter, PaymentRecord attempt) {
         CheckoutCommand command = new CheckoutCommand(attempt.paymentId(), attempt.purpose(), attempt.purposeRefId(),
-                attempt.amountMinor(), attempt.currency(), callback(RETURN_PATH), callback(CANCEL_PATH));
+                attempt.chargeAmountMinor(), attempt.chargeCurrency(), callback(RETURN_PATH), callback(CANCEL_PATH),
+                attempt.escrow());
         try {
             CheckoutSession session = adapter.createCheckout(command);
             transaction.executeWithoutResult(status -> payments.openCheckout(attempt.paymentId(),
                     session.orderReference(), session.checkoutUrl().toString()));
+            log.info("Payment {} opened PayPal order {} ({})", attempt.paymentId(), session.orderReference(),
+                    attempt.captureMode());
         } catch (PspRejected rejected) {
             log.warn("PayPal refused checkout for payment {}: {}", attempt.paymentId(), rejected.failure().code());
             transaction.executeWithoutResult(status -> {
@@ -210,6 +242,12 @@ public class CheckoutService {
         }
         if (request.payBy() == null) {
             throw PaymentException.invalid("payBy", "Required.");
+        }
+        if (request.platformCode() != null && request.platformCode().length() > 64) {
+            throw PaymentException.invalid("platformCode", "At most 64 characters.");
+        }
+        if (request.providerId() != null && request.providerId().length() > 100) {
+            throw PaymentException.invalid("providerId", "At most 100 characters.");
         }
     }
 }
