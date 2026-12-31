@@ -1409,6 +1409,21 @@ class PaymentFlowTests {
     // ------------------------------------------------------------------ M2-30 refund after PP rejection
 
     @Test
+    void aSharedPmsCancellationRefundsTheWinnerOnce() throws Exception {
+        String paymentId = winner();
+        String body = json.writeValueAsString(Map.of("operationId", "pms-" + paymentId, "orderId", order,
+                "amount", Map.of("amount", 4500, "currency", "USD"), "reasonCode", "PMS_CANCELLATION"));
+        PAYPAL.refund = "COMPLETED";
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/internal/v1/booking-payments/" + paymentId + "/refunds")
+                    .contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("SUCCEEDED"));
+        }
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isOne();
+        assertThat(statusOf(order)).isEqualTo("REFUNDED");
+    }
+
+    @Test
     void aRejectedBookingIsRefundedOnceWithTheSameRequestId() throws Exception {
         String paymentId = winner();
         String operation = "refund-" + order + "-v1";

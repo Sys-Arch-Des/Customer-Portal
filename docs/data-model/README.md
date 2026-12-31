@@ -70,3 +70,64 @@ Use [#50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50) for individ
 | @Dua4Fun | A1/A2, A6 (built from CP 9), planned CP 3 and 8. Named reviewer for the complete record. | Pending |
 | @jasonD1101 | A5, CP 4 and 5. Recheck #44 against the merged Booking DDL. | Pending |
 | @nobi098 | A3/A4, provider routing, archive and the composite FK. Search has no Flyway schema. | Confirmed 17 Dec 2026 on #50 |
+
+## Shared PMS booking extension (M2-43)
+
+[Booking V7](../../backend/booking-service/src/main/resources/db/migration/V7__shared_pms.sql)
+adds nullable external IDs to the existing quote and order. Local rows retain their identifiers.
+Each remote ID is unique within the provider platform. HTTP identifiers stay independent of the
+PP namespace. The order copies the quote's fulfilment route.
+
+```mermaid
+erDiagram
+    booking_quote ||--o| booking_order : converts
+    booking_order ||--o| pms_refund : reserves
+    pms_refund ||--|{ pms_refund_id : links
+    booking_quote {
+        uuid quote_request_id PK
+        text platform_code
+        text pms_quote_id
+        text fulfilment_route
+    }
+    booking_order {
+        uuid booking_id PK
+        uuid final_quote_request_id FK
+        text platform_code
+        text pms_booking_id
+        text fulfilment_route
+    }
+    pms_refund {
+        uuid payment_id PK
+        uuid order_id FK
+        text status
+        timestamptz due_at
+        text reference
+        text failure
+        timestamptz completed_at
+    }
+    pms_refund_id {
+        text platform PK
+        text operation_id PK
+        uuid payment_id FK
+        jsonb request
+    }
+    pms_dispatch {
+        uuid id PK
+        text kind
+        uuid business_id
+        text kafka_key
+        jsonb payload
+        int attempts
+        timestamptz due_at
+    }
+    pms_inbox {
+        text message_id PK
+        timestamptz received_at
+    }
+```
+
+The dispatch correlation is the primary key. Only one request per operation and business ID can be
+open. Acknowledgements and results have no business ID and can be queued independently. Inbox IDs
+deduplicate received messages in the same transaction as application state changes.
+The payment ID is a logical cross-service reference. [Payment V9](../../backend/payment-service/src/main/resources/db/migration/V9__pms_cancellation.sql)
+adds the cancellation reason to the existing refund constraint without relaxing uniqueness.

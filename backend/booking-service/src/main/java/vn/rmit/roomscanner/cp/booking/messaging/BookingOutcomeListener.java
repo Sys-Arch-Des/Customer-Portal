@@ -63,7 +63,7 @@ public class BookingOutcomeListener {
             return;
         }
         transaction.executeWithoutResult(status -> inbox.processOnce(CONSUMER, envelope,
-                () -> orders.lock(orderId).ifPresentOrElse(order -> snapshots.apply(order, snapshot,
+                () -> orders.lock(orderId).filter(order -> !order.shared()).ifPresentOrElse(order -> snapshots.apply(order, snapshot,
                         envelope.messageId()), () -> log.warn("CP-01 {} names unknown order {}", envelope.messageId(),
                         orderId))));
     }

@@ -80,10 +80,13 @@ public class CancellationService {
     private final ObjectMapper json;
     private final BookingProperties properties;
 
+    private final PmsBooking pms;
+
     public CancellationService(IdempotencyRepository keys, PaidOrderRepository orders,
                                CancellationRepository cancellations, PartnerRequestRepository partnerRequests,
                                ReservationSnapshots snapshots, OutboxWriter outbox, EnvelopeCodec codec,
-                               TransactionTemplate transaction, ObjectMapper json, BookingProperties properties) {
+                               TransactionTemplate transaction, ObjectMapper json, BookingProperties properties, PmsBooking pms) {
+        this.pms = pms;
         this.keys = keys;
         this.orders = orders;
         this.cancellations = cancellations;
@@ -135,14 +138,18 @@ public class CancellationService {
         UUID cancellationId = open != null ? open.cancellationId() : UUID.randomUUID();
         if (open == null) {
             cancellations.insert(cancellationId, order.orderId(), bookingId, customer, reason);
-            UUID correlationId = UUID.randomUUID();
-            JsonNode payload = codec.toTree(new CancelRequest(cancellationId.toString(), order.platformCode(),
-                    bookingId, customer.toString(), reason));
-            partnerRequests.insertForCancellation(correlationId, order.orderId(), cancellationId,
-                    PP_05.requestTopic(), PP_05.replyTopic(), payload.toString(),
-                    Instant.now().plus(properties.cancellation().resendAfter()));
-            outbox.enqueue(PP_05.requestTopic(), bookingId,
-                    KafkaEnvelope.request(PP_05.requestType(), correlationId.toString(), payload));
+            if (order.shared()) {
+                pms.cancel(order, cancellationId);
+            } else {
+                UUID correlationId = UUID.randomUUID();
+                JsonNode payload = codec.toTree(new CancelRequest(cancellationId.toString(), order.platformCode(),
+                        bookingId, customer.toString(), reason));
+                partnerRequests.insertForCancellation(correlationId, order.orderId(), cancellationId,
+                        PP_05.requestTopic(), PP_05.replyTopic(), payload.toString(),
+                        Instant.now().plus(properties.cancellation().resendAfter()));
+                outbox.enqueue(PP_05.requestTopic(), bookingId,
+                        KafkaEnvelope.request(PP_05.requestType(), correlationId.toString(), payload));
+            }
             log.info("Cancellation {} of booking {} sent to PP", cancellationId, bookingId);
         }
         OrderService.Reply reply = new OrderService.Reply(HttpStatus.ACCEPTED.value(), write(new Bookings.Envelope<>(

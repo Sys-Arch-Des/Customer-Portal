@@ -68,7 +68,7 @@ public class InternalOrderController {
             throw bindingNotFound();
         }
         PaidOrderRepository.PaidOrder order = paidOrders.find(id)
-                .filter(found -> found.status() == OrderStatus.BOOKING_ACCEPTED)
+                .filter(found -> !found.shared() && found.status() == OrderStatus.BOOKING_ACCEPTED)
                 .filter(found -> found.reservationId() != null && found.reservationId().equals(bookingId))
                 .filter(found -> found.paymentId() != null)
                 .orElseThrow(InternalOrderController::bindingNotFound);

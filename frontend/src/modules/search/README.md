@@ -37,7 +37,7 @@ A partner outage or a partial inventory response displays a warning and preserve
 Use `/rooms/{roomId}?platformId=...&checkIn=...&checkOut=...&adults=...&children=...&rooms=...`
 on HTTP-17 for a partner listing. The platform and room IDs together identify a room. Leaving out
 `platformId` preserves PP-03. Partner details include the provider, address, room size, property times,
-amenities, estimated price and booking rules when supplied. Partner booking is tracked separately in #67.
+amenities, estimated price and booking rules when supplied. Joint rooms link to [partner checkout](../bookings/README.md) with their platform ID.
 
 The [Search service setup](../../../../backend/search-catalogue-service/README.md) describes the private
 fixture broker and its independent client file.

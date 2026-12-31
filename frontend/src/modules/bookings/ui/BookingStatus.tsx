@@ -58,6 +58,10 @@ export function BookingStatus({ target }: { target: StatusTarget }) {
           ['Cancellation', statusLabel(cancellation, order ? 'No request recorded' : 'Unavailable')],
         ]} />
         {(!order || !payment) && <p role="alert">Some details are unavailable. Check status again.</p>}
+        {order?.orderStatus === 'BOOKING_REJECTED' && payment?.status === 'SUCCEEDED' &&
+          <Notice title="Payment needs review" role="alert" tone="warning">
+            The property rejected the booking. Do not pay again while support checks the payment.
+          </Notice>}
         {view.holdExpired ? <Notice title="Check availability again" tone="warning"
           actions={<ActionLink to="/search" primary>Get a new quote</ActionLink>}>
           The payment window has closed. Search again for current room prices.

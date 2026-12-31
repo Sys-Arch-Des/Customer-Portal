@@ -23,8 +23,10 @@ Quote, checkout, booking groups, cancellation. Screens follow the M2-09 "My book
 - Hold deadlines are shown in ICT, the time zone of Squad 7's Vietnamese and Thai properties.
 
 An eligible reservation uses `POST /api/v1/bookings/{bookingId}/cancellation` with an idempotency key.
-The local quote flow rejects links containing `platformId` before fetching a room. Partner room IDs can
-overlap with local IDs. See [shared PMS search](../search/README.md#shared-pms-search-m2-37) and #67.
+For Joint rooms, the link retains `platformId` across sign-in, detail lookup and HTTP-18.
+The partner quote form accepts only Squad 1 PP and Team 9 PP. An unknown or repeated platform
+cannot fall back to a Team 13 room. Booking rule refusals stay on the selection page.
+See [shared PMS bookings](../../../../backend/booking-service/README.md#shared-pms-bookings-m2-43).
 
 ```
 ui/        React components (.tsx): rendering and user interaction only

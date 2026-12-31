@@ -33,7 +33,10 @@ public class PaidOrderRepository {
                             String reservationId, String reservationStatus, long reservationVersion,
                             String rejectionCode, String compensationOperationId, int reconcileAttempts,
                             int compensationAttempts, BigDecimal fxRate, String fxQuoteId, String ppPaymentStatus,
-                            String returnPayoutStatus, String paymentStatus) {
+                            String returnPayoutStatus, String paymentStatus, String fulfilmentRoute) {
+        public boolean shared() {
+            return "SHARED_PMS".equals(fulfilmentRoute);
+        }
     }
 
     /**
@@ -62,7 +65,7 @@ public class PaidOrderRepository {
             payment_id, payment_capture_reference, payment_merchant_reference, gateway_amount_minor,
             gateway_currency, paid_at, pp_reservation_id, pp_reservation_status, last_pp_outcome_version,
             rejection_code, compensation_operation_id, reconcile_attempts, compensation_attempts, fx_rate,
-            fx_quote_id, pp_payment_status, return_payout_status, payment_status""";
+            fx_quote_id, pp_payment_status, return_payout_status, payment_status, fulfilment_route""";
 
     private final JdbcClient db;
 
@@ -168,7 +171,7 @@ public class PaidOrderRepository {
     public List<UUID> lockDueReconciliations(Instant now, int limit) {
         return db.sql("""
                 SELECT booking_id FROM booking_order
-                WHERE status = 'RECONCILIATION_REQUIRED' AND reconcile_next_at <= ?
+                WHERE fulfilment_route = 'SQUAD_PP' AND status = 'RECONCILIATION_REQUIRED' AND reconcile_next_at <= ?
                 ORDER BY reconcile_next_at LIMIT ? FOR UPDATE SKIP LOCKED
                 """).params(utc(now), limit).query(UUID.class).list();
     }
@@ -234,12 +237,13 @@ public class PaidOrderRepository {
         db.sql("""
                 INSERT INTO booking_status_history (booking_id, from_status, to_status, actor, reason, source_channel,
                     source_message_id, pp_outcome_version)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT booking_id, ?, ?, ?, ?, CASE WHEN CAST(? AS text) IS NULL THEN NULL ELSE fulfilment_route END, ?, ?
+                FROM booking_order WHERE booking_id = ?
                 ON CONFLICT (source_channel, source_message_id) DO NOTHING
-                """).params(orderId, from, to, actor, reason == null ? null
+                """).params(from, to, actor, reason == null ? null
                         : reason.length() > 255 ? reason.substring(0, 255) : reason,
-                        messageId == null ? null : "SQUAD_PP", messageId == null ? null
-                        : messageId.length() > 64 ? messageId.substring(0, 64) : messageId, ppVersion)
+                        messageId, messageId == null ? null
+                        : messageId.length() > 64 ? messageId.substring(0, 64) : messageId, ppVersion, orderId)
                 .update();
     }
 
@@ -259,7 +263,7 @@ public class PaidOrderRepository {
                 rs.getLong("last_pp_outcome_version"), rs.getString("rejection_code"),
                 rs.getString("compensation_operation_id"), rs.getInt("reconcile_attempts"),
                 rs.getInt("compensation_attempts"), rate(rs.getBigDecimal("fx_rate")), rs.getString("fx_quote_id"),
-                rs.getString("pp_payment_status"), rs.getString("return_payout_status"), rs.getString("payment_status"));
+                rs.getString("pp_payment_status"), rs.getString("return_payout_status"), rs.getString("payment_status"), rs.getString("fulfilment_route"));
     }
 
     /** 25400.00000000 → 25400: PP-04 sends the rate as a plain JSON number. */
