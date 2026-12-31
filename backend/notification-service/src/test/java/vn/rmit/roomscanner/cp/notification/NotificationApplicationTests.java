@@ -3,6 +3,8 @@ package vn.rmit.roomscanner.cp.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.flywaydb.core.Flyway;
+
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -29,8 +31,7 @@ import vn.rmit.roomscanner.cp.messaging.inbox.InboxDeduplicator;
 import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 
-/**
- * M2-05: the service starts against the shared cluster built by {@code infra/postgres/init-shared.sh},
+/* M2-05: the service starts against the shared cluster built by {@code infra/postgres/init-shared.sh},
  * connects with its own role and connection string, and Flyway applies its migrations on start (M2-05).
  * The shared cp-messaging library is auto-configured with its outbox and inbox tables (M2-06).
  */
@@ -88,6 +89,31 @@ class NotificationApplicationTests {
                         "MEMBERSHIP_ACTIVATED_EMAIL", "MEMBERSHIP_EXPIRED_EMAIL",
                         "BOOKING_RETURN_SUCCEEDED", "BOOKING_RETURN_FAILED", "BOOKING_RETURN_UNSUPPORTED",
                         "EVENT_SUGGESTIONS");
+    }
+
+    // A database that already has V4 and a notification, as on the machines before M2-44.
+    @Test
+    void upgradesADatabaseAtV4AndKeepsItsNotifications() {
+        String schema = "upgrade_from_v4";
+        migrate(schema, "4");
+        jdbc.update("""
+                INSERT INTO upgrade_from_v4.notification (notification_id, customer_id, template_code, channel,
+                                          source_type, source_id, dedup_key, status, sent_at)
+                VALUES (gen_random_uuid(), gen_random_uuid(), 'BOOKING_CONFIRMED', 'IN_APP', 'BOOKING',
+                        'b-old', 'BOOKING_CONFIRMED:b-old', 'SENT', now())
+                """);
+
+        migrate(schema, "latest");
+
+        assertThat(jdbc.queryForMap("SELECT source_id, details FROM upgrade_from_v4.notification"))
+                .containsEntry("source_id", "b-old").containsEntry("details", null);
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM upgrade_from_v4.notification_template "
+                + "WHERE template_code = 'EVENT_SUGGESTIONS'", Integer.class)).isEqualTo(1);
+    }
+
+    private void migrate(String schema, String target) {
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).locations("classpath:db/migration")
+                .target(target).load().migrate();
     }
 
     @Test

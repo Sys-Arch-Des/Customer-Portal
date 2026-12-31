@@ -14,6 +14,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.List;
+import java.time.Duration;
 
 import javax.crypto.spec.SecretKeySpec;
 
@@ -135,17 +136,23 @@ class NotificationLiveTests extends NotificationTestDatabase{
         UUID customer = UUID.randomUUID();
         Client client = subscribed(customer, UUID.randomUUID().toString());
 
-        suggestions.suggest(new EventSuggestionsReady(UUID.randomUUID(), customer, UUID.randomUUID(), "City Festival",
-                "hcmc", "Ho Chi Minh City", "VN", "Nguyen Hue", LocalDate.of(2027, 3, 20), LocalDate.of(2027, 3, 21),
-                Instant.parse("2027-03-19T17:00:00Z"), Instant.parse("2027-03-21T16:59:59Z"),
-                "/search?country=VN&city=hcmc", List.of(new EventSuggestions.Provider("p-1", "Example Hotel", "HOTEL",
-                        null, new EventSuggestions.Money(8500, "USD"), 4.6))));
+        suggestions.suggest(ready(customer, Instant.now().minusSeconds(1))); // ended, so it is not pushed
+        suggestions.suggest(ready(customer, Instant.now().plus(Duration.ofDays(1))));
 
         JsonNode pushed = client.messages.poll(5, TimeUnit.SECONDS);
         assertThat(pushed).isNotNull();
         assertThat(pushed.get("type").asText()).isEqualTo("EVENT_SUGGESTIONS");
         assertThat(pushed.at("/suggestedProviders/0/name").asText()).isEqualTo("Example Hotel");
         assertThat(pushed.get("searchLink").asText()).isEqualTo("/search?country=VN&city=hcmc");
+        assertThat(client.messages.poll(1, TimeUnit.SECONDS)).as("only the event that is still open").isNull();
+    }
+
+    private static EventSuggestionsReady ready(UUID customer, Instant endsAt) {
+        return new EventSuggestionsReady(UUID.randomUUID(), customer, UUID.randomUUID(), "City Festival", "hcmc",
+                "Ho Chi Minh City", "VN", "Nguyen Hue", LocalDate.now(), LocalDate.now(),
+                endsAt.minus(Duration.ofDays(1)), endsAt, "/search?country=VN&city=hcmc",
+                List.of(new EventSuggestions.Provider("p-1", "Example Hotel", "HOTEL", null,
+                        new EventSuggestions.Money(8500, "USD"), 4.6)));
     }
 
     @Test

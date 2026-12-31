@@ -9,6 +9,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
+import java.time.Instant;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -106,6 +108,21 @@ class EventSuggestionTests extends NotificationTestDatabase {
         listener.onMessage(message(incomplete));
 
         assertThat(inbox(customer)).isEmpty();
+    }
+
+    @Test
+    void skipsADelayedSuggestionForAnEndedEventButKeepsStoredOnes() throws Exception {
+        listener.onMessage(message(ready()));
+        Map<String, Object> late = ready();
+        late.put("favoriteId", UUID.randomUUID());
+        late.put("startsAt", Instant.now().minus(Duration.ofDays(2)).toString());
+        late.put("endsAt", Instant.now().minusSeconds(1).toString());
+
+        listener.onMessage(message(late));
+
+        JsonNode items = inbox(customer);
+        assertThat(items).hasSize(1);
+        assertThat(items.get(0).get("favoriteId").asText()).isEqualTo(favourite.toString());
     }
 
     @Test

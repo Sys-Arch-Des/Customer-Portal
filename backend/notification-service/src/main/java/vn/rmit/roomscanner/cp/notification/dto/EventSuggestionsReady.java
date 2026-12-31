@@ -14,7 +14,7 @@ public record EventSuggestionsReady(UUID favoriteId, UUID customerId, UUID event
     public boolean isValid() {
         return favoriteId != null && customerId != null && eventId != null && eventName != null && city != null
                 && cityName != null && country != null && venue != null && startDate != null && endDate != null
-                && searchLink != null && providers != null;
+                && startsAt != null && endsAt != null && searchLink != null && providers != null;
     }
 
     // Values of the {@code {{...}}} placeholders in the EVENT_SUGGESTIONS template.

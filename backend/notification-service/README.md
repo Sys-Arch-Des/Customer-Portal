@@ -77,6 +77,7 @@ WHERE channel = 'EMAIL' AND status = 'FAILED';
 - Its HTTP-14 item also has `eventId`, `favoriteId`, `event`, `suggestedProviders` (at most two) and `searchLink`.
   Other items leave these fields out.
 - Membership checks the favourite, the event and Premium before it publishes the event.
+- An event that has ended by the time the message arrives is logged and skipped. Stored notifications stay readable.
 
 ## Data
 
