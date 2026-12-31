@@ -69,6 +69,10 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
  * A Kafka container stands in for Machine 4 and a listener plays PP Booking. A local HTTP server plays the
  * Payment Service endpoint that M2-19 provides.
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
@@ -359,6 +363,10 @@ class BookingFlowTests {
         assertThat(payment.path("amount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
         assertThat(payment.path("purpose").asText()).isEqualTo("BOOKING");
         assertThat(payment.path("payBy").asText()).isEqualTo(quote.path("expiresAt").asText());
+        // M2-41: the stay facts Payment needs to choose escrow, fixed per order.
+        assertThat(payment.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(payment.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(payment.path("checkIn").asText()).isEqualTo("2027-01-18");
         assertThat(jdbc.queryForMap("SELECT status, fulfilment_route, platform_code, payment_id::text AS payment "
                 + "FROM booking_order WHERE booking_id = ?::uuid", orderId)).containsEntry("status", "PAYMENT_PENDING")
                 .containsEntry("fulfilment_route", "SQUAD_PP").containsEntry("platform_code", "platform-14")
@@ -564,6 +572,9 @@ class BookingFlowTests {
         assertThat(body.path("expiresAt").asText()).isEqualTo(quote.path("expiresAt").asText());
         assertThat(body.path("totalAmount")).isEqualTo(quote.path("totalAmount"));
         assertThat(body.path("paymentProvider").asText()).isEqualTo("PAYPAL");
+        assertThat(body.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(body.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(body.path("checkIn").asText()).isEqualTo("2027-01-18");
 
         assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .get("/internal/v1/booking-orders/" + orderId).param("customerId", UUID.randomUUID().toString()))

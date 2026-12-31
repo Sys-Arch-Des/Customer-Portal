@@ -13,7 +13,12 @@ export interface Payment {
   businessId: string;
   provider: string;
   status: string;
+  baseAmount?: Money;
+  /** What PayPal charges, in USD after a D28 conversion. */
   gatewayAmount: Money;
+  /** The rate locked for this attempt: `rate` units of `baseCurrency` per 1 `gatewayCurrency`. */
+  fxQuote?: { baseCurrency: string; gatewayCurrency: string; rate: number; source: string;
+    fxQuoteId: string | null } | null;
   failureMessage?: string | null;
   checkoutUrl?: string | null;
   expiresAt?: string | null;

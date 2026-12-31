@@ -15,7 +15,7 @@ import org.springframework.web.client.RestClient;
 /** PayPal REST client, clock and the expiry sweep. */
 @Configuration
 @EnableScheduling
-@EnableConfigurationProperties({PaymentProperties.class, ReconciliationProperties.class})
+@EnableConfigurationProperties({PaymentProperties.class, ReconciliationProperties.class, ProviderAccountProperties.class})
 public class PaymentConfig {
 
     @Bean
@@ -31,6 +31,17 @@ public class PaymentConfig {
                 HttpClient.newBuilder().connectTimeout(paypal.connectTimeout()).build());
         requests.setReadTimeout(paypal.readTimeout());
         return builder.baseUrl(paypal.baseUrl().toString()).requestFactory(requests).build();
+    }
+
+    /** Vietcombank's public rate list (D28), read in the background only. */
+    @Bean
+    RestClient vietcombankRestClient(PaymentProperties properties, RestClient.Builder builder) {
+        PaymentProperties.Vietcombank bank = properties.fx().vietcombank();
+        JdkClientHttpRequestFactory requests = new JdkClientHttpRequestFactory(
+                HttpClient.newBuilder().connectTimeout(bank.timeout())
+                        .followRedirects(HttpClient.Redirect.NORMAL).build());
+        requests.setReadTimeout(bank.timeout());
+        return builder.requestFactory(requests).build();
     }
 
     /** Booking's internal quote read (HTTP-28 for a booking). {@code http://booking-service} resolves through Eureka. */

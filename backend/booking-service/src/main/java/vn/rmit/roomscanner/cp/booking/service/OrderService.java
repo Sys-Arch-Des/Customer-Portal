@@ -84,13 +84,7 @@ public class OrderService {
     }
 
     public Reply create(UUID customer, String idempotencyKey, CreateOrder body) {
-        if (idempotencyKey == null || idempotencyKey.isBlank()) {
-            throw new BookingException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
-                    "Send an Idempotency-Key header with this request.");
-        }
-        if (!KEY.matcher(idempotencyKey).matches()) {
-            throw BookingException.invalid("Idempotency-Key", "Use 8–80 letters, digits, '-', '_', '.' or ':'.");
-        }
+        checkKey(idempotencyKey);
         validate(body);
         String hash = RequestHash.of(IdempotencyRepository.CREATE_BOOKING, "quoteId", body.quoteId(),
                 "quoteRequestId", body.quoteRequestId(), "paymentProvider", body.paymentProvider());
@@ -104,7 +98,8 @@ public class OrderService {
         try {
             checkout = payments.start(new CheckoutRequest(order.orderId(), customer,
                     "booking-" + order.orderId() + "-attempt-1", "BOOKING", order.paymentProvider(),
-                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt()));
+                    new Money(order.totalMinor(), order.currency()), order.quoteExpiresAt(), order.platformCode(),
+                    order.providerId(), order.checkIn()));
         } catch (PaymentUnavailable unavailable) {
             log.warn("Payment unavailable for order {}: {} ({})", order.orderId(), unavailable.getMessage(),
                     String.valueOf(unavailable.getCause()));
@@ -136,6 +131,17 @@ public class OrderService {
             store(customer, idempotencyKey, reply);
         });
         return reply;
+    }
+
+    /** HTTP-19 and HTTP-22 share the key rules: required, 8–80 characters of a safe set. */
+    static void checkKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            throw new BookingException(HttpStatus.BAD_REQUEST, "IDEMPOTENCY_KEY_REQUIRED",
+                    "Send an Idempotency-Key header with this request.");
+        }
+        if (!KEY.matcher(idempotencyKey).matches()) {
+            throw BookingException.invalid("Idempotency-Key", "Use 8–80 letters, digits, '-', '_', '.' or ':'.");
+        }
     }
 
     private static void validate(CreateOrder body) {
@@ -205,12 +211,9 @@ public class OrderService {
             return new BookingException(HttpStatus.CONFLICT, "QUOTE_EXPIRED",
                     "This room hold has ended. Request a new quote.");
         }
-        if (!"USD".equals(quote.currency())) {
-            releases.enqueue(quote, Reason.ORDER_CLOSED_NO_PAYMENT);
-            return new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "CURRENCY_NOT_SUPPORTED",
-                    "PayPal can't charge this currency.");
-        }
-        if (quote.totalMinor() < PAYPAL_MINIMUM_USD_MINOR) {
+        // Another currency is converted by Payment (D28), which also checks the minimum on the USD it would charge
+        // and refuses a currency it has no rate for; that refusal closes the order and releases the hold below.
+        if ("USD".equals(quote.currency()) && quote.totalMinor() < PAYPAL_MINIMUM_USD_MINOR) {
             releases.enqueue(quote, Reason.ORDER_CLOSED_NO_PAYMENT);
             return new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "AMOUNT_BELOW_MINIMUM",
                     "This total is below the US$1.00 PayPal minimum.");
