@@ -46,6 +46,8 @@ on HTTP-19, HTTP-22 and HTTP-31. CP keeps the original PP references scoped by p
 
 ### Deployment and routing
 
+Use the [Joint Compose override and read-only smoke check](../../infra/pms/README.md) on both backend hosts.
+
 1. Apply Payment V9 before Booking V7 via Flyway. The internal refund endpoint accepts the additional
    reason `PMS_CANCELLATION` for full refunds. The existing unique payment and PSP capture keys remain.
 2. Mount the Joint CP client file and CA read-only outside Git on Search and Booking. Set

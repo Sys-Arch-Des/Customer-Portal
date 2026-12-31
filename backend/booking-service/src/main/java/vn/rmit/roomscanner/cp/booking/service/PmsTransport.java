@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Properties;
@@ -23,6 +24,7 @@ import org.apache.kafka.common.serialization.StringSerializer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.actuate.info.InfoContributor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -30,7 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Independent client and group. Never use the Team 13 bootstrap address as a fallback. */
 @Component
 @ConditionalOnProperty(name = "cp.pms.client-file")
-public class PmsTransport {
+public class PmsTransport implements InfoContributor {
     private static final Logger log = LoggerFactory.getLogger(PmsTransport.class);
     private final TransactionTemplate tx;
     private final PmsDispatch dispatch;
@@ -39,6 +41,15 @@ public class PmsTransport {
     private final ObjectMapper json;
     private final Properties props = new Properties();
     private volatile boolean stopped;
+    private volatile Instant lastAssignedPoll;
+
+    /** Private actuator info for the deployment check. Independent of Team 13 readiness. */
+    @Override
+    public void contribute(org.springframework.boot.actuate.info.Info.Builder builder) {
+        Instant last = lastAssignedPoll;
+        builder.withDetail("pmsBooking", java.util.Map.of("group", props.getProperty("group.id"),
+                "assigned", last != null && last.isAfter(Instant.now().minusSeconds(30))));
+    }
 
     public PmsTransport(@Value("${cp.pms.client-file}") Path file, TransactionTemplate tx, PmsDispatch dispatch,
                         PmsBooking booking, PmsMessages messages, ObjectMapper json) throws IOException {
@@ -87,6 +98,7 @@ public class PmsTransport {
                     pump(consumer, producer);
                 }
             } catch (Exception ex) {
+                lastAssignedPoll = null;
                 log.warn("Restarting PMS booking client after {}", ex.getClass().getSimpleName());
                 try {
                     Thread.sleep(1000);
@@ -100,6 +112,7 @@ public class PmsTransport {
 
     void pump(KafkaConsumer<String, String> consumer, KafkaProducer<String, String> producer) throws Exception {
         var batch = consumer.poll(Duration.ofMillis(100));
+        lastAssignedPoll = consumer.assignment().isEmpty() ? null : Instant.now();
         for (var record : batch) {
             if (record.value() == null) continue;
             try {

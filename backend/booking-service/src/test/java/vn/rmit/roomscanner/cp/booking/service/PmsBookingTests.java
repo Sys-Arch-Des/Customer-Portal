@@ -212,6 +212,10 @@ class PmsBookingTests {
                 UUID id = UUID.randomUUID();
                 var future = booking.quote(customer, id, "platform-sq1-pp", stay);
                 transport.pump(client, producer);
+                var info = new org.springframework.boot.actuate.info.Info.Builder();
+                transport.contribute(info);
+                assertThat(info.build().getDetails().get("pmsBooking")).isEqualTo(
+                        java.util.Map.of("group", "platform-14.booking", "assigned", true));
                 var first = partner.poll(Duration.ofSeconds(8)).iterator().next();
                 var original = json.readTree(first.value());
                 assertThat(first.key()).isEqualTo(id.toString());
