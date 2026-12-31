@@ -49,10 +49,13 @@ on HTTP-19, HTTP-22 and HTTP-31. CP keeps the original PP references scoped by p
 Use the [Joint Compose override and read-only smoke check](../../infra/pms/README.md) on both backend hosts.
 
 1. Run the [FX preflight from #169](https://github.com/Sys-Arch-Des/Customer-Portal/pull/169) before
-   applying Payment V9. Apply Payment V10 (PMS cancellation) before Booking V7 via Flyway.
+   applying Payment V9. Apply Payment V10 (PMS cancellation) before Booking V7–V8 via Flyway.
    The internal refund endpoint accepts `PMS_CANCELLATION` for full refunds. The existing unique
    payment and PSP capture keys remain. If a disposable test database already ran the old PMS V9,
    use a fresh test database. Stop and investigate any shared history mismatch before deploying.
+   Drain older Booking writers before V8. V8 backfills each reserved payment's reason from its
+   linked requests and requires a reason on new reservations. Conflicting or missing reasons
+   must be investigated if migration fails.
 2. Mount the Joint CP client file and CA read-only outside Git on Search and Booking. Set
    `-Dcp.pms.client-file=/run/pms/platform-14.properties` on both services. Use `machine5:9096` with
    SASL_SSL, SCRAM-SHA-512 and hostname verification. A relative truststore path resolves next to
@@ -83,6 +86,37 @@ If the request arrives first, the reservation waits for the matching cancellatio
 receives one stable operation key per winner. Each linked PP operation gets its own acknowledgement
 and final result, with the same PSP reference. A pending or uncertain payment is retried under the
 same key. Keep message and routing records for at least 14 days and while unsettled.
+
+### Reconcile a conflicting PMS cancellation
+
+An already known mismatch gets `PAYMENT_MISMATCH` before any reservation. If a newer snapshot
+contradicts an acknowledged request, the worker or next valid alias records
+`UNKNOWN_REQUIRES_RECONCILIATION` with `PAYMENT_MISMATCH`, logs the order and payment IDs
+and stops retries. Replays and corrected IDs see that open state. No final result is emitted yet.
+
+1. Match the alert to the order, PP, winning payment and linked IDs. Confirm the latest snapshot
+   and cancellation reason with the PP. Check Payment and the original PSP capture for any
+   completed or uncertain refund. Keep the hold while evidence is missing or contradictory.
+2. Have the PP submit the corrected request with a new operation ID if necessary. Preserve all
+   original requests. Never delete a reservation or generate a new payment key.
+3. After verification, the database operator can use the following in Booking with bound parameters.
+   Use the payment UUID, latest reservation version, linked operation ID matching the cancellation
+   and a non-sensitive incident reference. There is no customer-facing override.
+
+```sql
+SELECT resume_pms_refund(:payment_id, :snapshot_version, :operation_id, :incident_ref);
+```
+
+A false result leaves the reservation unchanged. A true result resumes the same payment under
+its original key. Verify one final result per linked ID with the same PSP reference. The function
+is restricted to its owner and explicitly authorized operators. A completed stay without a
+matching cancellation requires correction at the source before resumption.
+
+### Request validation
+
+A routable PMS refund request with an invalid envelope, including an unsupported major version,
+gets a non-retryable `VALIDATION_ERROR` on the response topic with the same Kafka key, correlation
+and attempt. This never reserves a refund. Invalid events and replies receive no response.
 
 Run `mvn -pl booking-service,payment-service -am -Dtest=PmsBookingTests,CaptureModePolicyTests,PaymentFlowTests -Dsurefire.failIfNoSpecifiedTests=false test`
 from `backend` with Docker running. Tests use disposable PostgreSQL and Kafka and a payment stub.

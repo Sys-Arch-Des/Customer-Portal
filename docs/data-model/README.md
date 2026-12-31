@@ -77,6 +77,10 @@ Use [#50](https://github.com/Sys-Arch-Des/Customer-Portal/issues/50) for individ
 adds nullable external IDs to the existing quote and order. Local rows retain their identifiers.
 Each remote ID is unique within the provider platform. HTTP identifiers stay independent of the
 PP namespace. The order copies the quote's fulfilment route.
+[Booking V8](../../backend/booking-service/src/main/resources/db/migration/V8__pms_refund_reconciliation.sql)
+records the effective refund reason and operator ticket. A contradictory snapshot pauses the
+reservation in `UNKNOWN_REQUIRES_RECONCILIATION`. The [recovery procedure](../../backend/booking-service/README.md#reconcile-a-conflicting-pms-cancellation)
+preserves the original operation IDs and payment key.
 
 ```mermaid
 erDiagram
@@ -100,6 +104,8 @@ erDiagram
         uuid payment_id PK
         uuid order_id FK
         text status
+        text reason_code
+        text reconciliation_note
         timestamptz due_at
         text reference
         text failure

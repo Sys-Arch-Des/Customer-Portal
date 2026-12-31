@@ -349,12 +349,125 @@ class PmsBookingTests {
     }
 
     private void refund(Call create, String key) {
+        refund(create, key, "PROVIDER_CANCELLED");
+    }
+
+    private void refund(Call create, String key, String reason) {
         ObjectNode body = outcome(create, 2, "CANCELLED_BY_PROVIDER");
         body.retain("originPlatformId", "customerId", "orderId", "booking", "cpPaymentId", "totalAmount");
         body.set("amount", body.remove("totalAmount"));
-        body.put("operation", "REFUND").put("operationId", key).put("reasonCode", "PROVIDER_CANCELLED");
+        body.put("operation", "REFUND").put("operationId", key).put("reasonCode", reason);
         var request = envelope(REFUND + ".request", body).put("attempt", 1).put("correlationId", UUID.randomUUID().toString());
         tx.executeWithoutResult(status -> messages.receive(OUT + "request", key, request));
+    }
+
+    @Test
+    void v8BackfillsOneReasonForExistingV7Aliases() throws Exception {
+        Call create = create("platform-sq5-pp");
+        event(outcome(create, 1, "APPROVED"));
+        refund(create, "A");
+        refund(create, "B");
+        var ds = new DriverManagerDataSource(DB.getJdbcUrl(), DB.getUsername(), DB.getPassword());
+        Flyway.configure().dataSource(ds).schemas("upgrade_v7").target("7").load().migrate();
+        db.sql("INSERT INTO upgrade_v7.booking_quote SELECT * FROM booking_quote").update();
+        db.sql("INSERT INTO upgrade_v7.booking_order SELECT * FROM booking_order").update();
+        db.sql("""
+                INSERT INTO upgrade_v7.pms_refund(payment_id, order_id, status)
+                SELECT payment_id, order_id, status FROM pms_refund
+                """).update();
+        db.sql("INSERT INTO upgrade_v7.pms_refund_id SELECT * FROM pms_refund_id").update();
+        Flyway.configure().dataSource(ds).schemas("upgrade_v7").load().migrate();
+        assertThat(db.sql("""
+                SELECT reason_code FROM upgrade_v7.pms_refund JOIN upgrade_v7.pms_refund_id USING (payment_id)
+                WHERE status='PENDING'
+                """).query(String.class).list()).containsExactly("PROVIDER_CANCELLED", "PROVIDER_CANCELLED");
+    }
+
+    @Test
+    void invalidPmsRequestGetsOneCorrelatedErrorAndNoRefund() throws Exception {
+        Call create = create("platform-sq1-pp");
+        event(outcome(create, 1, "CANCELLED_BY_PROVIDER"));
+        var body = outcome(create, 1, "CANCELLED_BY_PROVIDER");
+        body.set("amount", body.remove("totalAmount"));
+        body.put("operationId", "key").put("operation", "REFUND").put("reasonCode", "PROVIDER_CANCELLED");
+        var msg = envelope(REFUND + ".request", body).put("contractVersion", "2.0")
+                .put("correlationId", "corr").put("attempt", 2);
+        tx.executeWithoutResult(status -> {
+            messages.receive(OUT + "request", "key", msg);
+            messages.receive(OUT + "request", "key", msg);
+            messages.receive(OUT + "events", "key", msg.deepCopy().put("messageId", "event").put("type", OUTCOME));
+            messages.receive(IN + "response", "key", msg.deepCopy().put("messageId", "response")
+                    .put("type", "pms.booking.create.response"));
+            messages.receive(OUT + "request", "key", msg.deepCopy().put("messageId", "other")
+                    .put("sourcePlatformId", "platform-sq1-pp"));
+        });
+        Call ack = take(ACK);
+        assertThat(ack.key()).isEqualTo("key");
+        assertThat(ack.topic()).isEqualTo(OUT + "response");
+        var response = messages.outgoing(ack);
+        assertThat(response.path("attempt").asInt()).isEqualTo(2);
+        assertThat(response.path("correlationId").asText()).isEqualTo("corr");
+        assertThat(response.at("/payload/error/code").asText()).isEqualTo("VALIDATION_ERROR");
+        assertThat(response.at("/payload/error/retryable").asBoolean(true)).isFalse();
+        assertThat(dispatch.due()).isNull();
+        assertThat(db.sql("SELECT count(*) FROM pms_refund").query(Integer.class).single()).isZero();
+        refunds.runDue();
+        verifyNoInteractions(payments);
+    }
+
+    private boolean resume(UUID payment, long version, String operation) {
+        return db.sql("SELECT resume_pms_refund(?,?,?,?)")
+                .params(payment, version, operation, "verified ticket").query(Boolean.class).single();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void conflictingSnapshotHoldsAllAliasesUntilOperatorVerification(boolean workerFirst) throws Exception {
+        Call create = create("platform-sq1-pp");
+        UUID payment = orders.find(create.businessId()).orElseThrow().paymentId();
+        event(outcome(create, 1, "APPROVED"));
+        refund(create, "A");
+        assertThat(messages.outgoing(take(ACK)).at("/payload/data/status").asText()).isEqualTo("PENDING");
+        event(outcome(create, 2, "CANCELLED_BY_CUSTOMER"));
+        if (workerFirst) refunds.runDue();
+        refund(create, "B", "CUSTOMER_CANCELLED");
+        refund(create, "A");
+        for (int i = 0; i < 2; i++) {
+            var ack = messages.outgoing(take(ACK));
+            assertThat(ack.at("/payload/data/status").asText()).isEqualTo("UNKNOWN_REQUIRES_RECONCILIATION");
+            assertThat(ack.at("/payload/data/failureCode").asText()).isEqualTo("PAYMENT_MISMATCH");
+        }
+        db.sql("UPDATE pms_refund SET due_at=now()").update();
+        refunds.runDue();
+        assertThat(db.sql("SELECT due_at <= now() FROM pms_refund").query(Boolean.class).single()).isTrue();
+        assertThat(db.sql("SELECT count(*) FROM pms_dispatch WHERE kind=?").param(RESULT)
+                .query(Integer.class).single()).isZero();
+        assertThat(db.sql("SELECT resume_pms_refund(?, 2, 'B', '  ')").param(payment)
+                .query(Boolean.class).single()).isFalse();
+        assertThat(resume(payment, 1, "B")).isFalse();
+        assertThat(resume(payment, 2, "A")).isFalse();
+        verifyNoInteractions(payments);
+        assertThat(resume(payment, 2, "B")).isTrue();
+        assertThat(resume(payment, 2, "B")).isFalse();
+        when(payments.refund(any(), any(), any(), any(), eq("PMS_CANCELLATION")))
+                .thenReturn(new PaymentRefunds.RefundOutcome(PaymentRefunds.Outcome.SUCCEEDED, "one", null));
+        refunds.runDue();
+        refunds.runDue();
+        verify(payments).refund(eq(payment), eq("pms-" + payment), eq(create.businessId()), any(), eq("PMS_CANCELLATION"));
+        assertThat(db.sql("SELECT kafka_key FROM pms_dispatch WHERE kind=? AND payload->>'providerOperationReference'='one'")
+                .param(RESULT).query(String.class).list()).containsExactlyInAnyOrder("A", "B");
+    }
+
+    @Test
+    void knownCancellationRejectsWrongReasonBeforeReservation() throws Exception {
+        Call create = create("platform-sq5-pp");
+        event(outcome(create, 1, "CANCELLED_BY_CUSTOMER"));
+        refund(create, "wrong");
+        assertThat(messages.outgoing(take(ACK)).at("/payload/error/code").asText()).isEqualTo("PAYMENT_MISMATCH");
+        assertThat(db.sql("SELECT count(*) FROM pms_refund").query(Integer.class).single()).isZero();
+        refund(create, "right", "CUSTOMER_CANCELLED");
+        assertThat(messages.outgoing(take(ACK)).at("/payload/data/status").asText()).isEqualTo("PENDING");
+        verifyNoInteractions(payments);
     }
 
     @Test
