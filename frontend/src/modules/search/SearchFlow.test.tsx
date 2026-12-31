@@ -85,7 +85,7 @@ it('searches as a guest and carries the stay to provider rooms and dated room de
   expect(document.querySelector<HTMLAnchorElement>('.stay-back')?.pathname).toBe('/providers/p-1/rooms');
 });
 
-it('loads on intersection, preserves an opaque cursor and stops on a repeated cursor', async () => {
+function observeMore() {
   let intersect!: () => void;
   vi.stubGlobal('IntersectionObserver', class {
     constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
@@ -94,6 +94,11 @@ it('loads on intersection, preserves an opaque cursor and stops on a repeated cu
     observe() {}
     disconnect() {}
   });
+  return () => intersect();
+}
+
+it('loads on intersection, preserves an opaque cursor and stops on a repeated cursor', async () => {
+  const intersect = observeMore();
   const nextCursor = 'a+b/c==&d';
   request.mockResolvedValueOnce(result({ items: [provider], nextCursor }))
     .mockResolvedValueOnce(result({ items: [provider, { ...provider, providerId: 'p-2' }], nextCursor }));
@@ -214,4 +219,74 @@ it('shows the catalogue summary and paged public reviews without owner actions',
   expect(document.body.textContent).toContain('Comfy');
   expect(document.querySelector('.review-card__actions')).toBeNull();
   expect(document.querySelector('.reviews [role="radio"]')).toBeNull();
+});
+
+const partner = {
+  room: { platformId: 'fixture-pp', entityId: 'room-101' },
+  providerName: 'Garden Hotel', roomName: 'Garden Double', cityName: 'Da Nang', country: 'VN',
+  capacity: 2, availableQuantity: 3, priceHintPerNight: { amount: 6000, currency: 'USD' },
+  roomType: 'DOUBLE_BED', images: [], amenities: ['FREE_WIFI'], propertyTimeZone: 'Asia/Ho_Chi_Minh',
+};
+
+it('opens scoped partner details, shows rules and never uses the local booking or provider path', async () => {
+  request.mockResolvedValueOnce(result({ items: [provider], partnerRooms: [partner], nextCursor: null }))
+    .mockResolvedValueOnce(result({ ...partner, address: { line: 'River Street', district: 'West' },
+      sizeSqm: 32, description: 'River view', checkInTime: '14:00', checkOutTime: '12:00',
+      bookingRules: { minNights: 2, maxNights: 5, minLeadTimeHours: 0, maxLeadTimeDays: 60, maxQuantity: 2 } }));
+  await open('/search?' + query.replace('hcmc', 'da-nang') + '&children=1&rooms=2');
+  expect(document.querySelectorAll('.stay-card')).toHaveLength(2);
+  expect(document.querySelector('.stay-partner')?.textContent).toContain('$60.00 / night');
+  await click('.stay-partner');
+  expect(url(1).pathname).toBe('/api/v1/rooms/room-101');
+  expect(Object.fromEntries(url(1).searchParams)).toMatchObject({
+    platformId: 'fixture-pp', children: '1', adults: '2', rooms: '2', checkIn: '2027-01-18', checkOut: '2027-01-20',
+  });
+  for (const field of ['River view', '32 m²', 'River Street, West', 'Check-in 14:00', 'Check-out 12:00',
+    'Minimum nights · 2', 'Maximum nights · 5', 'Minimum advance notice (hours) · 0',
+    'Maximum advance booking (days) · 60', 'Maximum rooms · 2', '$240.00']) {
+    expect(document.body.textContent).toContain(field);
+  }
+  expect(document.querySelector('a[href*="/book?"]')).toBeNull();
+  expect(document.querySelector<HTMLAnchorElement>('.stay-back')?.pathname).toBe('/search');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('keeps PP results and explains the outage when partner search fails', async () => {
+  request.mockResolvedValueOnce(result({ items: [provider], partnersUnavailable: true }));
+  await open('/search?' + query);
+  expect(document.body.textContent).toContain('Some partner rooms are temporarily unavailable');
+  expect(document.body.textContent).toContain(provider.name);
+  expect(document.body.textContent).not.toContain('No more results');
+});
+
+it('does not report a complete empty search when PMS is unavailable', async () => {
+  request.mockResolvedValueOnce(result({ items: [], partnersUnavailable: true }));
+  await open('/search?' + query.replace('hcmc', 'da-nang'));
+  expect(document.body.textContent).toContain('Some partner rooms are temporarily unavailable');
+  expect(document.body.textContent).not.toContain('No providers found');
+});
+
+it('loads a PMS-only continuation automatically after an empty filtered page', async () => {
+  const intersect = observeMore();
+  request.mockResolvedValueOnce(result({ items: [], partnerRooms: [], partnerNextCursor: 'page/2' }))
+    .mockResolvedValueOnce(result({ items: [], partnerRooms: [partner], partnerNextCursor: 'page/2' }));
+  await open('/search?' + query.replace('hcmc', 'da-nang'));
+  await act(async () => { intersect(); intersect(); });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(url(1).searchParams.get('partnerCursor')).toBe('page/2');
+  expect(url(1).searchParams.has('cursor')).toBe(false);
+  expect(document.querySelector('.stay-partner')?.textContent).toContain('Garden Hotel');
+  expect(document.querySelector('.stay-more')).toBeNull();
+});
+
+it('advances only the remaining cursor and deduplicates by platform and room together', async () => {
+  request.mockResolvedValueOnce(result({ items: [provider], partnerRooms: [partner], partnerNextCursor: 'opaque+/=' }))
+    .mockResolvedValueOnce(result({ items: [], partnerRooms: [partner,
+      { ...partner, room: { ...partner.room, platformId: 'other-pp' } }] }));
+  await open('/search?' + query);
+  await click('.stay-more');
+  expect(url(1).searchParams.get('partnerCursor')).toBe('opaque+/=');
+  expect(url(1).searchParams.has('cursor')).toBe(false);
+  expect(document.querySelectorAll('.stay-partner')).toHaveLength(2);
+  expect(document.querySelector('.stay-more')).toBeNull();
 });

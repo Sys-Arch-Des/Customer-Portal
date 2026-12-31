@@ -83,7 +83,7 @@ export function guests({ adults, children, rooms }: Criteria) {
 }
 
 export function Price({ rate, criteria, mode }: {
-  rate: Money;
+  rate: Money | null;
   criteria: Criteria;
   mode: 'provider' | 'room' | 'detail';
 }) {
