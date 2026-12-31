@@ -297,7 +297,7 @@ class SearchCatalogueServiceTests {
         harness.responder().noReplyFor("PP-01");
         try {
             SearchCatalogueController controller = new SearchCatalogueController(harness.service(), TODAY_5_JAN);
-            var response = controller.searchProviders(CRITERIA, null, 10).toCompletableFuture()
+            var response = controller.searchProviders(CRITERIA, null, null, 10).toCompletableFuture()
                     .get(2, TimeUnit.SECONDS);
 
             assertThat(response.getStatusCode().value()).isEqualTo(503);
@@ -365,11 +365,15 @@ class SearchCatalogueServiceTests {
     }
 
     private static Harness newHarness(RetryPolicy policy) {
+        return newHarness(policy, new PmsCatalogue(java.util.Optional.empty(), MAPPER));
+    }
+
+    private static Harness newHarness(RetryPolicy policy, PmsCatalogue pms) {
         EnvelopeCodec codec = new EnvelopeCodec();
         ReplyCorrelator correlator = new ReplyCorrelator(codec);
         FixtureResponder responder = new FixtureResponder(codec, correlator);
         RequestReplyClient client = new RequestReplyClient(responder, correlator, codec, policy);
-        return new Harness(codec, responder, client, new SearchCatalogueService(client));
+        return new Harness(codec, responder, client, new SearchCatalogueService(client, pms));
     }
 
     private static MvcResult perform(MockMvc mvc, MockHttpServletRequestBuilder request) throws Exception {
@@ -459,6 +463,157 @@ class SearchCatalogueServiceTests {
 
         private List<Sent> sent() {
             return sent;
+        }
+    }
+
+    private static final SearchCriteria DA_NANG = new SearchCriteria("VN", "Đà Nẵng",
+            CRITERIA.checkIn(), CRITERIA.checkOut(), 2, 0, 1, null, null, null, null);
+
+    @Test
+    void routesByDestinationAndKeepsLocalResultsOnPmsTimeout() throws Exception {
+        assertThat(PmsCatalogue.cityCode("VN", "da-nang")).isEqualTo("vn-da-nang");
+        assertThat(PmsCatalogue.cityCode("TH", "Bangkok")).isEqualTo("th-bangkok");
+        assertThat(PmsCatalogue.cityCode("US", "Bangkok")).isNull();
+        assertThat(PmsCatalogue.cityCode("US", "new-york")).isNull();
+        var pms = new PmsCatalogue(java.util.Optional.of((op, payload) -> {
+            assertThat(op).isEqualTo("pms.rooms.search");
+            assertThat(payload).containsEntry("cityCode", "vn-da-nang").containsEntry("quantity", 1)
+                    .doesNotContainKeys("city", "countryOfResidence", "customerId", "shardId");
+            return CompletableFuture.failedFuture(new java.util.concurrent.TimeoutException());
+        }), MAPPER);
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            var page = harness.service().search(DA_NANG, null, null, 10).toCompletableFuture().get();
+            assertThat(page.partnersUnavailable()).isTrue();
+            assertThat(page.items()).hasSize(1);
+            assertThat(page.partnerRooms()).isEmpty();
+            assertThat(harness.responder().sent().getFirst().topic()).isEqualTo("rs.pp.search.request");
+        }
+    }
+
+    @Test
+    void partnerPagesUseScopedKeysAndCannotLeakLocalRoomsOrRestartPp() throws Exception {
+        var data = MAPPER.createObjectNode();
+        var items = data.putArray("items");
+        for (String source : List.of("platform-13", "platform-14", " PLATFORM-13 ", "partner-a", "partner-a", "partner-b")) {
+            var item = items.addObject().put("roomName", "Double").put("providerName", "Hotel")
+                    .put("country", "VN").put("cityCode", "vn-da-nang").put("roomType", "DOUBLE_BED")
+                    .put("capacity", 2).put("availableQuantity", 3);
+            for (var key : List.of("room", "provider", "branch")) {
+                item.putObject(key).put("platformId", source).put("entityId", key + "-1");
+            }
+        }
+        data.putArray("unavailableSourcePlatformIds").add("partner-c");
+        data.put("nextCursor", "pms-next");
+        var pms = new PmsCatalogue(java.util.Optional.of((op, payload) -> {
+            assertThat(payload).containsEntry("cursor", "pms-current");
+            return CompletableFuture.completedFuture(MAPPER.createObjectNode().set("data", data));
+        }), MAPPER);
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            var page = harness.service().search(DA_NANG, null, "pms-current", 10).toCompletableFuture().get();
+            assertThat(page.partnersUnavailable()).isTrue();
+            assertThat(page.partnerNextCursor()).isEqualTo("pms-next");
+            assertThat(page.partnerRooms()).extracting(item -> item.room().platformId())
+                    .containsExactly("partner-a", "partner-b");
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    void bangkokSearchCombinesBothSourcesAndOpensTheScopedRoom() throws Exception {
+        var listing = MAPPER.readTree("""
+                {"room":{"platformId":"platform-sq1-pp","entityId":"r-3"},
+                 "branch":{"platformId":"platform-sq1-pp","entityId":"b-1"},
+                 "provider":{"platformId":"platform-sq1-pp","entityId":"p-1"},
+                 "country":"TH","cityCode":"th-bangkok","cityName":"Bangkok",
+                 "roomName":"Garden","providerName":"Riverside","roomType":"DOUBLE_BED",
+                 "capacity":2,"availableQuantity":2,"propertyTimeZone":"Asia/Bangkok",
+                 "priceHintPerNight":{"amount":6000,"currency":"USD"},
+                 "bookingRules":{"maxNights":30},"address":{"line":"River Road"},
+                 "allowedOriginPlatformIds":["platform-14"]}
+                """);
+        var pms = new PmsCatalogue(java.util.Optional.of((op, payload) -> {
+            assertThat(payload).containsEntry("adults", 2).containsEntry("quantity", 1);
+            var reply = MAPPER.createObjectNode();
+            if ("pms.rooms.search".equals(op)) {
+                assertThat(payload).containsEntry("country", "TH").containsEntry("cityCode", "th-bangkok");
+                reply.putObject("data").putArray("items").add(listing);
+            } else {
+                assertThat(op).isEqualTo("pms.rooms.get");
+                JsonNode requestedRoom = MAPPER.valueToTree(payload.get("room"));
+                assertThat(requestedRoom).isEqualTo(listing.path("room"));
+                reply.set("data", listing);
+            }
+            return CompletableFuture.completedFuture(reply);
+        }), MAPPER);
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            var mvc = catalogueMvc(harness);
+            var page = perform(mvc, get("/api/v1/providers").param("city", "BKK").param("country", "TH")
+                    .param("checkIn", "2027-01-10").param("checkOut", "2027-01-12").param("adults", "2"));
+            var data = MAPPER.readTree(page.getResponse().getContentAsByteArray()).path("data");
+            assertThat(data.path("items").size()).isOne();
+            assertThat(data.at("/partnerRooms/0/room")).isEqualTo(listing.path("room"));
+            assertThat(data.at("/partnerRooms/0").has("allowedOriginPlatformIds")).isFalse();
+            var response = perform(mvc, roomDetailQuery().param("platformId", "platform-sq1-pp"));
+            var detail = MAPPER.readTree(response.getResponse().getContentAsByteArray()).path("data");
+            assertThat(detail.at("/bookingRules/maxNights").asInt()).isEqualTo(30);
+            assertThat(detail.at("/address/line").asText()).isEqualTo("River Road");
+            assertThat(detail.has("allowedOriginPlatformIds")).isFalse();
+            assertThat(harness.responder().sent()).hasSize(1);
+        }
+    }
+
+    @Test
+    void partnerDetailRejectsWrongSourceAndDoesNotFallBackToPp03() throws Exception {
+        var pms = new PmsCatalogue(java.util.Optional.of((op, payload) -> {
+            assertThat(op).isEqualTo("pms.rooms.get");
+            var item = MAPPER.createObjectNode().put("roomName", "Double").put("providerName", "Hotel")
+                    .put("roomType", "DOUBLE_BED").put("capacity", 2).put("availableQuantity", 3);
+            for (var key : List.of("room", "provider", "branch")) {
+                item.putObject(key).put("platformId", "partner-b").put("entityId", key + "-1");
+            }
+            return CompletableFuture.completedFuture(MAPPER.createObjectNode().set("data", item));
+        }), MAPPER);
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            MvcResult response = perform(catalogueMvc(harness),
+                    org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/rooms/room-1")
+                        .param("platformId", "partner-a").param("checkIn", "2027-01-10").param("checkOut", "2027-01-11"));
+            assertThat(response.getResponse().getStatus()).isEqualTo(503);
+            assertThat(harness.responder().sent()).isEmpty();
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "PMS_FIXTURE_CLIENT", matches = ".+")
+    void machine5FixtureSearchAndDetailsAlongsidePp01() throws Exception {
+        var kafka = new vn.rmit.roomscanner.cp.search.messaging.KafkaPmsClient(
+                java.nio.file.Path.of(System.getenv("PMS_FIXTURE_CLIENT")), MAPPER);
+        var pms = new PmsCatalogue(java.util.Optional.of(kafka), MAPPER);
+        kafka.start();
+        try (var harness = newHarness(RetryPolicy.DEFAULT, pms)) {
+            assertThat(kafka.awaitAssignment(Duration.ofSeconds(30))).isTrue();
+            var mvc = catalogueMvc(harness);
+            String date = System.getenv().getOrDefault("PMS_FIXTURE_CHECK_IN", "2027-01-06");
+            String end = LocalDate.parse(date).plusDays(2).toString();
+            var search = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/providers")
+                    .param("country", "VN").param("city", "Đà Nẵng").param("adults", "2")
+                    .param("checkIn", date).param("checkOut", end);
+            var page = MAPPER.readTree(perform(mvc, search).getResponse().getContentAsByteArray()).path("data");
+            assertThat(page.path("items").size()).isEqualTo(1);
+            assertThat(page.path("partnersUnavailable").asBoolean()).isFalse();
+            assertThat(page.at("/partnerRooms/0/room/platformId").asText()).isEqualTo("fixture-pp");
+            assertThat(page.at("/partnerRooms/0/room/entityId").asText()).isEqualTo("room-101");
+            var get = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/v1/rooms/room-101")
+                    .param("platformId", "fixture-pp").param("adults", "2")
+                    .param("checkIn", date).param("checkOut", end);
+            var detail = MAPPER.readTree(perform(mvc, get).getResponse().getContentAsByteArray()).path("data");
+            assertThat(detail.path("room")).isEqualTo(page.at("/partnerRooms/0/room"));
+            assertThat(detail.path("capacity").asInt()).isEqualTo(2);
+            assertThat(detail.path("availableQuantity").asInt()).isEqualTo(3);
+            assertThat(detail.at("/priceHintPerNight/amount").asInt()).isEqualTo(6000);
+            assertThat(detail.at("/priceHintPerNight/currency").asText()).isEqualTo("USD");
+            assertThat(harness.responder().sent()).hasSize(1);
+        } finally {
+            kafka.close();
         }
     }
 
