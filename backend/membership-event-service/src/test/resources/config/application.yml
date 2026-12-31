@@ -1,0 +1,4 @@
+# Added to the main application.yml in every test. The tests call the suggestion job themselves.
+cp:
+  membership:
+    suggestion-sweep: 1h

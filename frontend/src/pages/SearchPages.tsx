@@ -3,7 +3,7 @@ import { Link, useLocation, useParams } from 'react-router-dom';
 import { readCriteria, searchError, validStay } from '../modules/search/criteria';
 import { CatalogueLayout } from '../modules/search/ui/CatalogueLayout';
 import { SearchForm, ProviderResults } from '../modules/search/ui/FindStay';
-import { ProviderRooms, RoomDetail } from '../modules/search/ui/RoomViews';
+import { PartnerDetail, ProviderRooms, RoomDetail } from '../modules/search/ui/RoomViews';
 
 function useCriteria() {
   const { search, key } = useLocation();
@@ -45,10 +45,15 @@ export function ProviderRoomsPage() {
 export function RoomDetailPage() {
   const { criteria, key } = useCriteria();
   const { roomId } = useParams();
+  const platformId = new URLSearchParams(useLocation().search).get('platformId');
   return (
     <CatalogueLayout>
       {roomId && validStay(criteria)
-        ? <RoomDetail key={key} id={roomId} criteria={criteria} />
+        ? platformId === null
+          ? <RoomDetail key={key} id={roomId} criteria={criteria} />
+          : platformId && !searchError(criteria)
+            ? <PartnerDetail key={key} id={roomId} platformId={platformId} criteria={criteria} />
+            : <MissingStay />
         : <MissingStay />}
     </CatalogueLayout>
   );

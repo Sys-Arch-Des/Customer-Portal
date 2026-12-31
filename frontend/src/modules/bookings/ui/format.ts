@@ -1,12 +1,11 @@
 import type { Money } from '../services/bookingService';
+import { formatMoney } from '../../payments/ui/Converted';
 
 /** Squad 7 properties are in Vietnam and Thailand, both on Indochina Time (UTC+7). */
 const PROPERTY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
-export function money({ amount, currency }: Money, sign = '') {
-  const format = new Intl.NumberFormat('en-GB', { style: 'currency', currency });
-  const unit = 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2);
-  return sign + format.format(amount / unit);
+export function money(value: Money, sign = '') {
+  return formatMoney(value, sign);
 }
 
 /** "14:38 ICT": hold and payment deadlines in the properties' time zone, as in the design. */

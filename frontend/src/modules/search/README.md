@@ -6,7 +6,7 @@ Public routes for guests and signed-in customers, based on the [M2-09 frames](ht
 | --- | --- | --- |
 | `/search` | HTTP-15 `GET /api/v1/providers` | Submit a city, two-letter country, dates, guest counts and optional filters. |
 | `/providers/:providerId/rooms` | HTTP-16 `GET /api/v1/providers/{providerId}/rooms` | Carry the submitted criteria into the room list. |
-| `/rooms/:roomId` | HTTP-17 `GET /api/v1/rooms/{roomId}` | Request only the dates. Display capacity, amenities, address and date-specific availability. |
+| `/rooms/:roomId` | HTTP-17 `GET /api/v1/rooms/{roomId}` | Send dates for a local room. Partner rooms also need the platform ID and party size. |
 
 Use a partner city identifier such as `hcmc` with `VN`. Only submitted criteria appear in navigation links. The keyword is trimmed and lowercased. Each selected room type and amenity is a repeated query parameter. PP matches listings across the entire catalogue. The UI never filters a single page to simulate a complete search.
 
@@ -25,3 +25,19 @@ services/  API calls through shared/http/httpClient only
 ```
 
 UI must not call `fetch` or the HTTP helper directly (FE-L02).
+
+## Shared PMS search (M2-37)
+
+HTTP-15 keeps Team 13 provider summaries in `data.items` and its opaque cursor in `data.nextCursor`.
+The same response includes `partnerRooms`, `partnerNextCursor` and `partnersUnavailable`.
+Each cursor advances only its own source. Send both `cursor` and `partnerCursor` while both are present.
+If one ends, omit it on subsequent pages. The limit applies separately to each source.
+A partner outage or a partial inventory response displays a warning and preserves PP results.
+
+Use `/rooms/{roomId}?platformId=...&checkIn=...&checkOut=...&adults=...&children=...&rooms=...`
+on HTTP-17 for a partner listing. The platform and room IDs together identify a room. Leaving out
+`platformId` preserves PP-03. Partner details include the provider, address, room size, property times,
+amenities, estimated price and booking rules when supplied. Partner booking is tracked separately in #67.
+
+The [Search service setup](../../../../backend/search-catalogue-service/README.md) describes the private
+fixture broker and its independent client file.

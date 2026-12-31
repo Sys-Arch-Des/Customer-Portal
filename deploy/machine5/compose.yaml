@@ -1,0 +1,46 @@
+name: machine5
+services:
+  kafka:
+    image: apache/kafka:4.1.1
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "/machine5/start.sh"]
+    # Only the host's Tailscale TCP forwarder can reach the published port remotely.
+    ports: ["127.0.0.1:19094:9094"]
+    networks:
+      default:
+        aliases: [machine5]
+    environment:
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx1g
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+      - ./kafka:/machine5:ro
+      - ./runtime/broker:/run/broker:ro
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties --list >/dev/null"]
+      interval: 30s
+      timeout: 15s
+      start_period: 45s
+      retries: 5
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: pms
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_admin
+    secrets: [db_admin, db_app]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d pms"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes: {kafka_data: {}, pg_data: {}}
+secrets:
+  db_admin:
+    file: ./runtime/db-admin
+  db_app:
+    file: ./runtime/db-app

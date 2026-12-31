@@ -4,5 +4,12 @@ package vn.rmit.roomscanner.cp.notification.domain;
 public enum TemplateCode {
     BOOKING_CONFIRMED_EMAIL,
     BOOKING_CONFIRMED,
-    BOOKING_CANCELLED
+    BOOKING_CANCELLED,
+    MEMBERSHIP_ACTIVATED_EMAIL,
+    MEMBERSHIP_EXPIRED_EMAIL,
+    // The return payment after a cancellation reached a final outcome (M2-40, V4).
+    BOOKING_RETURN_SUCCEEDED,
+    BOOKING_RETURN_FAILED,
+    BOOKING_RETURN_UNSUPPORTED,
+    EVENT_SUGGESTIONS
 }
