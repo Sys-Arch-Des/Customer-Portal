@@ -1,14 +1,14 @@
 import type { Money } from '../services/bookingService';
 import { formatMoney } from '../../payments/ui/Converted';
 
-/** Squad 7 properties are in Vietnam and Thailand, both on Indochina Time (UTC+7). */
+/** Hold deadlines use ICT regardless of the property location. */
 const PROPERTY_TIME_ZONE = 'Asia/Ho_Chi_Minh';
 
 export function money(value: Money, sign = '') {
   return formatMoney(value, sign);
 }
 
-/** "14:38 ICT": hold and payment deadlines in the properties' time zone, as in the design. */
+/** "14:38 ICT": hold and payment deadlines in ICT, as in the design. */
 export function holdTime(instant: string) {
   return new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: PROPERTY_TIME_ZONE,

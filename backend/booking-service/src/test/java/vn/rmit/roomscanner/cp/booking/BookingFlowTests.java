@@ -93,7 +93,7 @@ class BookingFlowTests {
         @org.springframework.context.annotation.Bean
         @org.springframework.context.annotation.Primary
         java.time.Clock fixedClock() {
-            return java.time.Clock.fixed(java.time.Instant.parse("2027-01-10T05:00:00Z"), java.time.ZoneOffset.UTC);
+            return java.time.Clock.fixed(java.time.Instant.parse("2027-01-10T08:00:00Z"), java.time.ZoneOffset.UTC);
         }
     }
 

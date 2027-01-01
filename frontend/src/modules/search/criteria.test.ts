@@ -39,12 +39,28 @@ it('allows 30 nights and refuses 31 (D25)', () => {
     .toBe('A stay can be at most 30 nights.');
 });
 
-it('uses the date in Vietnam, not the browser time zone', () => {
+it('allows a New York check-in while Vietnam is already a day ahead', () => {
   vi.mocked(clock.today).mockRestore();
   vi.useFakeTimers({ toFake: ['Date'] });
-  vi.setSystemTime(new Date('2027-01-09T17:30:00Z')); // 00:30 on 10 Jan in VN and TH
+  vi.setSystemTime(new Date('2026-12-28T01:00:00Z')); // 20:00 on 27 Dec in New York
   try {
-    expect(clock.today()).toBe('2027-01-10');
+    expect(clock.today()).toBe('2026-12-27');
+    expect(validStay({ checkIn: '2026-12-27', checkOut: '2026-12-28' })).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps today available until Los Angeles midnight, including daylight saving time', () => {
+  vi.mocked(clock.today).mockRestore();
+  vi.useFakeTimers();
+  try {
+    for (const [midnight, expected] of [['2027-01-10T08:00:00Z', '2027-01-10'], ['2027-07-10T07:00:00Z', '2027-07-10']]) {
+      vi.setSystemTime(Date.parse(midnight) - 1);
+      expect(clock.today()).toBe(expected.slice(0, 8) + '09');
+      vi.setSystemTime(Date.parse(midnight));
+      expect(clock.today()).toBe(expected);
+    }
   } finally {
     vi.useRealTimers();
   }

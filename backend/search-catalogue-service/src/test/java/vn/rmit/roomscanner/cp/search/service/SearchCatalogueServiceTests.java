@@ -48,9 +48,19 @@ class SearchCatalogueServiceTests {
             LocalDate.parse("2027-01-10"), LocalDate.parse("2027-01-12"), 2, null, null,
             "example", List.of("DOUBLE_BED"), null, List.of("FREE_WIFI"));
     private static final ObjectMapper MAPPER = new ObjectMapper();
-    // 5 Jan 2027, 12:00 in VN, so the 10–12 Jan stays below stay in the future
+    // 5 Jan 2027, midnight in Los Angeles, so the 10–12 Jan stays below stay in the future
     private static final java.time.Clock TODAY_5_JAN = java.time.Clock.fixed(
-            java.time.Instant.parse("2027-01-05T05:00:00Z"), java.time.ZoneOffset.UTC);
+            java.time.Instant.parse("2027-01-05T08:00:00Z"), java.time.ZoneOffset.UTC);
+
+    @Test
+    void checkInCutoffTracksLosAngelesMidnightInWinterAndSummer() {
+        for (String midnight : new String[]{"2027-01-10T08:00:00Z", "2027-07-10T07:00:00Z"}) {
+            var clock = java.time.Clock.fixed(java.time.Instant.parse(midnight).minusSeconds(1), java.time.ZoneOffset.UTC);
+            assertThat(LocalDate.now(clock.withZone(SearchCriteria.PROPERTY_ZONE)).getDayOfMonth()).isEqualTo(9);
+            clock = java.time.Clock.offset(clock, java.time.Duration.ofSeconds(1));
+            assertThat(LocalDate.now(clock.withZone(SearchCriteria.PROPERTY_ZONE)).getDayOfMonth()).isEqualTo(10);
+        }
+    }
 
     @Test
     void pp01UsesTheContractPayloadAndPreservesOpaqueCursorAndLimit() throws Exception {
