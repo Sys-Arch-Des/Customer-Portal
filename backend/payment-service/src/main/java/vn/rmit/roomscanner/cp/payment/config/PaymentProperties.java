@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.payment.config;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
 import java.util.List;
@@ -25,8 +26,10 @@ import vn.rmit.roomscanner.cp.payment.domain.PaymentPurpose;
  * @param providers        adapter registry entries by provider code ({@code PAYPAL})
  * @param paypal           PayPal REST credentials and timeouts; secrets come from the environment only
  * @param booking          where Payment reads a stored quote to price HTTP-28 for a booking
+ * @param escrow           when a booking checkout authorizes and captures into escrow instead of paying now (M2-41)
  * @param premiumPrice     the yearly Premium price used to price HTTP-28 for a membership (CP-SUB-S01: USD 100).
  *                         Membership (M2-35) charges the same amount; keep both in one place when it lands
+ * @param fx               how a quote in another currency is charged in USD (PP contract D28, §4.5)
  */
 @ConfigurationProperties("cp.payment")
 public record PaymentProperties(
@@ -38,7 +41,57 @@ public record PaymentProperties(
         Map<String, Provider> providers,
         @DefaultValue PayPal paypal,
         @DefaultValue Booking booking,
-        @DefaultValue Price premiumPrice) {
+        @DefaultValue Price premiumPrice,
+        @DefaultValue Fx fx,
+        @DefaultValue Escrow escrow) {
+
+    /**
+     * @param chargeCurrency the currency PayPal charges
+     * @param fixedRates     units of each convertible currency per 1 {@code chargeCurrency}, used whenever PayPal
+     *                       has no valid rate. Only currencies listed here are converted
+     * @param paypalQuotes   ask PayPal's Currency Exchange API first ({@code /v2/pricing/quote-exchange-rates})
+     * @param refresh        how often the PayPal rates are fetched in the background; checkout never waits for it
+     * @param vietcombank    the VND rate used when PayPal has none, before the fixed rate
+     */
+    public record Fx(
+            @DefaultValue("USD") String chargeCurrency,
+            Map<String, BigDecimal> fixedRates,
+            @DefaultValue("true") boolean paypalQuotes,
+            @DefaultValue("1m") Duration refresh,
+            @DefaultValue Vietcombank vietcombank) {
+
+        public Fx {
+            fixedRates = fixedRates == null ? Map.of() : Map.copyOf(fixedRates);
+        }
+    }
+
+    /**
+     * Vietcombank's public rate list. It allows one request every five minutes.
+     *
+     * @param url     XML list ({@code ExrateList/Exrate[@CurrencyCode]}), VND per 1 unit of each currency
+     * @param refresh how often it is read; keep at least 5 minutes
+     * @param maxAge  a rate older than this (failed reads) is no longer used; the fixed rate applies
+     * @param timeout connect and read timeout for one read
+     */
+    public record Vietcombank(
+            @DefaultValue("true") boolean enabled,
+            @DefaultValue("https://portal.vietcombank.com.vn/Usercontrols/TVPortal.TyGia/pXML.aspx") URI url,
+            @DefaultValue("5m") Duration refresh,
+            @DefaultValue("30m") Duration maxAge,
+            @DefaultValue("3s") Duration timeout) {
+    }
+
+    /**
+     * Escrow capture (M2-41, ESCROW.md rules 1 and 6). Off by default: every checkout stays pay-now. When on, a booking
+     * uses escrow only if the provider entry also lists {@code AUTHORIZE} and {@code CAPTURE}, the provider has an
+     * {@code ACTIVE RELEASE_PAYEE} account, and check-in is at most {@code maxDaysToCheckIn} days away.
+     *
+     * @param enabled          {@code cp.payment.escrow.enabled}
+     * @param maxDaysToCheckIn {@code cp.payment.escrow.max-days-to-check-in}: 150 keeps a cancellation refund inside
+     *                         PayPal's 180-day refund window (ESCROW.md rule 4)
+     */
+    public record Escrow(@DefaultValue("false") boolean enabled, @DefaultValue("150") int maxDaysToCheckIn) {
+    }
 
     /** An amount in minor units and its ISO 4217 currency. */
     public record Price(@DefaultValue("10000") long amount, @DefaultValue("USD") String currency) {

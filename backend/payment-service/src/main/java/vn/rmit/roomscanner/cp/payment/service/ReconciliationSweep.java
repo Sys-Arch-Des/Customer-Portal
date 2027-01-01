@@ -22,7 +22,10 @@ import vn.rmit.roomscanner.cp.payment.repository.RefundRepository;
  *       by a worker that crashed, go through {@link SettlementService#settle}, which only reads PayPal or repeats
  *       the same capture request ID. A capture that lands after the hold ended is verified and handed to Booking
  *       like any winner, so PP decides and Booking refunds after a definitive rejection (D20);</li>
- *   <li>the one refund of each late extra success goes through {@link RefundService#compensateLate}.</li>
+ *   <li>the one refund of each late extra success goes through {@link RefundService#compensateLate};</li>
+ *   <li>PP-09 operations still {@code PENDING} or {@code UNKNOWN_REQUIRES_RECONCILIATION} go through
+ *       {@link PaymentOperationService#process} (M2-40): a binding that had not arrived is asked from Booking again,
+ *       a refund repeats its request ID, a payout reads its batch or repeats its {@code sender_batch_id}.</li>
  * </ul>
  *
  * Each item waits {@code backoff}, doubled after every answer that settles nothing, up to {@code max-backoff}.
@@ -36,17 +39,19 @@ public class ReconciliationSweep {
     private final RefundRepository refunds;
     private final SettlementService settlement;
     private final RefundService refundService;
+    private final PaymentOperationService operations;
     private final TransactionTemplate transaction;
     private final ReconciliationProperties properties;
     private final Clock clock;
 
     public ReconciliationSweep(PaymentRepository payments, RefundRepository refunds, SettlementService settlement,
-                               RefundService refundService, TransactionTemplate transaction,
-                               ReconciliationProperties properties, Clock clock) {
+                               RefundService refundService, PaymentOperationService operations,
+                               TransactionTemplate transaction, ReconciliationProperties properties, Clock clock) {
         this.payments = payments;
         this.refunds = refunds;
         this.settlement = settlement;
         this.refundService = refundService;
+        this.operations = operations;
         this.transaction = transaction;
         this.properties = properties;
         this.clock = clock;
@@ -58,6 +63,7 @@ public class ReconciliationSweep {
         try {
             reconcileAttempts();
             compensateLateSuccesses();
+            reconcileOperations();
         } catch (RuntimeException failure) {
             log.warn("Payment reconciliation run failed: {}", failure.getMessage());
         }
@@ -86,6 +92,11 @@ public class ReconciliationSweep {
             }
         }
         return settled;
+    }
+
+    /** Returns how many PP-09 operations reached a final status in this run (each wrote its one CP-05). */
+    public int reconcileOperations() {
+        return operations.reconcileDue();
     }
 
     /** Returns how many late-success refunds PayPal answered definitively in this run. */

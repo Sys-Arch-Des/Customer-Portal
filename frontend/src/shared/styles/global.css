@@ -1,7 +1,7 @@
 :root {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  color: #152a46;
-  background: #f7f9fc;
+  font-family: 'Funnel Sans', Inter, system-ui, sans-serif;
+  color: #171714;
+  background: #fff;
 }
 
 body {
@@ -9,7 +9,25 @@ body {
 }
 
 .page {
-  max-width: 1080px;
+  max-width: 1016px;
   margin: 0 auto;
   padding: 24px 16px;
 }
+
+.page h1 {
+  font-family: 'Funnel Display', Inter, system-ui, sans-serif;
+  font-weight: 500;
+}
+
+.page a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+
+.page :focus-visible {
+  outline: 2px solid #655b00;
+  outline-offset: 3px;
+}
+
+/* D28: the same amount in the other currency ("≈ US$45.00"), an estimate under the room-currency price. */
+.money-converted { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; opacity: 0.75; }

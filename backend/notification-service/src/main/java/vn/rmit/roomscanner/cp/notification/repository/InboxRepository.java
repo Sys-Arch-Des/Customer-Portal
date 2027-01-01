@@ -18,16 +18,19 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.rmit.roomscanner.cp.notification.domain.InboxCursor;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestions;
 
 @Repository
 public class InboxRepository {
     private static final String COLUMNS = """
             n.notification_id, n.template_code, n.source_type, n.source_id, n.payload::text AS payload,
+            n.details::text AS details,
             n.created_at, n.read_at, t.subject_template, t.body_template
             """;
 
     public record Entry(UUID id, String templateCode, String sourceType, String sourceId, Map<String, String> values,
-                        Instant createdAt, boolean read, String titleTemplate, String messageTemplate) {
+                        Instant createdAt, boolean read, String titleTemplate, String messageTemplate,
+                        EventSuggestions suggestions) {
     }
 
     private final JdbcClient db;
@@ -85,7 +88,15 @@ public class InboxRepository {
         return new Entry(rs.getObject("notification_id", UUID.class), rs.getString("template_code"),
                 rs.getString("source_type"), rs.getString("source_id"), values(rs.getString("payload")),
                 rs.getObject("created_at", OffsetDateTime.class).toInstant(), rs.getObject("read_at") != null,
-                rs.getString("subject_template"), rs.getString("body_template"));
+                rs.getString("subject_template"), rs.getString("body_template"), suggestions(rs.getString("details")));
+    }
+
+    private EventSuggestions suggestions(String details) {
+        try {
+            return details == null ? EventSuggestions.NONE : json.readValue(details, EventSuggestions.class);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Stored notification details are not readable", e);
+        }
     }
 
     private Map<String, String> values(String payload) {
