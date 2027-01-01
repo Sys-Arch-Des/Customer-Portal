@@ -22,10 +22,8 @@ import org.springframework.format.annotation.DateTimeFormat;
 import vn.rmit.roomscanner.cp.search.dto.ApiEnvelope;
 import vn.rmit.roomscanner.cp.search.dto.ApiError;
 import vn.rmit.roomscanner.cp.search.dto.ApiErrorEnvelope;
-import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderPage;
-import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderRooms;
-import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.RoomDetail;
 import vn.rmit.roomscanner.cp.search.dto.SearchCriteria;
+import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Ref;
 import vn.rmit.roomscanner.cp.search.service.SearchApiException;
 import vn.rmit.roomscanner.cp.search.service.SearchCatalogueService;
 
@@ -47,10 +45,11 @@ public class SearchCatalogueController {
     public CompletionStage<ResponseEntity<?>> searchProviders(
             @Validated(SearchCriteria.ProviderSearch.class) @ModelAttribute SearchCriteria criteria,
             @RequestParam(required = false) String cursor,
+            @RequestParam(required = false) String partnerCursor,
             @RequestParam(defaultValue = "10") Integer limit) {
         SearchApiException pastDate = pastCheckIn(criteria.checkIn());
         if (pastDate != null) return respond(CompletableFuture.failedFuture(pastDate));
-        return respond(catalogueService.searchProviders(criteria, cursor, limit));
+        return respond(catalogueService.search(criteria, cursor, partnerCursor, limit));
     }
 
     @GetMapping("/providers/{providerId}/rooms")
@@ -64,7 +63,11 @@ public class SearchCatalogueController {
     @GetMapping("/rooms/{roomId}")
     public CompletionStage<ResponseEntity<?>> getRoom(@PathVariable String roomId,
             @RequestParam @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkIn,
-            @RequestParam @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut) {
+            @RequestParam @NotNull @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate checkOut,
+            @RequestParam(required = false) String platformId,
+            @RequestParam(defaultValue = "2") int adults,
+            @RequestParam(defaultValue = "0") int children,
+            @RequestParam(defaultValue = "1") int rooms) {
         if (!checkOut.isAfter(checkIn)) {
             return respond(java.util.concurrent.CompletableFuture.failedFuture(
                     new SearchApiException(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY,
@@ -76,6 +79,9 @@ public class SearchCatalogueController {
         }
         SearchApiException pastDate = pastCheckIn(checkIn);
         if (pastDate != null) return respond(CompletableFuture.failedFuture(pastDate));
+        if (platformId != null) {
+            return respond(catalogueService.getPartnerRoom(new Ref(platformId, roomId), checkIn, checkOut, adults, children, rooms));
+        }
         return respond(catalogueService.getRoom(roomId, checkIn, checkOut));
     }
 

@@ -101,10 +101,27 @@ admin acls --list
 ```
 
 Use `admin topics --create --if-not-exists --topic <approved-topic>` for each agreed topic.
-CP's internal event topics (`rs.cp.payment.events`, `rs.cp.booking.events`, `rs.cp.rating.events`) are created and granted to CP
+CP's internal topics (`rs.cp.payment.events`, `rs.cp.booking.events`, `rs.cp.rating.events`, `rs.cp.identity.events`,
+`rs.cp.membership.events` and `rs.cp.payment.checkout.request` / `.response`) are created and granted to CP
 only by `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh`, which is safe to run again.
 Compare topics and offsets to the backup, then verify both teams' authorized operations and
 denied writes with non-business test data before recording the deployment in #32.
+
+### PP internal topics and CP event notifications (#161)
+
+After the initial credentials and group grants are in place, run
+`docker compose exec -T kafka bash /machine4/provision-pp-topics.sh`.
+This is safe to repeat without rotating passwords. All seven topics use one partition and one replica.
+
+| Topics | Writer | Reader | Cleanup |
+| --- | --- | --- | --- |
+| `pp.search.top.request`, `pp.search.top.response` | PP | PP | Broker default |
+| `pp.booking.check.request`, `pp.booking.check.response` | PP | PP | Broker default |
+| `pp.rating.events`, `pp.profile.events` | PP | PP | Compact, requires a non-null record key |
+| `rs.cp.event.notification` | PP | CP | Broker default |
+
+Use the existing `rs.pp.` and `rs.cp.` consumer group prefixes. PP Rating keys its events by
+`providerId`. Keep CP's `rs.cp.rating.events` separate.
 
 ### Verify an unattended boot
 

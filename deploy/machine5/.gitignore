@@ -1,0 +1,8 @@
+runtime/
+*.p12
+*.key
+*.properties.local
+router.env
+before-router-*/
+router-stage/
+__pycache__/

@@ -33,6 +33,10 @@ done
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
 
+for run in 1 2; do
+  "${broker[@]}" bash /machine4/provision-pp-topics.sh > /dev/null
+done
+
 # A recreated container must still have its users, ACLs and topics.
 "${dc[@]}" up -d --force-recreate --wait --wait-timeout 120 kafka
 printf '%s\n' "$cp" "$pp" | "${broker[@]}" bash -c '
@@ -82,7 +86,9 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-for topic in rs.cp.payment.events rs.cp.booking.events rs.cp.rating.events; do
+internal=(rs.cp.payment.events rs.cp.booking.events rs.cp.rating.events rs.cp.identity.events
+  rs.cp.membership.events rs.cp.payment.checkout.request rs.cp.payment.checkout.response)
+for topic in "${internal[@]}"; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
     exit 1
@@ -102,9 +108,24 @@ if [[ $result != *GroupAuthorizationException* ]]; then
   exit 1
 fi
 echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
-denied pp rs.cp.rating.events TopicAuthorizationException
-denied pp rs.cp.booking.events TopicAuthorizationException
-denied pp rs.cp.payment.events TopicAuthorizationException
+for topic in "${internal[@]}"; do
+  denied pp "$topic" TopicAuthorizationException
+done
+for topic in pp.rating.events pp.profile.events; do
+  printf 'provider-1:updated\n' | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
+    --producer.config /dev/shm/pp.properties --sync --topic "$topic" \
+    --property parse.key=true --property key.separator=:
+  [[ $(read_one pp "$topic") == updated ]]
+  denied cp "$topic" TopicAuthorizationException
+done
+for topic in pp.search.top.request pp.search.top.response pp.booking.check.request pp.booking.check.response; do
+  write pp "$topic"
+  [[ $(read_one pp "$topic") == pp ]]
+  denied cp "$topic" TopicAuthorizationException
+done
+write pp rs.cp.event.notification
+[[ $(read_one cp rs.cp.event.notification) == pp ]]
+denied cp rs.cp.event.notification TopicAuthorizationException
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException
 denied cp rs.cp.rating.request TopicAuthorizationException

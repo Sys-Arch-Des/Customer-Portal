@@ -4,7 +4,7 @@
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  color: #173a32;
+  overflow-wrap: anywhere;
 }
 
 .home-page__mark {
@@ -12,16 +12,15 @@
   width: 54px;
   height: 54px;
   place-items: center;
-  border-radius: 16px;
-  background: #d4eee4;
-  color: #17654f;
+  border-radius: 8px;
+  background: #ede8b8;
   font-size: 1.5rem;
   font-weight: 800;
 }
 
 .home-page__eyebrow {
   margin: 28px 0 12px;
-  color: #267761;
+  color: #655b00;
   font-size: 0.75rem;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -38,23 +37,52 @@
 .home-page__intro {
   max-width: 530px;
   margin: 22px 0 30px;
-  color: #61738a;
+  color: #5b5a55;
   font-size: 1.125rem;
   line-height: 1.6;
 }
 
-.home-page__link {
-  display: inline-flex;
+.home-page nav {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 10px;
+}
+
+.home-page a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-page__actions {
+  margin-bottom: 12px;
+}
+
+.home-page__actions a {
+  box-sizing: border-box;
   gap: 12px;
-  padding: 13px 18px;
-  border-radius: 10px;
-  background: #17654f;
-  color: #fff;
-  font-weight: 700;
+  padding: 10px 16px;
+  border: 1px solid #e4e4df;
+  border-radius: 6px;
+  font: 600 14px Inter, sans-serif;
   text-decoration: none;
 }
 
+.home-page__actions a:hover {
+  border-color: #655b00;
+}
+
+.home-page__actions .home-page__link {
+  background: #bfb21a;
+  border-color: #bfb21a;
+}
+
 .home-page__link:hover {
-  background: #104b3a;
+  background: #afa312;
+}
+
+@media (max-width: 580px) {
+  .home-page__actions, .home-page__actions a { width: 100%; }
 }
