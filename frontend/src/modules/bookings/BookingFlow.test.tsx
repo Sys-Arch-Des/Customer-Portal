@@ -339,6 +339,17 @@ it('groups every page by the server decision and updates after a notification', 
   expect(live.stop).toHaveBeenCalledOnce();
 });
 
+it.each(['SUCCEEDED', 'CAPTURED_HELD'])('explains a rejected booking with a %s capture', async (status) => {
+  liveView();
+  routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status });
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'BOOKING_REJECTED', reservationStatus: null });
+  await open('/payments/pay-1');
+  expect(text()).toContain('We’re checking your payment');
+  expect(text()).toContain('Contact support');
+  expect(text()).not.toContain('Payment received');
+  expect(byText('button', 'Try PayPal again')).toBeNull();
+});
+
 it('ignores PSP query claims, blocks a second payment and re-reads verified status on a push', async () => {
   const live = liveView();
   routes['GET /api/v1/payments/pay-1'] = () => result({ ...payment, status: 'UNKNOWN_REQUIRES_RECONCILIATION' });

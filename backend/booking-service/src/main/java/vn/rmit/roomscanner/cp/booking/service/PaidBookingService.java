@@ -46,9 +46,10 @@ import vn.rmit.roomscanner.cp.messaging.outbox.OutboxWriter;
  * unchanged as PP-04 {@code paymentStatus} (contract §8.5 R7, CP-MONEY-U04).</li>
  * <li>The submitter reads the customer's email from Identity, then sends PP-04 through the outbox. It is resent
  * with the same correlationId and {@code idempotencyKey} (D1: 1 + 3, 5 s each).</li>
- * <li>{@code ACCEPTED} adopts the reservation. A stored rejection starts the one refund. An envelope error, or no
- * reply after every resend, is {@code RECONCILIATION_REQUIRED}: PP-06b with backoff, and the same PP-04 again when
- * PP-06b says {@code UNKNOWN}. {@code UNKNOWN} or a timeout never refunds (§8.6, §8.7).</li>
+ * <li>{@code ACCEPTED} adopts the reservation. A stored rejection starts one refund unless capture ownership
+ * is disputed. An envelope error or exhausted resends trigger {@code RECONCILIATION_REQUIRED} and PP-06b
+ * with backoff. {@code UNKNOWN} resends the same PP-04. Neither a timeout nor {@code UNKNOWN} triggers
+ * a refund (§8.6, §8.7).</li>
  * </ol>
  */
 @Service
@@ -356,6 +357,13 @@ public class PaidBookingService {
         orders.move(order.orderId(), order.status(), OrderStatus.BOOKING_REJECTED, "PP rejected the order: " + code,
                 null);
         partnerRequests.finishOpenForOrder(order.orderId(), "REJECTED");
+        if ("CAPTURE_ALREADY_USED".equals(code)) {
+            // PP may already have applied this capture to another accepted booking (§8.6).
+            orders.flagCaptureConflict(order.orderId());
+            log.error("Manual reconciliation required for order {} and payment {}: CAPTURE_ALREADY_USED",
+                    order.orderId(), order.paymentId());
+            return;
+        }
         orders.startCompensation(order.orderId(), code, "refund-" + order.orderId() + "-v1");
         log.info("Order {} rejected by PP ({}); one refund queued", order.orderId(), code);
     }
