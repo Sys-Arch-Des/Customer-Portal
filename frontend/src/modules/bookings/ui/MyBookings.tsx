@@ -1,3 +1,4 @@
+import { useRecentCheckout } from '../hooks/useRecentCheckout';
 import { useState } from 'react';
 import { useBookingUpdates } from '../hooks/useBookingUpdates';
 import { checkoutService, type Stay } from '../services/checkoutService';
@@ -13,6 +14,7 @@ const groups = {
 export function MyBookings() {
   const [group, select] = useState<Stay['group']>('PENDING_AND_ACTIVE');
   const { data, loading, failed, refresh } = useBookingUpdates(checkoutService.stays);
+  const paymentId = useRecentCheckout(data);
   const stays = data?.filter(stay => stay.group === group);
   return <>
     <header className="stay-intro bk-intro">
@@ -20,6 +22,10 @@ export function MyBookings() {
       <p>Check your reservation, manage a stay or leave a review.</p>
     </header>
     <div className="bk-single bk-single--wide">
+      {paymentId && <Notice title="Unfinished checkout" tone="warning"
+        actions={<ActionLink to={'/payments/' + encodeURIComponent(paymentId)} primary>Review payment</ActionLink>}>
+        Your last checkout has no confirmed reservation. Check its status before paying again.
+      </Notice>}
       <div className="bk-groups" role="group" aria-label="Booking groups">
         {(Object.keys(groups) as Stay['group'][]).map(key =>
           <button type="button" key={key} aria-pressed={group === key} onClick={() => select(key)}>

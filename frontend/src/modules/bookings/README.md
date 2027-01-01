@@ -17,10 +17,16 @@ Quote, checkout, booking groups, cancellation. Screens follow the M2-09 "My book
   same hold. Any change starts a new ID.
 - `409 QUOTE_NOT_AVAILABLE` shows "This room is unavailable".
 - The quote travels in router state, so a reload keeps it. Opening the URL without that state asks for a new quote.
-- **Continue to checkout** loads the available payment providers. **Continue to PayPal** sends HTTP-19 with
-  an `Idempotency-Key` kept in `sessionStorage` for that quote. A retry
-  or reload resumes the same order. On `202` the browser opens PayPal's `checkoutUrl`.
-- Hold deadlines are shown in ICT, the time zone of Squad 7's Vietnamese and Thai properties.
+- **Release room hold** explicitly abandons a quote before checkout through HTTP-31. Back to room preserves
+  the quoted dates, rooms and guests. HTTP-31 ORDER_IN_PROGRESS links to My bookings instead of retrying.
+  A release request can still be in transit to PP. Leaving the page alone does not release a hold.
+- **Continue to checkout** loads payment providers. **Continue to PayPal** sends HTTP-19 with an
+  idempotency key kept in session storage for that quote. A retry or reload resumes the same order.
+- **My bookings** offers **Review payment** separately from the HTTP-20 groups. This tab remembers a
+  payment ID per customer. Return pages only fill an empty entry, so an older return cannot replace a retry.
+  The UI reads payment and order status again before showing that link. The link opens the status page
+  without making a new attempt. Only a deliberate retry starts HTTP-30.
+- Hold deadlines are shown in ICT.
 
 An eligible reservation uses `POST /api/v1/bookings/{bookingId}/cancellation` with an idempotency key.
 The local quote flow rejects links containing `platformId` before fetching a room. Partner room IDs can

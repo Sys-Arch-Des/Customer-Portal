@@ -15,7 +15,7 @@ interface QuoteHoldProps {
 
 /** "Review your room hold" (quote), "Review your member price" (quote-premium) and the expired hold (Figma M2-09). */
 export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath }: QuoteHoldProps) {
-  const { expired, problem, starting, checkout, choose, choosing, providers, paypal, release, released } = useQuoteHold(quote);
+  const { expired, problem, starting, checkout, choose, choosing, providers, paypal, release, released, hasOrder } = useQuoteHold(quote);
   const until = holdTime(quote.expiresAt);
   const member = quote.discountAmount.amount > 0;
   const rate = useExchangeRate();
@@ -23,8 +23,18 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
   const converted = quote.totalAmount.currency === 'USD' ? null : convert(quote.totalAmount, rate);
   const withTotal = (value: typeof quote.totalAmount) => <>{money(value)}<Converted value={value} /></>;
 
+  if (hasOrder) {
+    return <Notice title="Checkout has already started" role="status"
+      actions={<ActionLink to="/bookings" primary>My bookings</ActionLink>}>
+      This room hold is already linked to an order. Check your booking and payment status.
+    </Notice>;
+  }
+
   if (released) {
-    return <Notice title="Release requested" role="status" actions={<ActionLink to={searchPath}>Find a stay</ActionLink>}>
+    return <Notice title="Release requested" role="status" actions={<>
+      <ActionLink to={roomPath} primary>Back to room</ActionLink>
+      <ActionLink to={searchPath}>Find a stay</ActionLink>
+    </>}>
       We’ve asked the property to release your room hold.
     </Notice>;
   }
@@ -124,10 +134,10 @@ export function QuoteHold({ quote, providerName, roomName, roomPath, searchPath 
           ]} />}
         {problem && <div className="bk-problem" role="alert">{problem}</div>}
         <Notice title={'Room held until ' + until} tone="warning" actions={<>
-          <Action primary loading={choosing} onPress={choose}>
+          <Action primary loading={choosing || starting} onPress={choose}>
             {choosing ? 'Loading payment options…' : 'Continue to checkout'}
           </Action>
-          <ActionLink to={roomPath}>Back to room</ActionLink>
+          <Action loading={starting || choosing} onPress={() => void release()}>Release room hold</Action>
         </>}>
           {member
             ? 'The discounted price is included in this quote.'

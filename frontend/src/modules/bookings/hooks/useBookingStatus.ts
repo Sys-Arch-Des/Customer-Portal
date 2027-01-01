@@ -1,3 +1,5 @@
+import { useSession } from '../../../state/session/useSession';
+import { rememberCheckout } from './useRecentCheckout';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { HttpError } from '../../../shared/http/httpClient';
@@ -36,12 +38,18 @@ function keyFor(scope: string) {
 }
 
 export function useBookingStatus(target: StatusTarget) {
+  const customer = useSession().user?.id;
   const navigate = useNavigate();
   const location = useLocation();
   const read = useCallback((signal: AbortSignal) => readStatus(target, signal), [target]);
   const view = useBookingUpdates(read);
   const { refresh, data } = view;
   const { order, payment } = data ?? {};
+  useEffect(() => {
+    if ('paymentId' in target && order?.orderStatus === 'PAYMENT_PENDING' && payment) {
+      rememberCheckout(customer, payment.paymentId, 'return');
+    }
+  }, [customer, target, order, payment]);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const [requested, setRequested] = useState(false);
@@ -107,6 +115,7 @@ export function useBookingStatus(target: StatusTarget) {
           setHoldEnded(true);
           return;
         }
+        rememberCheckout(customer, attempt.cpPaymentId, 'created');
         if (needsFx) {
           if (!attempt.cpPaymentId) throw new Error('Missing payment ID');
           navigate('/payments/' + encodeURIComponent(attempt.cpPaymentId), { replace: true, state: { reviewFx: true } });

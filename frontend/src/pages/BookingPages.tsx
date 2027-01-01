@@ -101,8 +101,9 @@ export function QuoteHoldPage() {
     );
   }
   const { quote, providerName, roomName, query, providerId } = state;
-  const criteria = readCriteria(new URLSearchParams(query));
-  const links = paths(quote.roomId, providerId, query, !searchError(criteria));
+  const criteria = { ...readCriteria(new URLSearchParams(query)), adults: quote.adults,
+    children: quote.children, rooms: quote.quantity, checkIn: quote.checkIn, checkOut: quote.checkOut };
+  const links = paths(quote.roomId, providerId, criteriaQuery(criteria).toString(), !searchError(criteria));
   return (
     <CatalogueLayout>
       <QuoteHold key={quote.quoteId} quote={quote} providerName={providerName} roomName={roomName} roomPath={links.roomPath}
