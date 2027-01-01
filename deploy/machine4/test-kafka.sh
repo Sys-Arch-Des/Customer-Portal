@@ -24,11 +24,17 @@ cases=(
   pp:rs.cp.customer.request cp:rs.cp.customer.response
   pp:rs.cp.payment.command.request cp:rs.pp.payment.command.response cp:rs.pp.payment.command.result
 )
-for entry in "${cases[@]}"; do
-  "${broker[@]}" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
-    --command-config /dev/shm/admin.properties --create --topic "${entry#*:}"
-done
-
+check_shared_topics() {
+  local actual expected
+  actual=$("${broker[@]}" /opt/kafka/bin/kafka-topics.sh --bootstrap-server 127.0.0.1:9092 \
+    --command-config /dev/shm/admin.properties --list --exclude-internal | LC_ALL=C sort)
+  expected=$(printf '%s\n' "${cases[@]#*:}" | LC_ALL=C sort)
+  diff -u <(echo "$expected") <(echo "$actual")
+}
+check_shared_topics
+"${broker[@]}" bash /machine4/provision.sh --topics-only </dev/null
+check_shared_topics
+echo 'PASS: fresh install and topic-only repair have exactly the 16 contract topics'
 # CP-internal event topics (M2-30); running the script twice must be harmless.
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null

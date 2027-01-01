@@ -100,7 +100,15 @@ admin acls --list
 admin acls --list
 ```
 
-Use `admin topics --create --if-not-exists --topic <approved-topic>` for each agreed topic.
+The full script also creates all 16 shared topics, including both directions of
+`rs.cp.rating` (CP-02/03) and `rs.cp.event.favorite` (PP-07a). New shared topics use one partition,
+one replica and the broker retention defaults. Existing topics keep their settings and data.
+
+On a secured broker with the contract ACLs already in place, run
+`docker compose exec -T kafka bash /machine4/provision.sh --topics-only` from `/opt/machine4`.
+This creates only missing shared topics and leaves credentials, ACLs and internal topics unchanged.
+Verify the list with `admin topics --list` and the permissions with `admin acls --list`.
+
 CP's internal topics (`rs.cp.payment.events`, `rs.cp.booking.events`, `rs.cp.rating.events`, `rs.cp.identity.events`,
 `rs.cp.membership.events` and `rs.cp.payment.checkout.request` / `.response`) are created and granted to CP
 only by `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh`, which is safe to run again.

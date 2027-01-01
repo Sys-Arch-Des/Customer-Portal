@@ -4,6 +4,36 @@ set -euo pipefail
 umask 077
 cd /opt/kafka/bin
 admin=(--bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties)
+# Contract §3. Keep the topic inventory and directional ACLs together.
+pp_to_cp=(
+  rs.pp.search.response rs.pp.rooms.response rs.pp.booking.response rs.pp.booking.outcome
+  rs.cp.event.favorite.response rs.cp.rating.request rs.cp.customer.request rs.cp.payment.command.request
+)
+cp_to_pp=(
+  rs.pp.search.request rs.pp.rooms.request rs.pp.booking.request rs.cp.event.favorite.request
+  rs.cp.rating.response rs.cp.customer.response rs.pp.payment.command.response rs.pp.payment.command.result
+)
+
+ensure_topics() {
+  local existing topic
+  existing=$(./kafka-topics.sh "${admin[@]}" --list)
+  for topic in "${pp_to_cp[@]}" "${cp_to_pp[@]}"; do
+    if ! grep -Fxq -- "$topic" <<< "$existing"; then
+      ./kafka-topics.sh "${admin[@]}" --create --if-not-exists --topic "$topic" \
+        --partitions 1 --replication-factor 1
+    fi
+  done
+}
+
+# Existing broker with credentials and ACLs already configured.
+if [[ $# == 1 && $1 == --topics-only ]]; then
+  ensure_topics
+  exit 0
+elif [[ $# != 0 ]]; then
+  echo 'Usage: provision.sh [--topics-only]' >&2
+  exit 2
+fi
+
 IFS= read -r cp
 IFS= read -r pp
 if [[ ! $cp =~ ^[a-f0-9]{64}$ || ! $pp =~ ^[a-f0-9]{64}$ || $cp == "$pp" ]]; then
@@ -25,18 +55,16 @@ for team in cp pp; do
     --operation Read --group "rs.$team." --resource-pattern-type prefixed
 done
 
-# Contract §3 names the operation owner. Grant each direction once, by sender.
 grant_direction() {
-  local sender=$1 receiver=$2
+  local sender=$1 receiver=$2 topic
+  local -a flags=()
   shift 2
-  ./kafka-acls.sh "${admin[@]}" --add --allow-principal "User:$sender" --operation Write "$@"
-  ./kafka-acls.sh "${admin[@]}" --add --allow-principal "User:$receiver" --operation Read "$@"
+  for topic in "$@"; do
+    flags+=(--topic "$topic")
+  done
+  ./kafka-acls.sh "${admin[@]}" --add --allow-principal "User:$sender" --operation Write "${flags[@]}"
+  ./kafka-acls.sh "${admin[@]}" --add --allow-principal "User:$receiver" --operation Read "${flags[@]}"
 }
-grant_direction pp cp \
-  --topic rs.pp.search.response --topic rs.pp.rooms.response --topic rs.pp.booking.response \
-  --topic rs.pp.booking.outcome --topic rs.cp.event.favorite.response --topic rs.cp.rating.request \
-  --topic rs.cp.customer.request --topic rs.cp.payment.command.request
-grant_direction cp pp \
-  --topic rs.pp.search.request --topic rs.pp.rooms.request --topic rs.pp.booking.request \
-  --topic rs.cp.event.favorite.request --topic rs.cp.rating.response --topic rs.cp.customer.response \
-  --topic rs.pp.payment.command.response --topic rs.pp.payment.command.result
+grant_direction pp cp "${pp_to_cp[@]}"
+grant_direction cp pp "${cp_to_pp[@]}"
+ensure_topics
