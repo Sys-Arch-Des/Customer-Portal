@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param submission  PP-04 and PP-06b sending, resending and reconciliation (M2-30)
  * @param compensation the one refund after a definitive PP-04 rejection (M2-30)
  * @param identity    where Booking reads the customer's current email for PP-04
+ * @param cancellation PP-05 resend policy for customer cancellations (M2-40)
  */
 @ConfigurationProperties("cp.booking")
 public record BookingProperties(
@@ -26,7 +27,8 @@ public record BookingProperties(
         @DefaultValue("24h") Duration idempotencyRetention,
         @DefaultValue Submission submission,
         @DefaultValue Compensation compensation,
-        @DefaultValue Identity identity) {
+        @DefaultValue Identity identity,
+        @DefaultValue Cancellation cancellation) {
 
     /**
      * @param baseUrl      Payment Service base URL; {@code http://payment-service} resolves through Eureka
@@ -81,5 +83,17 @@ public record BookingProperties(
     public record Identity(
             @DefaultValue("http://identity-service") URI baseUrl,
             @DefaultValue("true") boolean loadBalanced) {
+    }
+
+    /**
+     * A PP-05 is sent once and resent with the same correlationId, payload and {@code cancellationId}: D1's
+     * {@code maxAttempts} sends {@code resendAfter} apart, then later rounds with a doubling wait from
+     * {@code backoff} up to {@code maxBackoff} until PP answers. The request is never given up or replaced.
+     */
+    public record Cancellation(
+            @DefaultValue("5s") Duration resendAfter,
+            @DefaultValue("4") int maxAttempts,
+            @DefaultValue("30s") Duration backoff,
+            @DefaultValue("10m") Duration maxBackoff) {
     }
 }

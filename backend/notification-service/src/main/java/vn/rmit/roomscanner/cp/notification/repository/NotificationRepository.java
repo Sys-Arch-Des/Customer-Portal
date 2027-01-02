@@ -1,6 +1,6 @@
 package vn.rmit.roomscanner.cp.notification.repository;
 
-import java.util.Map;
+import java.sql.Types;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -27,9 +27,9 @@ public class NotificationRepository {
         UUID id = UUID.randomUUID();
         int written = db.sql("""
                 INSERT INTO notification (notification_id, customer_id, template_code, channel, source_type, source_id,
-                                          payload, dedup_key, status, next_attempt_at, sent_at)
+                                          payload, details, dedup_key, status, next_attempt_at, sent_at)
                 SELECT :id, :customerId, t.template_code, t.channel, :sourceType, :sourceId,
-                       CAST(:payload AS jsonb), :dedupKey,
+                       CAST(:payload AS jsonb), CAST(:details AS jsonb), :dedupKey,
                        CASE WHEN t.channel = 'EMAIL' THEN 'PENDING' ELSE 'SENT' END,
                        CASE WHEN t.channel = 'EMAIL' THEN now() END,
                        CASE WHEN t.channel = 'IN_APP' THEN now() END
@@ -42,6 +42,8 @@ public class NotificationRepository {
                 .param("sourceType", notification.sourceType().name())
                 .param("sourceId", notification.sourceId())
                 .param("payload", toJson(notification.values()))
+                .param("details", notification.details() == null ? null : toJson(notification.details()),
+                        Types.VARCHAR)
                 .param("dedupKey", notification.dedupKey())
                 .param("template", notification.template().name())
                 .update();
@@ -56,7 +58,7 @@ public class NotificationRepository {
                 """).param("bookingId", bookingId).update();
     }
 
-    private String toJson(Map<String, String> values) {
+    private String toJson(Object values) {
         try {
             return json.writeValueAsString(values);
         } catch (JsonProcessingException e) {

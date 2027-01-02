@@ -42,6 +42,11 @@ export function setTokenProvider(provider: TokenProvider) {
   tokenProvider = provider;
 }
 
+/** Read the current in-memory JWE at STOMP connect time, including on reconnect. */
+export function currentAccessToken() {
+  return tokenProvider();
+}
+
 export interface HttpRequestOptions {
   body?: unknown;
   headers?: Record<string, string>;

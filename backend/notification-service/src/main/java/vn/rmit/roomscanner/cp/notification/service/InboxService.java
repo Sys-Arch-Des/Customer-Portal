@@ -9,6 +9,7 @@ import org.springframework.stereotype.Service;
 
 import vn.rmit.roomscanner.cp.notification.domain.InboxCursor;
 import vn.rmit.roomscanner.cp.notification.domain.NotificationException;
+import vn.rmit.roomscanner.cp.notification.dto.EventSuggestions;
 import vn.rmit.roomscanner.cp.notification.dto.Inbox;
 import vn.rmit.roomscanner.cp.notification.repository.InboxRepository;
 import vn.rmit.roomscanner.cp.notification.repository.InboxRepository.Entry;
@@ -57,8 +58,10 @@ public class InboxService {
     }
 
     private static Inbox.Item item(Entry entry) {
+        EventSuggestions extra = entry.suggestions();
         return new Inbox.Item(entry.id(), entry.templateCode(), entry.sourceType(), entry.sourceId(),
                 TemplateText.render(entry.titleTemplate(), entry.values()),
-                TemplateText.render(entry.messageTemplate(), entry.values()), entry.read(), entry.createdAt());
+                TemplateText.render(entry.messageTemplate(), entry.values()), entry.read(), entry.createdAt(),
+                extra.eventId(), extra.favoriteId(), extra.event(), extra.suggestedProviders(), extra.searchLink());
     }
 }

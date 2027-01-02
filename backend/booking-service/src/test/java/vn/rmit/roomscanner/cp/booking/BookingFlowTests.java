@@ -2,6 +2,7 @@ package vn.rmit.roomscanner.cp.booking;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import java.io.IOException;
@@ -45,6 +46,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -67,6 +69,10 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
  * A Kafka container stands in for Machine 4 and a listener plays PP Booking. A local HTTP server plays the
  * Payment Service endpoint that M2-19 provides.
  */
+// Closes this class's context with its containers. A cached context would keep polling and consuming in group
+// rs.cp.booking, and a later class's container can get the same host port, so it would take that class's messages.
+@org.springframework.test.annotation.DirtiesContext(classMode =
+        org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Testcontainers
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
@@ -339,6 +345,17 @@ class BookingFlowTests {
         assertThat(checkout.path("checkoutUrl").asText()).startsWith("https://www.sandbox.paypal.com/");
 
         String orderId = checkout.path("orderId").asText();
+        String path = "/api/v1/bookings/" + orderId;
+        JsonNode detail = data(perform(get(path).headers(as(customer))));
+        assertThat(detail.path("orderStatus").asText()).isEqualTo("PAYMENT_PENDING");
+        assertThat(detail.path("paymentId")).isEqualTo(checkout.path("cpPaymentId"));
+        assertThat(detail.hasNonNull("reservationStatus")).isFalse();
+        assertThat(detail.hasNonNull("cancellationStatus")).isFalse();
+        assertThat(detail.hasNonNull("refusalCode")).isFalse();
+        assertThat(detail.hasNonNull("customerReturnStatus")).isFalse();
+        assertThat(detail.has("customerId")).isFalse();
+        assertThat(perform(get(path).headers(as(UUID.randomUUID().toString()))).getStatus()).isEqualTo(404);
+        assertThat(perform(get(path)).getStatus()).isEqualTo(401);
         JsonNode payment = PAYMENT.requests.getFirst();
         assertThat(payment.path("orderId").asText()).isEqualTo(orderId);
         assertThat(payment.path("customerId").asText()).isEqualTo(customer);
@@ -346,6 +363,10 @@ class BookingFlowTests {
         assertThat(payment.path("amount").toString()).isEqualTo("{\"amount\":4500,\"currency\":\"USD\"}");
         assertThat(payment.path("purpose").asText()).isEqualTo("BOOKING");
         assertThat(payment.path("payBy").asText()).isEqualTo(quote.path("expiresAt").asText());
+        // M2-41: the stay facts Payment needs to choose escrow, fixed per order.
+        assertThat(payment.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(payment.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(payment.path("checkIn").asText()).isEqualTo("2027-01-18");
         assertThat(jdbc.queryForMap("SELECT status, fulfilment_route, platform_code, payment_id::text AS payment "
                 + "FROM booking_order WHERE booking_id = ?::uuid", orderId)).containsEntry("status", "PAYMENT_PENDING")
                 .containsEntry("fulfilment_route", "SQUAD_PP").containsEntry("platform_code", "platform-14")
@@ -369,6 +390,47 @@ class BookingFlowTests {
         assertThat(code(secondKey)).isEqualTo("QUOTE_ALREADY_ORDERED");
         assertThat(jdbc.queryForObject("SELECT count(*) FROM booking_order WHERE pp_quote_id = ?", Integer.class,
                 quote.path("quoteId").asText())).isEqualTo(1);
+    }
+
+    @Test
+    @Transactional
+    void orderDetailsReadTheLatestCancellationAndItsRefusalTogether() throws Exception {
+        // Model the M2-40 columns on this connection only, even before its migration lands.
+        UUID customer = UUID.randomUUID();
+        UUID order = UUID.randomUUID();
+        jdbc.execute("CREATE TEMP TABLE booking_order ON COMMIT DROP AS SELECT * FROM public.booking_order WITH NO DATA");
+        jdbc.execute("ALTER TABLE pg_temp.booking_order ADD COLUMN IF NOT EXISTS return_payout_status text");
+        jdbc.execute("""
+                CREATE TEMP TABLE booking_cancellation (
+                    cancellation_id uuid DEFAULT gen_random_uuid(), order_id uuid, customer_id uuid,
+                    status text, refusal_code text, created_at timestamptz
+                ) ON COMMIT DROP
+                """);
+        jdbc.update("""
+                INSERT INTO booking_order (booking_id, customer_id, status, room_quantity, adult_count, child_count,
+                    pp_reservation_status, return_payout_status)
+                VALUES (?, ?, 'BOOKING_ACCEPTED', 1, 2, 0, 'APPROVED', 'NOT_REQUIRED')
+                """, order, customer);
+        jdbc.update("""
+                INSERT INTO booking_cancellation (order_id, customer_id, status, refusal_code, created_at)
+                VALUES (?, ?, 'REFUSED', 'BOOKING_NOT_FOUND', now() - interval '1 day'),
+                       (?, ?, 'REQUESTED', null, now())
+                """, order, customer, order, customer);
+        String path = "/api/v1/bookings/" + order;
+        JsonNode pending = data(perform(get(path).headers(as(customer.toString()))));
+        assertThat(pending.path("cancellationStatus").asText()).isEqualTo("REQUESTED");
+        assertThat(pending.hasNonNull("refusalCode")).isFalse();
+
+        jdbc.update("""
+                UPDATE booking_cancellation SET status = 'REFUSED', refusal_code = 'BOOKING_NOT_CANCELLABLE'
+                WHERE order_id = ? AND status = 'REQUESTED'
+                """, order);
+        JsonNode refused = data(perform(get(path).headers(as(customer.toString()))));
+        assertThat(refused.path("cancellationStatus").asText()).isEqualTo("REFUSED");
+        assertThat(refused.path("refusalCode").asText()).isEqualTo("BOOKING_NOT_CANCELLABLE");
+        assertThat(refused.path("reservationStatus").asText()).isEqualTo("APPROVED");
+        assertThat(refused.path("customerReturnStatus").asText()).isEqualTo("NOT_REQUIRED");
+        assertThat(perform(get(path).headers(as(UUID.randomUUID().toString()))).getStatus()).isEqualTo(404);
     }
 
     @Test
@@ -510,6 +572,9 @@ class BookingFlowTests {
         assertThat(body.path("expiresAt").asText()).isEqualTo(quote.path("expiresAt").asText());
         assertThat(body.path("totalAmount")).isEqualTo(quote.path("totalAmount"));
         assertThat(body.path("paymentProvider").asText()).isEqualTo("PAYPAL");
+        assertThat(body.path("platformCode").asText()).isEqualTo("platform-14");
+        assertThat(body.path("providerId").asText()).isEqualTo("p-1");
+        assertThat(body.path("checkIn").asText()).isEqualTo("2027-01-18");
 
         assertThat(perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .get("/internal/v1/booking-orders/" + orderId).param("customerId", UUID.randomUUID().toString()))
