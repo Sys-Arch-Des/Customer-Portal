@@ -58,9 +58,12 @@ public class QuoteService {
     private final Clock clock;
     private final BookingProperties properties;
 
+    private final PmsBooking pms;
+
     public QuoteService(RequestReplyClient client, QuoteRepository quotes, PartnerRequestRepository partnerRequests,
                         TransactionTemplate transaction, EnvelopeCodec codec, BookingProperties properties,
-                        Clock clock) {
+                        Clock clock, PmsBooking pms) {
+        this.pms = pms;
         this.clock = clock;
         this.client = client;
         this.quotes = quotes;
@@ -90,6 +93,9 @@ public class QuoteService {
     public CompletableFuture<Quote> requestQuote(UUID customer, QuoteRequest body) {
         Stay stay = validate(body, clock);
         UUID quoteRequestId = body.quoteRequestId() == null ? UUID.randomUUID() : body.quoteRequestId();
+        if (body.platformId() != null) {
+            return pms.quote(customer, quoteRequestId, body.platformId(), stay);
+        }
         Prepared prepared = transaction.execute(status -> prepare(customer, quoteRequestId, stay));
         if (prepared.known() != null) {
             return CompletableFuture.completedFuture(prepared.known());
@@ -126,12 +132,14 @@ public class QuoteService {
             throw BookingException.unprocessable("checkIn", "Choose a check-in date from today onwards.");
         }
         if (StayDates.tooLong(body.checkIn(), body.checkOut())) {
+            if (body.platformId() != null) throw PmsBooking.refusal("RULE_MAX_NIGHTS");
             throw BookingException.unprocessable("checkOut", "A stay can be at most 30 nights.");
         }
         int quantity = count(body.quantity(), "quantity", 1, "Choose at least one room.");
         int adults = count(body.adults(), "adults", 1, "Choose at least one adult.");
         int children = body.children() == null ? 0 : count(body.children(), "children", 0, "Children can't be negative.");
         if (quantity > adults + children) {
+            if (body.platformId() != null) throw PmsBooking.refusal("RULE_QUANTITY_EXCEEDS_GUESTS");
             throw new BookingException(HttpStatus.UNPROCESSABLE_ENTITY, "QUANTITY_EXCEEDS_GUESTS",
                     "Select no more rooms than the total number of guests.",
                     java.util.List.of(new BookingException.FieldError("quantity",

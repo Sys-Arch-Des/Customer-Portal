@@ -1,0 +1,21 @@
+# Merge last, after the CP machine overrides. No changes to the Machine 4 Spring Kafka client.
+x-pms-client: &pms-client
+  environment:
+    JAVA_TOOL_OPTIONS: "-Dcp.pms.client-file=/run/pms/platform-14.properties"
+  volumes:
+    - type: bind
+      source: ${PMS_JOINT_DIR:?set PMS_JOINT_DIR to the private Joint bundle}/platform-14.properties
+      target: /run/pms/platform-14.properties
+      read_only: true
+      bind:
+        create_host_path: false
+    - type: bind
+      source: ${PMS_JOINT_DIR:?set PMS_JOINT_DIR to the private Joint bundle}/ca.crt
+      target: /run/pms/ca.crt
+      read_only: true
+      bind:
+        create_host_path: false
+
+services:
+  search-catalogue-service: *pms-client
+  booking-service: *pms-client

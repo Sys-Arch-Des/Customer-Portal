@@ -1,4 +1,4 @@
-# Booking core (M2-20, M2-30, M2-40, M2-41)
+# Booking core (M2-20, M2-30, M2-40, M2-41, M2-43)
 
 The Gateway forwards these routes to Booking on port 8005. All of them need a signed-in customer: Booking trusts
 the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-18). Keep port 8005 private.
@@ -13,6 +13,113 @@ the verified `X-User-Id` and `X-User-Role` headers that the Gateway injects (M2-
 | POST `/bookings/{bookingId}/cancellation` | HTTP-22, PP-05 | Ask PP to cancel an accepted booking (PP's `bookingId`). Needs `Idempotency-Key`. `202` with `cancellationStatus: REQUESTED` (M2-40). |
 | GET `/internal/v1/booking-orders/{orderId}/binding?bookingId=` | PP-09 binding (Payment only, M2-40) | The accepted booking a PP-09 must match. `404 BINDING_NOT_FOUND` otherwise. Not routed by the Gateway. |
 | GET `/internal/v1/booking-orders/{orderId}?customerId=` | HTTP-30 (Payment only, M2-31) | The order's `quoteId`, `status`, `closed`, quote `holdStatus` and `expiresAt`, `totalAmount` and `paymentProvider`, so Payment can start a new attempt; since M2-41 also `platformCode`, `providerId` and `checkIn` (additive). `404 ORDER_NOT_FOUND` for another customer. Not routed by the Gateway. |
+
+## Shared PMS bookings (M2-43)
+
+[Signed PMS v0.3.3](https://github.com/Sys-Arch-Des/Customer-Portal/blob/b7a4acfd0f4ff9a6744277dbc5389f877c7cf025/docs/contracts/RoomScanner-Shared-PMS-Contract-v0.3.3-signed.pdf)
+§§4–7 govern these bookings. The wire version is `1.0`.
+
+### HTTP-18 and booking identifiers
+
+Omit `platformId` for a Team 13 room. The existing PP-08, PP-04, PP-06b, PP-10 and PP-05 routes
+stay on Machine 4. For a Joint room, copy `room.platformId` and `room.entityId` from HTTP-17 into
+`platformId` and `roomId` on the quote request. Only `platform-sq1-pp` and `platform-sq5-pp` are supported.
+
+```json
+{
+  "quoteRequestId": "5fae851e-52a0-479c-8456-55903b30ffc7",
+  "platformId": "platform-sq1-pp",
+  "roomId": "example-room",
+  "checkIn": "2027-01-10",
+  "checkOut": "2027-01-12",
+  "quantity": 1,
+  "adults": 2,
+  "children": 0
+}
+```
+
+A rule refusal returns HTTP 422 with `error.code=BOOKING_RULE_VIOLATED`. The field error for
+`ruleCode` contains the provider rule, such as `MIN_NIGHTS`. No hold or order is created.
+Retry an uncertain quote with the same request ID and selection. A changed platform or selection
+requires a fresh ID. Treat returned quote and reservation IDs as opaque CP references, including
+on HTTP-19, HTTP-22 and HTTP-31. CP keeps the original PP references scoped by platform.
+
+### Deployment and routing
+
+Use the [Joint Compose override and read-only smoke check](../../infra/pms/README.md) on both backend hosts.
+
+1. Run the [FX preflight from #169](https://github.com/Sys-Arch-Des/Customer-Portal/pull/169) before
+   applying Payment V9. Apply Payment V10 (PMS cancellation) before Booking V7–V8 via Flyway.
+   The internal refund endpoint accepts `PMS_CANCELLATION` for full refunds. The existing unique
+   payment and PSP capture keys remain. If a disposable test database already ran the old PMS V9,
+   use a fresh test database. Stop and investigate any shared history mismatch before deploying.
+   Drain older Booking writers before V8. V8 backfills each reserved payment's reason from its
+   linked requests and requires a reason on new reservations. Conflicting or missing reasons
+   must be investigated if migration fails.
+2. Mount the Joint CP client file and CA read-only outside Git on Search and Booking. Set
+   `-Dcp.pms.client-file=/run/pms/platform-14.properties` on both services. Use `machine5:9096` with
+   SASL_SSL, SCRAM-SHA-512 and hostname verification. A relative truststore path resolves next to
+   the client file. Use a separate environment for fixtures. Never share a booking database across
+   brokers. Without the option, partner quotes return 503 and local bookings remain available.
+3. Booking replicas use group `platform-14.booking`. On `rs.pms.in.platform-14.*`, Booking writes
+   requests and refund result events and reads replies. On `rs.pms.out.platform-14.*`, it reads
+   PP refund requests and outcome events and writes refund acknowledgements. The Search consumer
+   remains independent. No new topics are needed.
+4. Confirm the platform grants and test T05–T10, T14 and T16 with the partner using sandbox money.
+   Record IDs, versions and redacted results on #67. A local test run does not establish Joint acceptance.
+
+### Recovery
+
+Booking pins the route at quote time. A verified pay-now winner queues create with the stored
+quote, even if a grant subsequently changes. Requests get eight seconds per attempt, three attempts
+per correlation. A missing create decision starts lookup. An unknown decision stays unresolved.
+Late cancellation and release replies can still settle the original call after retries stop.
+Check the operator log for outstanding calls. An accepted snapshot supersedes an outstanding create
+or lookup. Only a higher reservation version changes the stored state.
+
+A definitive paid rejection starts compensation once. For `CAPTURE_ALREADY_USED`, investigate the
+order and original PSP capture manually. Do not resubmit, issue a refund or change another reservation.
+Compare Payment and the provider decision and record the resolution before taking financial action.
+
+A cancellation refund must match the pinned provider, booking, owner, payment and full USD amount.
+If the request arrives first, the reservation waits for the matching cancellation outcome. Payment
+receives one stable operation key per winner. Each linked PP operation gets its own acknowledgement
+and final result, with the same PSP reference. A pending or uncertain payment is retried under the
+same key. Keep message and routing records for at least 14 days and while unsettled.
+
+### Reconcile a conflicting PMS cancellation
+
+An already known mismatch gets `PAYMENT_MISMATCH` before any reservation. If a newer snapshot
+contradicts an acknowledged request, the worker or next valid alias records
+`UNKNOWN_REQUIRES_RECONCILIATION` with `PAYMENT_MISMATCH`, logs the order and payment IDs
+and stops retries. Replays and corrected IDs see that open state. No final result is emitted yet.
+
+1. Match the alert to the order, PP, winning payment and linked IDs. Confirm the latest snapshot
+   and cancellation reason with the PP. Check Payment and the original PSP capture for any
+   completed or uncertain refund. Keep the hold while evidence is missing or contradictory.
+2. Have the PP submit the corrected request with a new operation ID if necessary. Preserve all
+   original requests. Never delete a reservation or generate a new payment key.
+3. After verification, the database operator can use the following in Booking with bound parameters.
+   Use the payment UUID, latest reservation version, linked operation ID matching the cancellation
+   and a non-sensitive incident reference. There is no customer-facing override.
+
+```sql
+SELECT resume_pms_refund(:payment_id, :snapshot_version, :operation_id, :incident_ref);
+```
+
+A false result leaves the reservation unchanged. A true result resumes the same payment under
+its original key. Verify one final result per linked ID with the same PSP reference. The function
+is restricted to its owner and explicitly authorized operators. A completed stay without a
+matching cancellation requires correction at the source before resumption.
+
+### Request validation
+
+A routable PMS refund request with an invalid envelope, including an unsupported major version,
+gets a non-retryable `VALIDATION_ERROR` on the response topic with the same Kafka key, correlation
+and attempt. This never reserves a refund. Invalid events and replies receive no response.
+
+Run `mvn -pl booking-service,payment-service -am -Dtest=PmsBookingTests,CaptureModePolicyTests,PaymentFlowTests -Dsurefire.failIfNoSpecifiedTests=false test`
+from `backend` with Docker running. Tests use disposable PostgreSQL and Kafka and a payment stub.
 
 ## HTTP-20 List own bookings
 

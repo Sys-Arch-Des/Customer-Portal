@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { criteriaQuery, readCriteria, searchError, validStay, type Criteria } from '../modules/search/criteria';
-import { useRoomDetail } from '../modules/search/hooks/useCatalogue';
+import { bookablePartner, criteriaQuery, readCriteria, searchError, validStay, type Criteria } from '../modules/search/criteria';
+import { usePartnerRoom, useRoomDetail } from '../modules/search/hooks/useCatalogue';
 import { CatalogueLayout, Problem } from '../modules/search/ui/CatalogueLayout';
 import type { Quote } from '../modules/bookings/services/bookingService';
 import { StayDetails } from '../modules/bookings/ui/StayDetails';
@@ -48,16 +48,37 @@ export function StayDetailsPage() {
   const { search, state } = useLocation();
   const criteria = useMemo(() => readCriteria(new URLSearchParams(search)), [search]);
   // Partner IDs are scoped to their PP. A bookmarked link must never quote a same-ID local room.
-  if (new URLSearchParams(search).has('platformId')) {
-    return <CatalogueLayout><p role="alert">Partner bookings are not available yet.{' '}
-      <Link to={'/rooms/' + encodeURIComponent(roomId) + search}>Back to room</Link>
-    </p></CatalogueLayout>;
+  const sources = new URLSearchParams(search).getAll('platformId');
+  if (sources.length > 1 || (sources.length === 1 && !bookablePartner(sources[0]))) {
+    return <CatalogueLayout><p role="alert">This room source is unavailable. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
   }
   // Check the dates before mounting the room, so a past or over-long stay never calls HTTP-17.
   if (!validStay(criteria)) {
     return <CatalogueLayout><p role="alert">Choose your stay dates first. <Link to="/search">Find a stay</Link></p></CatalogueLayout>;
   }
+  if (sources.length) return <PartnerStay key={search + roomId} roomId={roomId} platformId={sources[0]} criteria={criteria} />;
   return <StayDetailsRoom roomId={roomId} criteria={criteria} knownName={state?.providerName} />;
+}
+
+function PartnerStay({ roomId, platformId, criteria }: { roomId: string; platformId: string; criteria: Criteria }) {
+  const navigate = useNavigate();
+  const { data: room, error, retry } = usePartnerRoom(roomId, platformId, criteria);
+  const searchQuery = criteriaQuery(criteria).toString();
+  const query = searchQuery + '&platformId=' + platformId;
+  const roomPath = '/rooms/' + encodeURIComponent(roomId) + '?' + query;
+  return <CatalogueLayout>
+    <Link className="stay-back" to={roomPath}>← Back to room</Link>
+    {!room
+      ? error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>
+      : <StayDetails room={{ roomId, platformId, name: room.roomName, providerName: room.providerName,
+          pricePerNight: room.priceHintPerNight }}
+        stay={{ checkIn: criteria.checkIn, checkOut: criteria.checkOut }}
+        initial={{ rooms: criteria.rooms, adults: criteria.adults, children: criteria.children }}
+        roomPath={roomPath} providerPath={null} searchPath={'/search?' + searchQuery}
+        onQuoted={quote => navigate('/booking-quotes/' + encodeURIComponent(quote.quoteId), {
+          state: { quote, providerName: room.providerName, roomName: room.roomName, query, providerId: quote.providerId },
+        })} />}
+  </CatalogueLayout>;
 }
 
 function StayDetailsRoom({ roomId, criteria, knownName }: { roomId: string; criteria: Criteria; knownName?: string }) {

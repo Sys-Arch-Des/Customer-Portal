@@ -8,6 +8,7 @@ export interface QuoteInput {
   /** Reuse the same ID to retry a request whose outcome was not confirmed (HTTP-18). */
   quoteRequestId: string;
   roomId: string;
+  platformId?: string;
   checkIn: string;
   checkOut: string;
   quantity: number;

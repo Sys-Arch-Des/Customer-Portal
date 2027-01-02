@@ -36,11 +36,15 @@ public class PaymentRefunds {
     }
 
     public RefundOutcome refund(UUID paymentId, String operationId, UUID orderId, Money amount) {
+        return refund(paymentId, operationId, orderId, amount, "BOOKING_REJECTED");
+    }
+
+    RefundOutcome refund(UUID paymentId, String operationId, UUID orderId, Money amount, String reason) {
         JsonNode reply;
         try {
             reply = payments.post().uri("/internal/v1/booking-payments/{paymentId}/refunds", paymentId)
                     .contentType(MediaType.APPLICATION_JSON)
-                    .body(new RefundRequest(operationId, orderId, amount, "BOOKING_REJECTED"))
+                    .body(new RefundRequest(operationId, orderId, amount, reason))
                     .retrieve().body(JsonNode.class);
         } catch (RestClientResponseException response) {
             if (response.getStatusCode().is5xxServerError()) {

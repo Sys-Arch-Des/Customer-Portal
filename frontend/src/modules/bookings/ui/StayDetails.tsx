@@ -7,9 +7,10 @@ import { Converted } from '../../payments/ui/Converted';
 
 export interface BookableRoom {
   roomId: string;
+  platformId?: string;
   name: string;
   providerName: string;
-  pricePerNight: Money;
+  pricePerNight: Money | null;
 }
 
 interface StayDetailsProps {
@@ -25,7 +26,7 @@ interface StayDetailsProps {
 /** "Select rooms and guests" (stay-details), its guest-count error and the unavailable room (Figma M2-09). */
 export function StayDetails({ room, stay, initial, roomPath, providerPath, searchPath, onQuoted }: StayDetailsProps) {
   const { selection, change, submit, submitting, problem } = useStayDetails(
-    { roomId: room.roomId, ...stay }, initial, onQuoted);
+    { roomId: room.roomId, platformId: room.platformId, ...stay }, initial, onQuoted);
   const roomsField = useRef<HTMLSelectElement | null>(null);
   const guestError = problem?.kind === 'guests';
 
@@ -51,7 +52,7 @@ export function StayDetails({ room, stay, initial, roomPath, providerPath, searc
     void submit();
   }
 
-  const estimate = { amount: room.pricePerNight.amount * nights(stay.checkIn, stay.checkOut) * selection.rooms,
+  const estimate = room.pricePerNight && { amount: room.pricePerNight.amount * nights(stay.checkIn, stay.checkOut) * selection.rooms,
     currency: room.pricePerNight.currency };
 
   return (
@@ -91,7 +92,7 @@ export function StayDetails({ room, stay, initial, roomPath, providerPath, searc
               ['Property', room.providerName],
               ['Room', room.name + ' · ' + party(selection.adults, selection.children)],
               ['Dates', stayDates(stay.checkIn, stay.checkOut)],
-              ['Estimated total', <>{money(estimate)}<Converted value={estimate} /></>],
+              ['Estimated total', estimate ? <>{money(estimate)}<Converted value={estimate} /></> : 'Available with quote'],
             ]} />
           </aside>
         )}

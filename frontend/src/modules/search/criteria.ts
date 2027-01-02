@@ -115,3 +115,7 @@ export function searchError(criteria: Criteria) {
   if (rooms > adults + children) return 'Choose no more rooms than guests.';
   return '';
 }
+
+export function bookablePartner(platformId: string) {
+  return platformId === 'platform-sq1-pp' || platformId === 'platform-sq5-pp';
+}

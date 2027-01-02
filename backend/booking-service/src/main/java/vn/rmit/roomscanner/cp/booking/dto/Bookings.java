@@ -21,7 +21,11 @@ public final class Bookings {
      * outcome was not confirmed; omit it to start a new quote.
      */
     public record QuoteRequest(UUID quoteRequestId, String roomId, LocalDate checkIn, LocalDate checkOut,
-                               Integer quantity, Integer adults, Integer children) {
+                               Integer quantity, Integer adults, Integer children, String platformId) {
+        public QuoteRequest(UUID id, String room, LocalDate in, LocalDate out, Integer rooms, Integer adults,
+                            Integer children) {
+            this(id, room, in, out, rooms, adults, children, null);
+        }
     }
 
     public record Quote(String quoteId, UUID quoteRequestId, String roomId, String providerId, LocalDate checkIn,

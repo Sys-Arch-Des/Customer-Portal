@@ -82,10 +82,26 @@ async function requestQuote() {
   await act(async () => document.querySelector<HTMLFormElement>('.bk-form')!.requestSubmit());
 }
 
-it('never opens a local quote for a partner room with the same ID', async () => {
-  await open('/rooms/r-1/book?' + query + '&platformId=platform-sq1-pp');
-  expect(text()).toContain('Partner bookings are not available yet');
-  expect(byText('a', 'Back to room')?.getAttribute('href')).toBe('/rooms/r-1?' + query + '&platformId=platform-sq1-pp');
+it.each(['platform-sq1-pp', 'platform-sq5-pp'])('keeps %s on the quote and shows a rule without an order', async platformId => {
+  routes['GET /api/v1/rooms/r-1'] = () => result({ room: { platformId, entityId: 'r-1' },
+    roomName: 'Suite', roomType: 'DOUBLE_BED', providerName: 'Partner', priceHintPerNight: null, availableQuantity: 2, capacity: 2 });
+  routes['POST /api/v1/booking-quotes'] = () => Response.json({ error: {
+    code: 'BOOKING_RULE_VIOLATED', message: 'Invalid stay', fieldErrors: [{ field: 'ruleCode', message: 'MIN_NIGHTS' }],
+  } }, { status: 422 });
+  await open('/rooms/r-1?' + query + '&platformId=' + platformId);
+  await click(byText('a', 'Select rooms and guests'));
+  await requestQuote();
+  for (const [input] of calls('GET', '/api/v1/rooms/r-1')) {
+    expect(new URL(String(input), 'https://test.invalid').searchParams.get('platformId')).toBe(platformId);
+  }
+  expect(JSON.parse(String(calls('POST', '/api/v1/booking-quotes')[0][1]!.body))).toMatchObject({ platformId, roomId: 'r-1' });
+  expect(text()).toContain('minimum number of nights');
+  expect(calls('POST', '/api/v1/bookings')).toHaveLength(0);
+});
+
+it('never falls back to a same-ID local room for an unknown partner', async () => {
+  await open('/rooms/r-1/book?' + query + '&platformId=unknown');
+  expect(text()).toContain('room source is unavailable');
   expect(calls('GET', '/api/v1/rooms/r-1')).toHaveLength(0);
   expect(document.querySelector('.bk-form')).toBeNull();
 });
@@ -312,6 +328,14 @@ function liveView() {
   routes['GET /api/v1/payments/pay-1'] = () => result(payment);
   return { push: () => act(async () => push()), stop };
 }
+
+it('warns against a second payment when a disputed capture requires review', async () => {
+  liveView();
+  routes['GET /api/v1/bookings/o-1'] = () => result({ ...order, orderStatus: 'BOOKING_REJECTED', reservationStatus: null });
+  await open('/bookings/o-1');
+  expect(text()).toContain('Do not pay again');
+  expect(text()).not.toContain('Your payment was refunded');
+});
 
 it('groups every page by the server decision and updates after a notification', async () => {
   const live = liveView();

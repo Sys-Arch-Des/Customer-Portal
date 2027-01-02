@@ -41,6 +41,16 @@ class CaptureModePolicyTests {
     }
 
     @Test
+    void sharedProvidersArePayNowEvenWithAnActivePayee() {
+        for (String platform : List.of("platform-sq1-pp", "platform-sq5-pp")) {
+            var stay = new CaptureModePolicy.Stay(platform, "p-1", STAY.checkIn());
+            assertThat(policy(true, ESCROW_CAPABILITIES, true, null)
+                    .forNewAttempt(PaymentPurpose.BOOKING, UUID.randomUUID(), "PAYPAL", stay))
+                    .isEqualTo(CaptureMode.PAY_NOW);
+        }
+    }
+
+    @Test
     void eachConditionOffIsPayNow() {
         UUID order = UUID.randomUUID();
         assertThat(policy(false, ESCROW_CAPABILITIES, true, null)
@@ -103,7 +113,7 @@ class CaptureModePolicyTests {
         ProviderAccountRepository accounts = new ProviderAccountRepository(null) {
             @Override
             public boolean active(Key key) {
-                return payee && key.purpose() == Purpose.RELEASE_PAYEE && key.platformCode().equals("platform-14")
+                return payee && key.purpose() == Purpose.RELEASE_PAYEE && Set.of("platform-14", "platform-sq1-pp", "platform-sq5-pp").contains(key.platformCode())
                         && key.providerId().equals("p-1") && key.gateway().equals("PAYPAL");
             }
         };

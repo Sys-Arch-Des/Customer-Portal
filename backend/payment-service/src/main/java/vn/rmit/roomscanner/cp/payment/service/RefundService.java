@@ -38,7 +38,7 @@ public class RefundService {
 
     private static final Logger log = LoggerFactory.getLogger(RefundService.class);
     private static final Pattern OPERATION_ID = Pattern.compile("[A-Za-z0-9_.:-]{8,80}");
-    private static final java.util.Set<String> REASONS = java.util.Set.of("BOOKING_REJECTED");
+    private static final java.util.Set<String> REASONS = java.util.Set.of("BOOKING_REJECTED", "PMS_CANCELLATION");
     public static final String LATE_SUCCESS = "LATE_SUCCESS_REQUIRES_COMPENSATION";
 
     private final PaymentRepository payments;
@@ -155,7 +155,7 @@ public class RefundService {
             throw PaymentException.invalid("amount", "Send the captured amount and currency.");
         }
         if (request.reasonCode() == null || !REASONS.contains(request.reasonCode())) {
-            throw PaymentException.invalid("reasonCode", "Use BOOKING_REJECTED.");
+            throw PaymentException.invalid("reasonCode", "Use BOOKING_REJECTED or PMS_CANCELLATION.");
         }
     }
 

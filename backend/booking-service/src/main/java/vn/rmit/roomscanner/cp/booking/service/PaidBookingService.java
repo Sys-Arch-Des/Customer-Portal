@@ -72,9 +72,12 @@ public class PaidBookingService {
     private final TransactionTemplate transaction;
     private final BookingProperties properties;
 
+    private final PmsBooking pms;
+
     public PaidBookingService(PaidOrderRepository orders, PartnerRequestRepository partnerRequests,
                               ReservationSnapshots snapshots, CustomerContacts contacts, OutboxWriter outbox,
-                              EnvelopeCodec codec, TransactionTemplate transaction, BookingProperties properties) {
+                              EnvelopeCodec codec, TransactionTemplate transaction, BookingProperties properties, PmsBooking pms) {
+        this.pms = pms;
         this.orders = orders;
         this.partnerRequests = partnerRequests;
         this.snapshots = snapshots;
@@ -116,7 +119,11 @@ public class PaidBookingService {
                 gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now(),
                 event.fxRate(), event.fxQuoteId(), event.paymentStatus()), messageId);
         orders.move(order.orderId(), OrderStatus.PAYMENT_VERIFIED, OrderStatus.BOOKING_SUBMISSION_PENDING,
-                "PP-04 queued", null);
+                order.shared() ? "PMS create queued" : "PP-04 queued", null);
+        if (order.shared()) {
+            pms.create(orders.lock(order.orderId()).orElseThrow());
+            return;
+        }
         partnerRequests.insertForOrder(UUID.randomUUID(), Type.CREATE_BOOKING, order.orderId(),
                 order.quoteRequestId(), PP_04.requestTopic(), PP_04.replyTopic(), "{}", Status.PENDING, 0,
                 Instant.now());
@@ -126,7 +133,8 @@ public class PaidBookingService {
         if (!order.customerId().equals(event.customerId())) {
             return "customerId";
         }
-        if (event.paymentStatus() == null || !PAID_STATUSES.contains(event.paymentStatus())
+        if ((order.shared() && !"SUCCEEDED".equals(event.paymentStatus()))
+                || event.paymentStatus() == null || !PAID_STATUSES.contains(event.paymentStatus())
                 || event.captureReference() == null) {
             return "paymentStatus or captureReference";
         }

@@ -56,9 +56,12 @@ public class HoldReleaseService {
     private final TransactionTemplate transaction;
     private final BookingProperties properties;
 
+    private final PmsBooking pms;
+
     public HoldReleaseService(QuoteRepository quotes, OrderRepository orders, PartnerRequestRepository partnerRequests,
                               OutboxWriter outbox, EnvelopeCodec codec, TransactionTemplate transaction,
-                              BookingProperties properties) {
+                              BookingProperties properties, PmsBooking pms) {
+        this.pms = pms;
         this.quotes = quotes;
         this.orders = orders;
         this.partnerRequests = partnerRequests;
@@ -90,6 +93,10 @@ public class HoldReleaseService {
 
     /** Queues PP-10 for a held quote inside the caller's transaction. */
     void enqueue(QuoteRecord quote, Reason reason) {
+        if ("SHARED_PMS".equals(quote.fulfilmentRoute())) {
+            pms.release(quote, reason.name());
+            return;
+        }
         UUID correlationId = UUID.randomUUID();
         ReleaseRequest payload = new ReleaseRequest(quote.quoteId(), quote.quoteRequestId().toString(),
                 quote.customerId().toString(), reason.name(), "cp-release-" + quote.quoteRequestId());

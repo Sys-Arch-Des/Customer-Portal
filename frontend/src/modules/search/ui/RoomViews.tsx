@@ -1,3 +1,4 @@
+import { bookablePartner } from '../criteria';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { RatingInputUI } from '../../../headless/rating-input';
@@ -194,8 +195,11 @@ export function PartnerDetail({ id, platformId, criteria }: ListingProps & { pla
             <p>Estimated total for your stay</p>
             <Price rate={room.priceHintPerNight} criteria={criteria} mode="detail" />
             <p>{room.availableQuantity} available</p>
+            {bookablePartner(platformId) && <Link className="bk-button bk-button--primary"
+              to={'/rooms/' + encodeURIComponent(id) + '/book?' + criteriaQuery(criteria) + '&platformId=' + platformId}>
+              Select rooms and guests
+            </Link>}
           </> : <p role="status">{unavailable}</p>}
-          <p>Partner bookings are not available yet.</p>
         </aside>
       </div>
     </>

@@ -78,6 +78,10 @@ public class CaptureModePolicy {
     }
 
     private boolean payeeRegistered(String gateway, Stay stay) {
+        // Shared PMS D-07 only permits pay-now, even for a locally registered payee.
+        if ("platform-sq1-pp".equals(stay.platformCode()) || "platform-sq5-pp".equals(stay.platformCode())) {
+            return false;
+        }
         if (blank(stay.platformCode()) || blank(stay.providerId())) {
             return false;
         }
