@@ -54,6 +54,12 @@ EOF
 '
 "${broker[@]}" bash -seu -- "${cases[@]}" <<'EOF'
 cd /opt/kafka/bin
+for topic in rs.cp.identity.contact.response rs.cp.payment.checkout.response rs.cp.payment.checkout.request; do
+  config=$(./kafka-configs.sh --bootstrap-server 127.0.0.1:9092 --command-config /dev/shm/admin.properties \
+    --entity-type topics --entity-name "$topic" --describe)
+  [[ $config == *retention.ms=900000* && $config == *segment.ms=300000* ]]
+done
+echo 'PASS: shorter retention for CP-only request/reply topics survives restart'
 write() {
   echo "$1" | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
     --producer.config "/dev/shm/$1.properties" --sync --topic "$2"
@@ -86,8 +92,8 @@ denied() {
   fi
   echo "PASS: $1 on $2 returned $3"
 }
-internal=(rs.cp.payment.events rs.cp.booking.events rs.cp.rating.events rs.cp.identity.events
-  rs.cp.membership.events rs.cp.payment.checkout.request rs.cp.payment.checkout.response)
+internal=(rs.cp.{payment,booking,rating,identity,membership}.events
+  rs.cp.{identity.contact,booking.quote,booking.order,booking.binding,payment.checkout,payment.refund}.{request,response})
 for topic in "${internal[@]}"; do
   if ! log=$(write cp "$topic" 2>&1) || [[ $log == *Exception* || $log == *ERROR* ]]; then
     echo "FAIL: expected successful write for cp:$topic" >&2
@@ -111,6 +117,14 @@ echo 'PASS: cp in group rating-service returned GroupAuthorizationException'
 for topic in "${internal[@]}"; do
   denied pp "$topic" TopicAuthorizationException
 done
+[[ $(read_one cp rs.cp.identity.contact.response) == cp ]]
+result=$(read_one pp rs.cp.identity.contact.response 2>&1) || true
+if [[ $result != *TopicAuthorizationException* ]]; then
+  echo 'FAIL: expected TopicAuthorizationException for PP reading customer contact replies' >&2
+  exit 1
+fi
+echo 'PASS: PP cannot read customer contact replies'
+[[ $(read_one cp rs.cp.booking.binding.response) == cp ]]
 for topic in pp.rating.events pp.profile.events; do
   printf 'provider-1:updated\n' | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
     --producer.config /dev/shm/pp.properties --sync --topic "$topic" \

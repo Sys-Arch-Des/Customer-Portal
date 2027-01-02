@@ -1,20 +1,17 @@
 package vn.rmit.roomscanner.cp.booking.service;
 
+import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import vn.rmit.roomscanner.cp.booking.dto.Bookings.Money;
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 
-/** Payment's {@code POST /internal/v1/booking-payments/{paymentId}/refunds} (M2-30, contract §8.6). */
+/** CP-only Kafka payment.refund request/reply. */
 @Component
 public class PaymentRefunds {
 
@@ -27,34 +24,24 @@ public class PaymentRefunds {
     record RefundRequest(String operationId, UUID orderId, Money amount, String reasonCode) {
     }
 
-    private final RestClient payments;
-    private final ObjectMapper json;
+    private final InternalCalls calls;
+    private final EnvelopeCodec codec;
 
-    public PaymentRefunds(@Qualifier("paymentRestClient") RestClient payments, ObjectMapper json) {
-        this.payments = payments;
-        this.json = json;
+    public PaymentRefunds(InternalCalls calls, EnvelopeCodec codec) {
+        this.calls = calls;
+        this.codec = codec;
     }
 
     public RefundOutcome refund(UUID paymentId, String operationId, UUID orderId, Money amount) {
         JsonNode reply;
         try {
-            reply = payments.post().uri("/internal/v1/booking-payments/{paymentId}/refunds", paymentId)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(new RefundRequest(operationId, orderId, amount, "BOOKING_REJECTED"))
-                    .retrieve().body(JsonNode.class);
-        } catch (RestClientResponseException response) {
-            if (response.getStatusCode().is5xxServerError()) {
-                return new RefundOutcome(Outcome.PENDING, null, "PAYMENT_HTTP_" + response.getStatusCode().value());
-            }
-            // 404/409/422: Booking asked for something Payment will never do. Keep it visible, do not loop.
-            String code = "PAYMENT_HTTP_" + response.getStatusCode().value();
-            try {
-                code = json.readTree(response.getResponseBodyAsString()).path("error").path("code").asText(code);
-            } catch (Exception unreadable) {
-                // keep the HTTP status
-            }
-            return new RefundOutcome(Outcome.FAILED, null, code);
-        } catch (RestClientException | IllegalArgumentException | IllegalStateException unreachable) {
+            reply = calls.call(InternalCalls.REFUND, paymentId.toString(), Map.of("paymentId", paymentId,
+                    "request", new RefundRequest(operationId, orderId, amount, "BOOKING_REJECTED")))
+                    .read(codec, JsonNode.class);
+        } catch (InternalCalls.Refusal e) {
+            return new RefundOutcome(e.status >= 500 ? Outcome.PENDING : Outcome.FAILED, null,
+                    e.body.path("error").path("code").asText("PAYMENT_REJECTED"));
+        } catch (RuntimeException unavailable) {
             return new RefundOutcome(Outcome.PENDING, null, "PAYMENT_UNREACHABLE");
         }
         if (reply == null) {

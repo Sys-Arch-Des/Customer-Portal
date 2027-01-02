@@ -21,6 +21,7 @@ import org.springframework.http.HttpStatus;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalResponder;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.requestreply.EnvelopeSender;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
@@ -118,7 +119,7 @@ class CheckoutRequestListenerTests {
     }
 
     private CheckoutRequestListener listener(EnvelopeSender target) {
-        return new CheckoutRequestListener(codec, target, checkouts);
+        return new CheckoutRequestListener(new InternalResponder(codec, target), checkouts);
     }
 
     private static ConsumerRecord<String, String> record(String json) {

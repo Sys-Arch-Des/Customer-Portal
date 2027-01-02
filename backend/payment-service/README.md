@@ -11,7 +11,7 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md); M2-41 i
 | GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
 | GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. `fxQuote` is the rate locked for a converted attempt (D28). |
 | GET `/api/v1/payments/exchange-rates?currency=VND` | PP §4.5 (D28) | SPA (public) | Display rate, VND per 1 USD, `source` `PAYPAL`, `VIETCOMBANK` or `FIXED`. `Cache-Control: max-age=60`. An estimate, never charged. Unknown currency: `404 CURRENCY_NOT_SUPPORTED`. |
-| POST `/internal/v1/booking-payments` | booking-service README | Booking via Eureka | First attempt of an order, pay-now or escrow (M2-41). Not routed by the Gateway. |
+| Kafka `rs.cp.payment.checkout.request` | booking-service README | Booking via Kafka | First attempt of an order, pay-now or escrow (M2-41). Not routed by the Gateway. |
 | POST `/api/v1/bookings/{orderId}/payment-attempts` | HTTP-30 | SPA (customer), `Idempotency-Key` | A new PayPal attempt for the same unpaid order and hold (M2-31, below). The Gateway routes it here before the Booking route. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
 | GET `/api/v1/payment-callbacks/paypal/cancel` | §5 callbacks | Browser from PayPal | Closes an uncaptured attempt as `FAILED` / `PAYER_CANCELLED`, then the same `303`. |
@@ -32,7 +32,7 @@ listed only when `PAYPAL_CAPABILITIES` adds them, together with `ESCROW_ENABLED=
 The escrow release joins with the release card. A PP-09 `REFUND` or `RETURN_PAYOUT` for a provider
 whose entry lacks the capability ends `UNSUPPORTED` / `CAPABILITY_NOT_ENABLED`.
 For BOOKING, HTTP-28 takes `quoteId` and reads that quote's total, currency and hold from Booking
-(`GET /internal/v1/booking-quotes/{quoteId}?customerId=`, Eureka `booking-service`, 2 s timeout), never from the
+(Kafka `rs.cp.booking.quote.request`, 2 s timeout), never from the
 browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_EXPIRED`; Booking unavailable:
 `503 BOOKING_TEMPORARILY_UNAVAILABLE`. MEMBERSHIP is priced from `cp.payment.premium-price` (USD 100.00,
 CP-SUB-S01), with `currency` only as a filter. An empty list carries `unavailableReason`, checked in this order:
@@ -138,11 +138,21 @@ the locked rate as a JSON number (`25400`).
 `paymentStatus` is `SUCCEEDED` for pay-now and `CAPTURED_HELD` for an escrow capture (M2-41); Booking sends it
 unchanged as PP-04 `paymentStatus` (contract §8.5 R7).
 
-The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
-together with the Booking consumer in M2-30. A second verified success for an order is recorded with
+Provision `rs.cp.payment.events` with CP-only permissions using the
+[Machine 4 runbook](../../deploy/machine4/README.md) before starting consumers. Auto-creation is disabled.
+A second verified success for an order is recorded with
 `LATE_SUCCESS_REQUIRES_COMPENSATION`, never becomes the winner and is refunded once (M2-31, below).
 
-### Checkout over Kafka (M2-35)
+### Checkout over Kafka (M2-35, M2-70)
+
+One Payment listener handles both purposes on the same topics. `BOOKING` passes `orderId` and stay details
+for escrow, and expects `data.status` and `data.body` so Booking can distinguish a refusal from an unknown
+outcome. `MEMBERSHIP` is pay-now only and expects the checkout in `data` or a refusal in `error`.
+
+Three partitions and three listener threads allow three simultaneous checkouts; requests on the same
+partition still wait for each other. If slow PayPal calls cause 503s, check consumer lag and the `ageMs`
+warning first. Booking requests at least five seconds old are skipped, so keep the host clocks in sync.
+If capacity is the bottleneck, increase the partition count and listener concurrency together.
 
 Membership sends `payment.checkout.request` on `rs.cp.payment.checkout.request` with `purpose`, `purposeRefId`,
 `customerId`, `attemptKey`, `paymentProvider`, `amount` and `payBy`. The reply is `payment.checkout.response` on
@@ -150,7 +160,7 @@ Membership sends `payment.checkout.request` on `rs.cp.payment.checkout.request` 
 
 ### Refund after a definitive PP rejection (M2-30)
 
-`POST /internal/v1/booking-payments/{paymentId}/refunds` (Booking only, no Gateway route):
+Kafka `rs.cp.payment.refund.request` (Booking only, no Gateway route):
 
 ```json
 { "operationId": "refund-<orderId>-v1", "orderId": "…", "amount": { "amount": 4500, "currency": "USD" },
@@ -182,7 +192,7 @@ optional body `{ "paymentProvider": "PAYPAL" }`. Reply `202`, the HTTP-19 shape 
   "checkoutUrl": "https://www.sandbox.paypal.com/checkoutnow?token=…", "expiresAt": "<hold expiry>" } }
 ```
 
-1. Payment reads the order from Booking (`GET /internal/v1/booking-orders/{orderId}?customerId=`, Eureka, 2 s).
+1. Payment reads the order from Booking (Kafka `rs.cp.booking.order.request`, 2 s).
    Unknown or another customer's order: `404 ORDER_NOT_FOUND`. Booking unavailable:
    `503 BOOKING_TEMPORARILY_UNAVAILABLE`. The amount and `payBy` come from that order, never from the browser.
 2. The key becomes the attempt key `retry:<key>`. The same key and order return the same attempt and PayPal order;
@@ -273,7 +283,7 @@ dropped and a PP resend (new `messageId`, same `operationId`) gets the stored st
    `REFUND` or `RETURN_PAYOUT` is acknowledged `PENDING`; the operation then runs right after the commit.
 
 **Binding check (R4).** Before any PSP call Payment reads Booking's
-`GET /internal/v1/booking-orders/{orderId}/binding?bookingId=` (Eureka, 2 s), which answers
+Kafka `rs.cp.booking.binding.request` (2 s), which answers
 `{orderId, bookingId, customerId, platformId, providerId, cpPaymentId, paymentProvider, totalAmount, reservationStatus, orderStatus}`
 or `404 BINDING_NOT_FOUND`.
 
@@ -382,7 +392,7 @@ order's first attempt (Booking's order read now also returns `platformCode`, `pr
 when the order has no attempt yet). It falls back to pay-now only when escrow itself was switched off (flag or
 capability), never because the payee or the date would now answer differently.
 
-**Request hash.** The hash of `POST /internal/v1/booking-payments` is unchanged: order, customer, provider, amount,
+**Request hash.** The hash of Kafka `rs.cp.payment.checkout.request` is unchanged: order, customer, provider, amount,
 currency and `payBy`. `capture_mode` is decided by CP on the first claim and replayed from the stored row, and
 `platformCode`, `providerId` and `checkIn` are fixed by `orderId`. Adding them would turn Booking's retry of a key
 stored before M2-41 (same body plus the new fields) into `409 IDEMPOTENCY_CONFLICT`; leaving them out keeps every
@@ -480,7 +490,6 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.paypal.read-timeout` | | `3s`, because Booking waits 5 s for the checkout |
 | `cp.payment.callback-base-url` | `PAYMENT_CALLBACK_BASE_URL` | Defaults to `FRONTEND_BASE_URL`, whose nginx or Vite proxy forwards `/api` |
 | `cp.payment.frontend-base-url` | `FRONTEND_BASE_URL` | Target of the return redirect |
-| `cp.payment.booking.base-url` | `BOOKING_SERVICE_URL` | `http://booking-service` through Eureka (HTTP-28 quote read) |
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
 | `cp.payment.fx.fixed-rates.VND` | `FX_FIXED_VND_PER_USD` | `25400` VND per 1 USD (matches the Figma examples). Used whenever PayPal has no valid rate |
 | `cp.payment.fx.vietcombank.enabled` / `max-age` | `FX_VIETCOMBANK_ENABLED` / `FX_VIETCOMBANK_MAX_AGE` | `true` / `30m`: Vietcombank USD transfer rate between PayPal and the fixed rate; read every 5 min |

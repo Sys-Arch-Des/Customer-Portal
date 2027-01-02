@@ -1,17 +1,14 @@
 package vn.rmit.roomscanner.cp.booking.service;
 
+import java.util.Map;
 import java.util.UUID;
 
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
-/**
- * Reads a customer's current email from Identity ({@code GET /internal/v1/customers/{id}/contact}) when PP-04 is
- * sent. PP shows it to the receptionist (PP v0.6 §4.5). Booking never stores it apart from the PP-04 payload that is
- * resent unchanged.
- */
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
+
+/** CP-only Kafka identity.contact request/reply. */
 @Component
 public class CustomerContacts {
 
@@ -25,21 +22,21 @@ public class CustomerContacts {
     private record Contact(String email) {
     }
 
-    private final RestClient identity;
+    private final InternalCalls calls;
+    private final EnvelopeCodec codec;
 
-    public CustomerContacts(@Qualifier("identityRestClient") RestClient identity) {
-        this.identity = identity;
+    public CustomerContacts(InternalCalls calls, EnvelopeCodec codec) {
+        this.calls = calls;
+        this.codec = codec;
     }
 
     public String emailOf(UUID customerId) {
         Contact contact;
         try {
-            contact = identity.get().uri("/internal/v1/customers/{customerId}/contact", customerId)
-                    .retrieve().body(Contact.class);
-        } catch (RestClientException | IllegalArgumentException | IllegalStateException unavailable) {
-            // IllegalArgumentException/IllegalStateException: no Identity instance registered in Eureka.
-            throw new ContactUnavailable("Identity gave no contact: " + unavailable.getClass().getSimpleName(),
-                    unavailable);
+            contact = calls.call(InternalCalls.CONTACT, customerId.toString(), Map.of("customerId", customerId))
+                    .read(codec, Contact.class);
+        } catch (RuntimeException unavailable) {
+            throw new ContactUnavailable("Identity gave no contact", unavailable);
         }
         if (contact == null || contact.email() == null || contact.email().isBlank()) {
             throw new ContactUnavailable("Identity returned no email", null);

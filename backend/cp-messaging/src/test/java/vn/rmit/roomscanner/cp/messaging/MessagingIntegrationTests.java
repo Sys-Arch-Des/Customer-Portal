@@ -159,6 +159,13 @@ class MessagingIntegrationTests {
             }
             requestArrivedAtPp.putIfAbsent(record.key(), Instant.now());
             KafkaEnvelope<JsonNode> request = codec.decode(record.value());
+            if ("internal.test".equals(request.type())) {
+                var bridge = new InternalResponder(codec, sender);
+                bridge.handle(record.value(), INTERNAL, data -> data.path("owned").asBoolean()
+                        ? bridge.ok(Map.of("quoteId", "owned-quote"))
+                        : bridge.error(404, "QUOTE_NOT_FOUND", "Unknown quote"));
+                return;
+            }
             requestsSeenByPp.add(request);
             if (!answer.test(request)) {
                 return;
@@ -172,6 +179,21 @@ class MessagingIntegrationTests {
         responder.start();
         waitUntil(() -> responder.getAssignedPartitions() != null && !responder.getAssignedPartitions().isEmpty(),
                 "responder assignment");
+    }
+
+    private static final KafkaOperation INTERNAL = new KafkaOperation("internal", REQUEST_TOPIC,
+            "internal.test", REPLY_TOPIC, "internal.test.response");
+
+    @Test
+    void internalKafkaRoundTripPreservesOwnershipRefusalAndCorrelatesSuccess() throws Exception {
+        replyListener.ready().get(10, TimeUnit.SECONDS);
+        currentKey = UUID.randomUUID().toString();
+        var calls = InternalCalls.kafka(client);
+        var missing = calls.call(INTERNAL, currentKey, Map.of("owned", false));
+        assertThat(missing.status()).isEqualTo(404);
+        assertThat(missing.body().at("/error/code").asText()).isEqualTo("QUOTE_NOT_FOUND");
+        var found = calls.call(INTERNAL, currentKey, Map.of("owned", true));
+        assertThat(found.body().path("quoteId").asText()).isEqualTo("owned-quote");
     }
 
     @AfterEach

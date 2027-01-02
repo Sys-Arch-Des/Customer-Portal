@@ -35,6 +35,10 @@ public abstract class IdentityTestDatabases {
 
     @DynamicPropertySource
     static void databases(DynamicPropertyRegistry registry) {
+        // Cached Spring contexts each own a directory pool but share one PostgreSQL container.
+        // Leave room for Flyway and concurrent registration tests regardless of test order.
+        registry.add("spring.datasource.hikari.minimum-idle", () -> 1);
+        registry.add("spring.datasource.hikari.maximum-pool-size", () -> 4);
         registry.add("IDENTITY_DB_HOST", SHARED_CLUSTER::getHost);
         registry.add("IDENTITY_DB_PORT", () -> SHARED_CLUSTER.getMappedPort(5432));
         registry.add("IDENTITY_DB_PASSWORD", () -> OWN_PASSWORD);

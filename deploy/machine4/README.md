@@ -101,11 +101,22 @@ admin acls --list
 ```
 
 Use `admin topics --create --if-not-exists --topic <approved-topic>` for each agreed topic.
-CP's internal topics (`rs.cp.payment.events`, `rs.cp.booking.events`, `rs.cp.rating.events`, `rs.cp.identity.events`,
-`rs.cp.membership.events` and `rs.cp.payment.checkout.request` / `.response`) are created and granted to CP
-only by `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh`, which is safe to run again.
+Run `docker compose exec -T kafka bash /machine4/provision-cp-internal.sh` for the five CP-only event topics
+and six internal request/reply pairs. Booking and Membership share `rs.cp.payment.checkout.request` and
+`rs.cp.payment.checkout.response`. Events keep 72 hours of retention. The script also updates existing
+internal request/reply topics to 15 minutes of retention with 5-minute segment rolls, limiting how long
+contact addresses and checkout URLs remain on the broker. Segment cleanup is asynchronous. Coordinate
+the first run because older records can be deleted. Shared CP/PP topics are unaffected.
 Compare topics and offsets to the backup, then verify both teams' authorized operations and
 denied writes with non-business test data before recording the deployment in #32.
+
+### Coordinated switch to internal Kafka calls (#142)
+
+Verify all six pairs and CP-only permissions before the switch. Pause new checkout traffic, drain
+in-flight work and roll Booking, Payment, Identity and Notification together. Mixed versions can
+leave callers without a responder. Check both Booking and Membership checkout, contact lookup,
+quote, retry, binding and refund before reopening traffic. If verification fails, roll the four
+services back together. Keep the checkout pair for Membership and preserve committed offsets.
 
 ### PP internal topics and CP event notifications (#161)
 

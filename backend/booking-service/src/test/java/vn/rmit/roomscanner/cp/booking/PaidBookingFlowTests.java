@@ -64,10 +64,12 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.KafkaOperations;
 import vn.rmit.roomscanner.cp.messaging.ReplyError;
 import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
+import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 
 /**
  * M2-30 end to end inside Booking: Payment's winner event → PP-04 → decision, PP-06b reconciliation, CP-01 snapshots,
@@ -82,6 +84,7 @@ import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "cp.messaging.reply-topics=rs.pp.booking.response,rs.cp.booking.quote.response,rs.cp.booking.order.response,rs.cp.booking.binding.response",
         "cp.messaging.retry.reply-timeout=1s",
         "cp.messaging.retry.max-resends=1",
         "cp.messaging.outbox.poll-interval=100ms",
@@ -150,6 +153,8 @@ class PaidBookingFlowTests {
     KafkaTemplate<String, String> kafka;
     @Autowired
     EnvelopeCodec codec;
+    @Autowired
+    RequestReplyClient internalClient;
     @Autowired
     org.springframework.kafka.config.KafkaListenerEndpointRegistry listeners;
 
@@ -283,6 +288,33 @@ class PaidBookingFlowTests {
         assertThat(next.at("/items/0/group").asText()).isEqualTo("PAST");
         assertThat(next.path("nextCursor").isNull()).isTrue();
         assertThat(data(perform(get(path).headers(as(other)).param("cursor", cursor))).path("items")).isEmpty();
+    }
+
+    @Test
+    void paymentReadsQuoteOrderAndBindingOverKafkaWithOwnershipChecks() throws Exception {
+        Order order = paidOrder();
+        pay(order);
+        waitUntil(() -> "BOOKING_ACCEPTED".equals(status(order)), "PP-04 accepted");
+        var calls = InternalCalls.kafka(internalClient);
+        var quote = calls.call(InternalCalls.QUOTE, order.quoteId(),
+                Map.of("quoteId", order.quoteId(), "customerId", order.customer()));
+        assertThat(quote.status()).isEqualTo(200);
+        assertThat(quote.body().path("quoteId").asText()).isEqualTo(order.quoteId());
+        var payment = calls.call(InternalCalls.ORDER, order.id(),
+                Map.of("orderId", order.id(), "customerId", order.customer()));
+        assertThat(payment.status()).isEqualTo(200);
+        assertThat(payment.body().path("orderId").asText()).isEqualTo(order.id());
+        var binding = calls.call(InternalCalls.BINDING, order.id(),
+                Map.of("orderId", order.id(), "bookingId", "res-" + order.id()));
+        assertThat(binding.status()).isEqualTo(200);
+        assertThat(binding.body().path("cpPaymentId").asText()).isEqualTo(order.paymentId());
+        var other = UUID.randomUUID();
+        assertThat(calls.call(InternalCalls.QUOTE, order.quoteId(),
+                Map.of("quoteId", order.quoteId(), "customerId", other)).status()).isEqualTo(404);
+        assertThat(calls.call(InternalCalls.ORDER, order.id(),
+                Map.of("orderId", order.id(), "customerId", other)).status()).isEqualTo(404);
+        assertThat(calls.call(InternalCalls.BINDING, order.id(),
+                Map.of("orderId", order.id(), "bookingId", "wrong")).status()).isEqualTo(404);
     }
 
     @Test

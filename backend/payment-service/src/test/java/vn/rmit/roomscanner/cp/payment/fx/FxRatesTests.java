@@ -167,7 +167,6 @@ class FxRatesTests {
                 Duration.ofSeconds(30), Duration.ofSeconds(2), Duration.ofSeconds(30), Map.of(),
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
-                new PaymentProperties.Booking(URI.create("http://localhost"), false, Duration.ofSeconds(1)),
                 new PaymentProperties.Price(10_000, "USD"),
                 new PaymentProperties.Fx("USD", Map.of("VND", new BigDecimal("25400")), true,
                         Duration.ofMinutes(1), new PaymentProperties.Vietcombank(true,

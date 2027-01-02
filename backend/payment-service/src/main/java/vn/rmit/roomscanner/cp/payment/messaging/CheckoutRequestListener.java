@@ -11,12 +11,14 @@ import org.springframework.stereotype.Component;
 import com.fasterxml.jackson.databind.JsonNode;
 
 import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.messaging.InternalOperations;
+import vn.rmit.roomscanner.cp.messaging.InternalResponder;
 import vn.rmit.roomscanner.cp.messaging.KafkaEnvelope;
 import vn.rmit.roomscanner.cp.messaging.ReplyError;
 import vn.rmit.roomscanner.cp.messaging.ReplyPayload;
-import vn.rmit.roomscanner.cp.messaging.requestreply.EnvelopeSender;
 import vn.rmit.roomscanner.cp.payment.domain.PaymentException;
+import vn.rmit.roomscanner.cp.payment.dto.Payments.BookingPaymentRequest;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.Checkout;
 import vn.rmit.roomscanner.cp.payment.dto.Payments.CheckoutRequest;
 import vn.rmit.roomscanner.cp.payment.service.CheckoutService;
@@ -28,23 +30,22 @@ import vn.rmit.roomscanner.cp.payment.service.CheckoutService;
 public class CheckoutRequestListener {
     private static final Logger log = LoggerFactory.getLogger(CheckoutRequestListener.class);
 
-    private final EnvelopeCodec codec;
-    private final EnvelopeSender sender;
+    private final InternalResponder rpc;
     private final CheckoutService checkouts;
 
-    public CheckoutRequestListener(EnvelopeCodec codec, EnvelopeSender sender, CheckoutService checkouts) {
-        this.codec = codec;
-        this.sender = sender;
+    public CheckoutRequestListener(InternalResponder rpc, CheckoutService checkouts) {
+        this.rpc = rpc;
         this.checkouts = checkouts;
     }
 
     //One thread per partition, because each checkout waits for PayPal
     @KafkaListener(id = "payment-checkout-requests", topics = InternalOperations.PAYMENT_CHECKOUT_REQUEST_TOPIC,
-            groupId = "${spring.kafka.consumer.group-id}", concurrency = "3")
+            groupId = "${spring.kafka.consumer.group-id:rs.cp.payment}", concurrency = "3",
+            autoStartup = "${cp.internal.enabled:true}")
     public void onRequest(ConsumerRecord<String, String> record) {
         KafkaEnvelope<JsonNode> request;
         try {
-            request = codec.decode(record.value());
+            request = rpc.codec().decode(record.value());
         } catch (EnvelopeCodec.InvalidEnvelopeException invalid) {
             log.warn("Skipped an unreadable checkout request at partition {} offset {}: {}", record.partition(),
                     record.offset(), invalid.getMessage());
@@ -54,14 +55,27 @@ public class CheckoutRequestListener {
             log.warn("Skipped unknown type {} on {}", request.type(), record.topic());
             return;
         }
-        // The offset is committed only after the reply reached Kafka.
-        sender.send(PAYMENT_CHECKOUT.replyTopic(), record.key(),
+        // One consumer for both callers. Booking needs its stay fields, five-second deadline
+        // and status/body reply. Membership uses purposeRefId and a typed data/error reply.
+        if ("BOOKING".equals(request.payload().path("purpose").asText())) {
+            rpc.handle(request, InternalCalls.CHECKOUT, this::booking);
+            return;
+        }
+        rpc.sender().send(PAYMENT_CHECKOUT.replyTopic(), record.key(),
                 request.reply(PAYMENT_CHECKOUT.replyType(), answer(request.payload()))).join();
+    }
+
+    private InternalCalls.Result booking(JsonNode payload) {
+        try {
+            return rpc.ok(checkouts.startBookingPayment(rpc.codec().convert(payload, BookingPaymentRequest.class)));
+        } catch (PaymentException refused) {
+            return rpc.error(refused.status().value(), refused.code(), refused.getMessage());
+        }
     }
 
     private ReplyPayload<Checkout> answer(JsonNode payload) {
         try {
-            return ReplyPayload.ok(checkouts.start(codec.convert(payload, CheckoutRequest.class)));
+            return ReplyPayload.ok(checkouts.start(rpc.codec().convert(payload, CheckoutRequest.class)));
         } catch (PaymentException refused) {
             return ReplyPayload.failed(new ReplyError(refused.code(), refused.getMessage(), refused.retryable()));
         } catch (EnvelopeCodec.InvalidEnvelopeException malformed) {

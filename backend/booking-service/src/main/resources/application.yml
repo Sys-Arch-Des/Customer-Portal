@@ -35,12 +35,10 @@ spring:
 cp:
   messaging:
     # PP-08 replies are correlated by the shared RequestReplyClient (one group per instance).
-    reply-topics: [rs.pp.booking.response]
+    reply-topics: [rs.pp.booking.response, rs.cp.identity.contact.response, rs.cp.payment.checkout.response, rs.cp.payment.refund.response]
     reply-consumer-group: rs.cp.booking.replies.${INSTANCE:${random.uuid}}
   booking:
     platform-id: ${CP_PLATFORM_ID:platform-14}
-    payment:
-      base-url: ${PAYMENT_SERVICE_URL:http://payment-service}
 
 eureka:
   client:

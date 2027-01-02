@@ -1,6 +1,5 @@
 package vn.rmit.roomscanner.cp.booking.config;
 
-import java.net.URI;
 import java.time.Duration;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -11,35 +10,20 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *
  * @param platformId CP's platform code sent as {@code platformId} on PP-08 (PP v0.6 §1.4); the PP-10
  *                   request has no {@code platformId}
- * @param payment    where Booking starts the first payment attempt of an order (Payment Service, M2-19)
  * @param release    resend policy for PP-10 requests queued in the outbox
  * @param idempotencyRetention how long an HTTP-19 {@code Idempotency-Key} replays its first response
  * @param submission  PP-04 and PP-06b sending, resending and reconciliation (M2-30)
  * @param compensation the one refund after a definitive PP-04 rejection (M2-30)
- * @param identity    where Booking reads the customer's current email for PP-04
  * @param cancellation PP-05 resend policy for customer cancellations (M2-40)
  */
 @ConfigurationProperties("cp.booking")
 public record BookingProperties(
         @DefaultValue("platform-14") String platformId,
-        @DefaultValue Payment payment,
         @DefaultValue Release release,
         @DefaultValue("24h") Duration idempotencyRetention,
         @DefaultValue Submission submission,
         @DefaultValue Compensation compensation,
-        @DefaultValue Identity identity,
         @DefaultValue Cancellation cancellation) {
-
-    /**
-     * @param baseUrl      Payment Service base URL; {@code http://payment-service} resolves through Eureka
-     * @param loadBalanced resolve {@code baseUrl} through the discovery client (off in tests with a local stub)
-     * @param timeout      connect and read timeout for one call
-     */
-    public record Payment(
-            @DefaultValue("http://payment-service") URI baseUrl,
-            @DefaultValue("true") boolean loadBalanced,
-            @DefaultValue("5s") Duration timeout) {
-    }
 
     /**
      * @param resendAfter time without a reply before the same PP-10 is sent again (D1: 5 s per attempt)
@@ -74,15 +58,6 @@ public record BookingProperties(
             @DefaultValue("1m") Duration lease,
             @DefaultValue("10s") Duration backoff,
             @DefaultValue("5m") Duration maxBackoff) {
-    }
-
-    /**
-     * @param baseUrl      Identity base URL; {@code http://identity-service} resolves through Eureka
-     * @param loadBalanced resolve {@code baseUrl} through the discovery client (off in tests with a local stub)
-     */
-    public record Identity(
-            @DefaultValue("http://identity-service") URI baseUrl,
-            @DefaultValue("true") boolean loadBalanced) {
     }
 
     /**

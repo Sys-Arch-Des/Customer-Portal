@@ -1,22 +1,16 @@
 package vn.rmit.roomscanner.cp.payment.booking;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
-import org.springframework.web.client.RestClientResponseException;
 
+import vn.rmit.roomscanner.cp.messaging.EnvelopeCodec;
+import vn.rmit.roomscanner.cp.messaging.InternalCalls;
 import vn.rmit.roomscanner.cp.payment.booking.BookingQuotes.Money;
 
-/**
- * Reads the accepted-booking binding from Booking ({@code GET /internal/v1/booking-orders/{orderId}/binding?bookingId=})
- * for a PP-09 command (M2-40, contract §8.8 R4). Booking builds it from its verified PP-04 or PP-06b outcome.
- */
+/** CP-only Kafka booking.binding request/reply. */
 @Component
 public class BookingBindings {
 
@@ -35,27 +29,24 @@ public class BookingBindings {
         }
     }
 
-    private static final Logger log = LoggerFactory.getLogger(BookingBindings.class);
 
-    private final RestClient booking;
 
-    public BookingBindings(@Qualifier("bookingRestClient") RestClient booking) {
-        this.booking = booking;
+    private final InternalCalls calls;
+    private final EnvelopeCodec codec;
+
+    public BookingBindings(InternalCalls calls, EnvelopeCodec codec) {
+        this.calls = calls;
+        this.codec = codec;
     }
 
     public Answer find(UUID orderId, String bookingId) {
         Binding binding;
         try {
-            binding = booking.get().uri("/internal/v1/booking-orders/{orderId}/binding?bookingId={bookingId}",
-                    orderId, bookingId).retrieve().body(Binding.class);
-        } catch (RestClientResponseException response) {
-            if (response.getStatusCode().value() == 404) {
-                return new Answer(Answer.Kind.NOT_FOUND, null);
-            }
-            log.warn("Booking binding of order {} answered {}", orderId, response.getStatusCode().value());
-            return new Answer(Answer.Kind.UNAVAILABLE, null);
-        } catch (RestClientException unreachable) {
-            log.warn("Booking binding of order {} not readable: {}", orderId, unreachable.getMessage());
+            binding = calls.call(InternalCalls.BINDING, orderId.toString(), Map.of("orderId", orderId, "bookingId", bookingId))
+                    .read(codec, Binding.class);
+        } catch (InternalCalls.Refusal e) {
+            return new Answer(e.status == 404 ? Answer.Kind.NOT_FOUND : Answer.Kind.UNAVAILABLE, null);
+        } catch (RuntimeException unavailable) {
             return new Answer(Answer.Kind.UNAVAILABLE, null);
         }
         if (binding == null || binding.orderId() == null || binding.bookingId() == null
