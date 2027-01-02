@@ -1,34 +1,47 @@
 # Customer Portal backend · M2-57
 
-These three views describe [main at a1031f1](https://github.com/Sys-Arch-Des/Customer-Portal/tree/a1031f1/backend).
-They show logical responsibilities. Machine placement and replica counts belong to the deployment plan.
+Choose the column that matches the code under review. These are logical C4 views, independent of deployment status and replica counts.
 
-Blue boxes are CP applications or components, green boxes are storage, purple is Kafka and grey boxes are outside the backend. Follow a caller to its dependency. For event delivery and outbox polling, follow the record from its source to the reader. PostgreSQL groups independent databases for readability. Services do not join each other's tables.
+| View | [Main at fcc8def](https://github.com/Sys-Arch-Des/Customer-Portal/tree/fcc8def/backend) | [Kafka migration at 6933552](https://github.com/Sys-Arch-Des/Customer-Portal/tree/6933552/backend) |
+| --- | --- | --- |
+| Containers | [Backend](containers.svg) | [Backend after #145](kafka/containers.svg) |
+| Components | [Booking](booking.svg) | [Booking after #145](kafka/booking.svg) |
+| Components | [Payment](payment.svg) | [Payment after #145](kafka/payment.svg) |
 
-## 1 · Containers
+Blue boxes represent CP services or components, green boxes represent storage, purple marks Machine 4 and grey marks external dependencies. Follow calls from caller to owner and events from source to consumer. Database polling arrows follow the records. PostgreSQL groups service-owned stores for readability. Each service accesses its own tables.
 
-![Backend containers and communication paths](containers.svg)
+## Containers
 
-Notification checks Redis for revoked STOMP sessions on connect and while connected. The gateway resolves service instances through Eureka. Internal HTTP edges here describe the baseline. Provider traffic uses the broker. Only Payment talks to PayPal. The membership scaffold is included to distinguish a configured route from a finished workflow.
+![Backend dependencies on main](containers.svg)
 
-## 2 · Booking
+The [Gateway](../../backend/api-gateway) resolves services through Eureka. Notification checks Redis for revoked WebSocket sessions. Team 13 traffic uses Machine 4. [Search](../../backend/search-catalogue-service) can also query Machine 5 for shared inventory and room details when configured. Neither column assumes the proposed PMS booking adapter in #171.
 
-![Booking order, hold and reconciliation paths](booking.svg)
+Dashed arrows identify the seven calls changed by [#145](https://github.com/Sys-Arch-Des/Customer-Portal/pull/145). Labels name operations. Main uses internal HTTP. The migration routes each call and its correlated reply through Machine 4 using [cp-messaging](../../backend/cp-messaging). The two contact callers share one pair. Each operation uses the prefix `rs.cp.` and suffixes `.request` and `.response`.
 
-[Booking](../../backend/booking-service) owns the order. Follow the quote into a claimed order and checkout. A successful payment starts the provider confirmation flow. A missing reply leaves the outcome open for lookup. On rejection, PaidBookingService stores the compensation operation ID before a scheduled worker claims the record. The worker reuses this ID across restarts and records the refund outcome. Review events update a local projection used by the stay list.
+| Caller | Owner | Operations |
+| --- | --- | --- |
+| Booking and Notification | Identity | `identity.contact` |
+| Payment | Booking | `booking.quote`, `booking.order`, `booking.binding` |
+| Booking | Payment | `payment.checkout`, `payment.refund` |
 
-## 3 · Payment
+[Membership](../../backend/membership-event-service) already requests Premium checkout over Kafka using `purposeRefId`. After #145 the same Payment listener dispatches booking requests by purpose, using `orderId` for `BOOKING`. Customer HTTP routes remain at the Gateway.
 
-![Payment checkout, callbacks and single-winner settlement](payment.svg)
+## Booking
 
-[Payment](../../backend/payment-service) owns attempts and refunds. Browser callbacks, verified webhooks and reconciliation can race. They converge on settlement, which chooses a winner before the outbox publishes success. For a second capture, ReconciliationSweep reads dueLate refunds and invokes RefundService directly. Booking does not need to send another request.
+![Booking lifecycle on main](booking.svg)
 
-## Refresh before the integrated rehearsal
+[Booking](../../backend/booking-service) acquires a quote and hold through PP-08. PP-10 releases an unused hold. OrderService claims the idempotency key before checkout. A winning payment starts PP-04. If the reply is missing, PaidBookingService reconciles by order ID through PP-06b. A rejection records a stable compensation ID before the worker requests a refund. CancellationService handles HTTP-22 and the PP-05 decision. ReservationSnapshots applies newer versions, while review events update the stay list locally.
 
-| Pending change | Update after it lands |
-| --- | --- |
-| #138, #139, #143 | Add cancellation, PP-09 binding and operation ledger, CP-05 results, authorization, capture, hold and release. Distinguish release from bank payout. |
-| #145 | Replace internal HTTP arrows with six Kafka request/reply pairs including binding. Keep customer HTTP and PayPal HTTPS. |
-| #59 | Verify the membership checkout dispatcher and notification event consumer against the integrated code. |
+## Payment
 
-Run `python3 docs/c4/render.py` with Graphviz on PATH after editing the source. Update the baseline in the renderer and here together. Review the rendered labels and compare each route and listener against its service before publishing.
+![Payment lifecycle on main](payment.svg)
+
+[Payment](../../backend/payment-service) owns provider calls. Under D28, FxRates checks PayPal, Vietcombank and the configured fallback for VND quotes. Checkout locks the USD charge and rate for the attempt. HTTP-30 reconciles an unknown attempt before trying again. Callback, webhook and scheduled reconciliation converge on one winner. Late captures enter refund processing.
+
+For PP-09, Payment checks the accepted booking binding before moving funds. The operation ledger tracks retries and the outbox emits CP-05 results. Escrow release, capture refund and a provider-funded return payout are distinct operations. A generic `PAYOUT` is unsupported. Releasing an inventory hold through PP-10 belongs to Booking.
+
+## Refresh
+
+Run `python3 docs/c4/render.py` with Graphviz `dot` installed. Update the revision labels and source links together. Inspect both columns at full size, compare each listener and owner against its branch, then commit the source and generated SVGs together. Once #145 lands, promote the Kafka views to the baseline after checking the merge commit.
+
+See also the [frontend diagrams](frontend/README.md).
