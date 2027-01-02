@@ -49,6 +49,9 @@ import vn.rmit.roomscanner.cp.payment.service.SettlementService;
 @AutoConfigureMockMvc
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "cp.payment.fx.vietcombank.enabled=false",
+        "cp.payment.fx.paypal-quotes=false",
+        "cp.payment.fx.fixed-rates.VND=25400",
         "cp.messaging.outbox.relay-enabled=false",
         "cp.payment.operation-listener.enabled=false",
         "cp.payment.frontend-base-url=https://app.example",

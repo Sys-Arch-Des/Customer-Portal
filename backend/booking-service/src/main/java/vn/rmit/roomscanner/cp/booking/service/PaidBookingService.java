@@ -1,5 +1,6 @@
 package vn.rmit.roomscanner.cp.booking.service;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -113,7 +114,7 @@ public class PaidBookingService {
         orders.verifyPayment(order.orderId(), new VerifiedPayment(event.paymentId(), event.captureReference(),
                 event.merchantReference() != null ? event.merchantReference() : order.orderId().toString(),
                 gateway.amount(), gateway.currency(), event.paidAt() != null ? event.paidAt() : Instant.now(),
-                event.paymentStatus()), messageId);
+                event.fxRate(), event.fxQuoteId(), event.paymentStatus()), messageId);
         orders.move(order.orderId(), OrderStatus.PAYMENT_VERIFIED, OrderStatus.BOOKING_SUBMISSION_PENDING,
                 "PP-04 queued", null);
         partnerRequests.insertForOrder(UUID.randomUUID(), Type.CREATE_BOOKING, order.orderId(),
@@ -125,7 +126,8 @@ public class PaidBookingService {
         if (!order.customerId().equals(event.customerId())) {
             return "customerId";
         }
-        if (!PAID_STATUSES.contains(event.paymentStatus()) || event.captureReference() == null) {
+        if (event.paymentStatus() == null || !PAID_STATUSES.contains(event.paymentStatus())
+                || event.captureReference() == null) {
             return "paymentStatus or captureReference";
         }
         if (!order.paymentProvider().equals(event.paymentProvider())) {
@@ -187,7 +189,8 @@ public class PaidBookingService {
                 order.customerId().toString(), null, email, order.platformCode(), order.providerId(), order.branchId(),
                 order.roomId(), order.membership(), order.checkIn(), order.checkOut(), order.quantity(), order.adults(),
                 order.children(), total, order.paymentProvider(), order.paymentId().toString(), paymentStatus,
-                order.captureReference(), order.merchantReference(), total, gateway, null, null, order.paidAt(),
+                order.captureReference(), order.merchantReference(), total, gateway, order.fxQuoteId(), order.fxRate(),
+                order.paidAt(),
                 "booking-" + orderId + "-v1");
     }
 
@@ -383,6 +386,7 @@ public class PaidBookingService {
     /** Payload of {@code payment.attempt.succeeded} (Payment {@code PaymentEvents.Succeeded}). */
     public record PaymentSucceeded(UUID paymentId, String purpose, UUID purposeRefId, UUID customerId,
                                    String paymentProvider, String paymentStatus, Money amount, Money gatewayAmount,
-                                   String captureReference, String merchantReference, Instant paidAt) {
+                                   String captureReference, String merchantReference, Instant paidAt,
+                                   BigDecimal fxRate, String fxQuoteId) {
     }
 }

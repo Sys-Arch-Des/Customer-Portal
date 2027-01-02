@@ -23,6 +23,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -59,8 +62,13 @@ import vn.rmit.roomscanner.cp.payment.service.ReconciliationSweep;
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(properties = {
         "eureka.client.enabled=false",
+        "cp.payment.fx.vietcombank.enabled=false",
+        "cp.payment.fx.paypal-quotes=false",
+        "cp.payment.fx.fixed-rates.VND=25400",
         "cp.messaging.outbox.relay-enabled=false",
         "cp.payment.operation-listener.enabled=false",
+        "cp.payment.escrow.enabled=true",
+        "cp.payment.providers.paypal.capabilities=PAY_NOW,REFUND,RETURN_PAYOUT,AUTHORIZE,CAPTURE",
         "cp.payment.frontend-base-url=https://app.example",
         "cp.payment.callback-base-url=https://app.example",
         "cp.payment.expiry-sweep=1h",
@@ -158,11 +166,16 @@ class PaymentOperationTests {
         }
 
         void bind(UUID orderId, String bookingId, String paymentId, String providerId, long total) {
+            bind(orderId, bookingId, paymentId, providerId, total, "USD", "CANCELLED_BY_PROVIDER");
+        }
+
+        void bind(UUID orderId, String bookingId, String paymentId, String providerId, long total,
+                  String currency, String status) {
             bindings.put(orderId + "|" + bookingId, """
                     {"orderId":"%s","bookingId":"%s","customerId":"%s","platformId":"%s","providerId":"%s",\
-                    "cpPaymentId":"%s","paymentProvider":"PAYPAL","totalAmount":{"amount":%d,"currency":"USD"},\
-                    "reservationStatus":"CANCELLED_BY_PROVIDER","orderStatus":"BOOKING_ACCEPTED"}"""
-                    .formatted(orderId, bookingId, UUID.randomUUID(), PLATFORM, providerId, paymentId, total));
+                    "cpPaymentId":"%s","paymentProvider":"PAYPAL","totalAmount":{"amount":%d,"currency":"%s"},\
+                    "reservationStatus":"%s","orderStatus":"BOOKING_ACCEPTED"}"""
+                    .formatted(orderId, bookingId, UUID.randomUUID(), PLATFORM, providerId, paymentId, total, currency, status));
         }
     }
 
@@ -395,6 +408,203 @@ class PaymentOperationTests {
         sweep.reconcileOperations();
         assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isEqualTo(1);
         singleResult(operation);
+    }
+
+    @Test
+    void neverReleaseToAnUnregisteredProvider() throws Exception {
+        String payment = held();
+        jdbc.update("UPDATE provider_account SET status='DISABLED' WHERE pp_provider_id=?", provider);
+        assertThat(resultData(release(payment)).path("status").asText()).isEqualTo("UNSUPPORTED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void expiredRefundWindowBlocksNewSubmissions() throws Exception {
+        String payment = held();
+        jdbc.update("UPDATE payment_transaction SET captured_at=now()-interval '181 days' WHERE payment_id=?::uuid", payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(resultData(refund).path("failureCode").asText()).isEqualTo("REFUND_WINDOW_EXPIRED");
+        assertThat(PAYPAL.count("POST", "/v2/payments/captures/")).isZero();
+    }
+
+    @Test
+    void refundCancelsUnclaimedItemAndWaitsForReturn() throws Exception {
+        String payment = held();
+        PAYPAL.payout = "UNCLAIMED";
+        String id = release(payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        sweepUntilFinal(id);
+        assertThat(resultData(id).path("status").asText()).isEqualTo("FAILED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts-item/")).isOne();
+        sweepUntilFinal(refund);
+        assertThat(paymentStatus(payment)).isEqualTo("REFUNDED");
+    }
+
+    private String held() throws Exception {
+        String payment = winner(4500);
+        jdbc.update("UPDATE payment_transaction SET status='CAPTURED_HELD', capture_mode='ESCROW', captured_at=now() "
+                + "WHERE payment_id=?::uuid", payment);
+        BOOKING.bind(order, booking, payment, provider, 4500, "USD", "APPROVED");
+        registerPayee();
+        return payment;
+    }
+
+    private void registerPayee() {
+        jdbc.update("""
+                INSERT INTO provider_account (platform_code, pp_provider_id, gateway, purpose, status,
+                        receiver, receiver_type, masked_reference)
+                VALUES (?, ?, 'PAYPAL', 'RELEASE_PAYEE', 'ACTIVE', 'desk@hotel.example', 'EMAIL', 'mple')
+                """, PLATFORM, provider);
+    }
+
+    private String release(String payment) throws Exception {
+        return release(payment, 4500, "USD");
+    }
+
+    private String release(String payment, long amount, String currency) throws Exception {
+        String id = "release-" + UUID.randomUUID();
+        var message = command(id, "RELEASE", payment, amount);
+        message.payload().put("amount", Map.of("amount", amount, "currency", currency));
+        message.payload().put("reasonCode", "PROVIDER_APPROVED");
+        message.payload().remove("sourceAccountOwner");
+        listener.onMessage(codec.encode(message));
+        return id;
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {63, 64, 120})
+    void releaseKeepsBoundedItemAndFrozenPayloadOnRetry(int length) throws Exception {
+        String payment = held();
+        String id = "r".repeat(length);
+        var payload = command(id, "RELEASE", payment, 4500).payload();
+        payload.put("idempotencyKey", "release-" + payment);
+        var message = KafkaEnvelope.request("payment.operation.request", payload);
+        message.payload().put("reasonCode", "PROVIDER_APPROVED");
+        message.payload().remove("sourceAccountOwner");
+        PAYPAL.payout = "TIMEOUT";
+        listener.onMessage(codec.encode(message));
+        PAYPAL.payout = "SUCCESS";
+        sweepUntilFinal(id);
+        var posts = PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts")).toList();
+        assertThat(posts).hasSizeGreaterThanOrEqualTo(2);
+        assertThat(posts).extracting(PayPalStub.Call::body).containsOnly(posts.getFirst().body());
+        var body = json.readTree(posts.getFirst().body());
+        String item = body.at("/items/0/sender_item_id").asText();
+        assertThat(item.length()).isBetween(1, 63);
+        if (length == 63) assertThat(item).isEqualTo(id);
+        assertThat(body.at("/sender_batch_header/sender_batch_id").asText()).isEqualTo("rs-release-" + id);
+        assertThat(resultData(id).path("operationId").asText()).isEqualTo(id);
+    }
+
+    private String heldVndBooking() throws Exception {
+        registerPayee();
+        String body = json.writeValueAsString(Map.of("orderId", order, "customerId", customer,
+                "attemptKey", "booking-" + order + "-attempt-1", "purpose", "BOOKING", "paymentProvider", "PAYPAL",
+                "amount", Map.of("amount", 1143000, "currency", "VND"), "platformCode", PLATFORM,
+                "providerId", provider, "checkIn", java.time.LocalDate.now().plusDays(10).toString(),
+                "payBy", java.time.Instant.now().plusSeconds(600).toString()));
+        String created = mvc.perform(post("/internal/v1/booking-payments").contentType(MediaType.APPLICATION_JSON)
+                .content(body)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        String payment = json.readTree(created).path("cpPaymentId").asText();
+        mvc.perform(get("/api/v1/payment-callbacks/paypal/return?token=" + orderRef(payment)))
+                .andExpect(status().isSeeOther());
+        assertThat(paymentStatus(payment)).isEqualTo("CAPTURED_HELD");
+        assertThat(jdbc.queryForMap("SELECT amount_minor, currency, gateway_amount_minor, gateway_currency "
+                + "FROM payment_transaction WHERE payment_id=?::uuid", payment))
+                .containsEntry("amount_minor", 1143000L).containsEntry("currency", "VND")
+                .containsEntry("gateway_amount_minor", 4500L).containsEntry("gateway_currency", "USD");
+        BOOKING.bind(order, booking, payment, provider, 1143000, "VND", "APPROVED");
+        return payment;
+    }
+
+    @Test
+    void releasesTheFullUsdCaptureForAVndBookingAndKeepsEscrowStatus() throws Exception {
+        String payment = heldVndBooking();
+        var capture = PAYPAL.calls.stream().filter(c -> c.path().endsWith("/capture")).findFirst().orElseThrow();
+        var charged = json.readTree(capture.body()).path("amount");
+        assertThat(charged.path("currency_code").asText()).isEqualTo("USD");
+        assertThat(charged.path("value").asText()).isEqualTo("45.00");
+        String id = release(payment);
+        sweepUntilFinal(id);
+        var result = resultData(id);
+        assertThat(result.path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(result.path("currency").asText()).isEqualTo("USD");
+        assertThat(result.path("amount").asLong()).isEqualTo(4500);
+        assertThat(result.path("providerOperationReference").asText()).isNotBlank();
+        assertThat(paymentStatus(payment)).isEqualTo("CAPTURED_HELD");
+        var calls = PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts")).toList();
+        assertThat(calls).hasSize(1);
+        var amount = json.readTree(calls.getFirst().body()).at("/items/0/amount");
+        assertThat(amount.path("value").asText()).isEqualTo("45.00");
+        assertThat(amount.path("currency").asText()).isEqualTo("USD");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"1143000,VND,CURRENCY_MISMATCH", "4499,USD,RELEASE_NOT_ALLOWED", "4501,USD,AMOUNT_EXCEEDS_CAPTURE"})
+    void releaseRequiresExactCaptureBeforePayout(long amount, String currency, String failure) throws Exception {
+        String id = release(heldVndBooking(), amount, currency);
+        assertThat(resultData(id).path("failureCode").asText()).isEqualTo(failure);
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void releaseNeverFallsBackToTheRoomPriceWhenCaptureEvidenceIsIncomplete(boolean missingAmount) throws Exception {
+        String payment = held();
+        jdbc.update(missingAmount
+                ? "UPDATE payment_transaction SET gateway_amount_minor=NULL WHERE payment_id=?::uuid"
+                : "UPDATE payment_transaction SET gateway_currency=NULL WHERE payment_id=?::uuid", payment);
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("BINDING_MISMATCH");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void rejectsChangedBookingPriceEvenWhenReleaseMatchesCapture() throws Exception {
+        String payment = heldVndBooking();
+        BOOKING.bind(order, booking, payment, provider, 1143001, "VND", "APPROVED");
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("BINDING_MISMATCH");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void releasePaysOnlyRegisteredReceiverOnceThenSupportsFullRefund() throws Exception {
+        String payment = held();
+        String id = release(payment);
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("RELEASE_NOT_ALLOWED");
+        sweepUntilFinal(id);
+        assertThat(resultData(id).path("status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(resultData(release(payment)).path("status").asText()).isEqualTo("FAILED");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isOne();
+        var call = PAYPAL.calls.stream().filter(c -> c.path().equals("/v1/payments/payouts")).findFirst().orElseThrow();
+        var body = json.readTree(call.body());
+        assertThat(body.at("/sender_batch_header/sender_batch_id").asText()).isEqualTo("rs-release-" + id);
+        assertThat(body.at("/items/0/sender_item_id").asText()).isEqualTo(id);
+        assertThat(body.at("/items/0/receiver").asText()).isEqualTo("desk@hotel.example");
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(resultData(refund).path("status").asText()).isEqualTo("SUCCEEDED");
+    }
+
+    @Test
+    void aRefundPreventsAnySubsequentRelease() throws Exception {
+        String payment = held();
+        listener.onMessage(codec.encode(command("refund-" + UUID.randomUUID(), "REFUND", payment, 4500)));
+        assertThat(resultData(release(payment)).path("failureCode").asText()).isEqualTo("RELEASE_SUPERSEDED_BY_REFUND");
+        assertThat(PAYPAL.count("POST", "/v1/payments/payouts")).isZero();
+    }
+
+    @Test
+    void refundWaitsForSubmittedRelease() throws Exception {
+        String payment = held();
+        String id = release(payment);
+        String refund = "refund-" + UUID.randomUUID();
+        listener.onMessage(codec.encode(command(refund, "REFUND", payment, 4500)));
+        assertThat(results(refund)).isEmpty();
+        sweepUntilFinal(id);
+        sweepUntilFinal(refund);
+        assertThat(paymentStatus(payment)).isEqualTo("REFUNDED");
     }
 
     // ------------------------------------------------------------------ RETURN_PAYOUT

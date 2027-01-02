@@ -1,4 +1,4 @@
-# Payment core (M2-19, M2-30, M2-31, M2-40, M2-41)
+# Payment core (M2-19, M2-30, M2-31, M2-40, M2-41, M2-48, M2-71)
 
 Payment owns the PayPal merchant integration. It opens pay-now checkouts for Booking, captures approved PayPal
 orders server-side, verifies webhooks and tells Booking about the one winning payment of each order. PayPal is the
@@ -9,7 +9,8 @@ only gateway (D4, 19 Dec). Escrow is designed in [ESCROW.md](ESCROW.md); M2-41 i
 | Route | Contract | Caller | Behaviour |
 | --- | --- | --- | --- |
 | GET `/api/v1/payments/providers` | HTTP-28 | SPA (customer) | BOOKING: `quoteId` (required) priced from Booking's stored quote. MEMBERSHIP: `currency`. Optional `country`. `unavailableReason` when empty. |
-| GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. |
+| GET `/api/v1/payments/{paymentId}` | HTTP-29 | SPA (customer) | The customer's own attempt; another customer's ID is `404`. `fxQuote` is the rate locked for a converted attempt (D28). |
+| GET `/api/v1/payments/exchange-rates?currency=VND` | PP §4.5 (D28) | SPA (public) | Display rate, VND per 1 USD, `source` `PAYPAL`, `VIETCOMBANK` or `FIXED`. `Cache-Control: max-age=60`. An estimate, never charged. Unknown currency: `404 CURRENCY_NOT_SUPPORTED`. |
 | Kafka `rs.cp.payment.checkout.request` | booking-service README | Booking via Kafka | First attempt of an order, pay-now or escrow (M2-41). Not routed by the Gateway. |
 | POST `/api/v1/bookings/{orderId}/payment-attempts` | HTTP-30 | SPA (customer), `Idempotency-Key` | A new PayPal attempt for the same unpaid order and hold (M2-31, below). The Gateway routes it here before the Booking route. |
 | GET `/api/v1/payment-callbacks/paypal/return` | §5 callbacks | Browser from PayPal | Captures, then `303` to `<FRONTEND_BASE_URL>/payments/<paymentId>`. |
@@ -36,7 +37,31 @@ browser. Unknown or foreign quote: `404 QUOTE_NOT_FOUND`; not held: `409 QUOTE_E
 `503 BOOKING_TEMPORARILY_UNAVAILABLE`. MEMBERSHIP is priced from `cp.payment.premium-price` (USD 100.00,
 CP-SUB-S01), with `currency` only as a filter. An empty list carries `unavailableReason`, checked in this order:
 `COUNTRY_NOT_SUPPORTED`, `CURRENCY_NOT_SUPPORTED`, `AMOUNT_BELOW_MINIMUM` (below USD 1.00, D23). The UI then offers HTTP-31 to release the hold; checkout itself still
-refuses with `422 AMOUNT_BELOW_MINIMUM`.
+refuses with `422 AMOUNT_BELOW_MINIMUM`. A VND quote is listed by the USD it would be charged at the current rate
+(below), so the USD 1.00 minimum applies to the converted amount.
+
+## Paying a VND quote in USD (D28, M2-71)
+
+A room keeps the currency of its city and PayPal charges USD only (VND is not a PayPal REST currency). `FxRates`
+converts a quote in any currency listed under `cp.payment.fx.fixed-rates`; any other currency stays
+`CURRENCY_NOT_SUPPORTED`.
+
+- **Rate.** VND per 1 USD, read in the background so checkout never waits:
+  1. PayPal's Currency Exchange API (`POST /v2/pricing/quote-exchange-rates`, base USD, quote VND) every
+     `cp.payment.fx.refresh` (1 min), used until PayPal's `expiry_time`; the attempt keeps its `fx_id`. The CP
+     sandbox app has the pricing scope but no FX contract: PayPal answers `422 CONTRACT_NOT_FOUND` for every pair
+     (checked 29 Dec 2026), so this step gives no rate today.
+  2. Vietcombank's public list (`pXML.aspx`), USD **Transfer** rate (the bank's buying rate for a USD transfer, so
+     the USD paid converts back to at least the quoted VND), every 5 min (the bank allows one read per five
+     minutes), used for `max-age` (30 min) after the last good read. 25,770 on 29 Dec 2026, 22:00.
+  3. The fixed rate `FX_FIXED_VND_PER_USD`.
+- **Amount.** `gatewayAmount = ceil(baseAmount / rate)` to the cent in exact decimal arithmetic: 1,143,000 VND at
+  25,400 is US$45.00 and at 25,770 is US$44.36; 1,000,000 VND at 25,400 is US$39.38.
+- **Lock.** The new attempt stores `charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source` and
+  `fx_quote_id`. A retry with the same `attemptKey` and total reuses them; HTTP-30 starts a new attempt and takes
+  the current rate.
+- **Settlement and refunds.** A capture is verified against the stored charge. The winner event carries
+  `fxRate` and `fxQuoteId`, refunds return the USD captured, and Booking forwards both in PP-04.
 
 ## Booking checkout
 
@@ -105,9 +130,11 @@ In the transaction that records the winner, Payment writes `payment.attempt.succ
 { "paymentId": "…", "purpose": "BOOKING", "purposeRefId": "<orderId>", "customerId": "…",
   "paymentProvider": "PAYPAL", "paymentStatus": "SUCCEEDED", "amount": { "amount": 4500, "currency": "USD" },
   "gatewayAmount": { "amount": 4500, "currency": "USD" }, "captureReference": "<PayPal capture ID>",
-  "merchantReference": "<orderId>", "paidAt": "2026-12-19T05:00:00Z" }
+  "merchantReference": "<orderId>", "paidAt": "2026-12-19T05:00:00Z", "fxRate": null, "fxQuoteId": null }
 ```
 
+For a VND quote `amount` is the quote (`1143000 VND`), `gatewayAmount` the USD captured (`4500 USD`) and `fxRate`
+the locked rate as a JSON number (`25400`).
 `paymentStatus` is `SUCCEEDED` for pay-now and `CAPTURED_HELD` for an escrow capture (M2-41); Booking sends it
 unchanged as PP-04 `paymentStatus` (contract §8.5 R7).
 
@@ -264,6 +291,8 @@ or `404 BINDING_NOT_FOUND`.
 | `404`, `5xx` or timeout | stays `PENDING`; the sweep asks Booking again. The PSP is never called. |
 | `orderId`, `bookingId`, `cpPaymentId`, `providerId` or `paymentProvider` differ from the binding | `FAILED` / `BINDING_MISMATCH` |
 | `cpPaymentId` is not the order's winning capture, or `originalCaptureReference` is another capture | `FAILED` / `BINDING_MISMATCH` |
+| `RELEASE` booking total differs from the original room price, or gateway amount or currency is missing | `FAILED` / `BINDING_MISMATCH` |
+| `RELEASE` below the full capture in the same currency (positive amount) | `FAILED` / `RELEASE_NOT_ALLOWED` |
 | Currency differs from the capture | `FAILED` / `CURRENCY_MISMATCH` |
 | `amount` ≤ 0 or above the captured amount | `FAILED` / `AMOUNT_EXCEEDS_CAPTURE` |
 | The winner has an M2-30 refund, a full refund, or another `REFUND`/`RETURN_PAYOUT` that succeeded or was sent | `FAILED` / `ALREADY_RETURNED` |
@@ -278,7 +307,8 @@ so two operations of one payment cannot both pass.
 | `REFUND` | `POST /v2/payments/captures/{capture}/refund` with `PayPal-Request-Id: cp-<operationId>`, full or partial. A full refund moves the payment `SUCCEEDED` or `CAPTURED_HELD` (escrow, M2-41) `→ REFUND_PENDING → REFUNDED / REFUND_FAILED`; a partial one leaves its status and is tracked on the operation only. | `SUCCEEDED` with the PayPal refund ID; `FAILED` with PayPal's issue. PayPal `PENDING` stays `PENDING`; no answer is `UNKNOWN_REQUIRES_RECONCILIATION`, and the sweep repeats the same request ID. |
 | `RETURN_PAYOUT` | Needs an `ACTIVE` `provider_account` for `(platformId, providerId, PAYPAL, RETURN_SOURCE)`. Payment gets a token for that provider's own PayPal app and sends `POST /v1/payments/payouts` with `sender_batch_id = cp-<operationId>` (also `PayPal-Request-Id`), one item `recipient_type: PAYPAL_ID`, receiver = PayPal payer ID of the winning capture. The payment status does not change: this is a separate transfer, not a refund. | Item `SUCCESS`: `SUCCEEDED` with the `payout_item_id`. `FAILED`, `DENIED`, `BLOCKED`, `RETURNED`, `REFUNDED`, `REVERSED`: `FAILED` with the item's `errors.name`. `PENDING`, `UNCLAIMED`, `ONHOLD`: `PENDING`, read again with `GET /v1/payments/payouts/{batch_id}`. No answer: `UNKNOWN_REQUIRES_RECONCILIATION`; the sweep repeats the POST with the same IDs (PayPal replays it, or refuses the reused `sender_batch_id` with a link to the first batch, which is then read). No account or a `DISABLED` one: `UNSUPPORTED` / `PROVIDER_ACCOUNT_NOT_REGISTERED`. An escrow capture (`CAPTURED_HELD`): `UNSUPPORTED` / `ESCROW_REFUND_ONLY`, because held funds go back by `REFUND` (ESCROW.md rule 4). |
 | `VOID` | Nothing: pay-now never authorizes, and an escrow authorization is captured before PP-04 (CP voids an uncaptured one itself, M2-41). | `UNSUPPORTED` / `NO_AUTHORIZATION` |
-| `RELEASE`, `PAYOUT` | Nothing until the escrow release card (D17). | `UNSUPPORTED` / `ESCROW_NOT_ENABLED` |
+| `RELEASE` | Full approved escrow capture to the active RELEASE_PAYEE via the platform PayPal app. | Poll the payout item until final. A refund guard prevents further release. |
+| `PAYOUT` | D17. The provider withdraws to their bank outside CP. | `UNSUPPORTED` / `ESCROW_NOT_ENABLED` |
 | `QUERY` | Nothing; PP resends PP-09 with the same `operationId` to read the state. | `UNSUPPORTED` / `QUERY_NOT_SUPPORTED` |
 
 The payer ID comes from `payer.payer_id` of PayPal's capture or order reply and is stored in
@@ -396,8 +426,7 @@ it instead. `PAYMENT.AUTHORIZATION.*` webhooks are only recorded; the capture ev
 
 **Held funds.** A late extra escrow capture is stored `CAPTURED_HELD` with `winner = false` and refunded once, as in
 M2-31. The rejection refund (M2-30), PP-09 `REFUND` (M2-40) and the late-success refund accept a `CAPTURED_HELD`
-winner. PP-09 `RETURN_PAYOUT` for it is `UNSUPPORTED` / `ESCROW_REFUND_ONLY`; `RELEASE` and `PAYOUT` stay
-`UNSUPPORTED` / `ESCROW_NOT_ENABLED` until the release card.
+winner. PP-09 `RETURN_PAYOUT` for it is `UNSUPPORTED` / `ESCROW_REFUND_ONLY`. See ESCROW.md for release and bank withdrawal.
 
 **Status moves added.** `PAYER_ACTION_REQUIRED`, `PAYMENT_PENDING` and `UNKNOWN_REQUIRES_RECONCILIATION` →
 `CAPTURED_HELD`; `CAPTURED_HELD → REFUND_PENDING`; `UNKNOWN_REQUIRES_RECONCILIATION → EXPIRED`, taken only after
@@ -409,7 +438,7 @@ under `purchase_units[0].payments.captures`, the 422 issue names of a void after
 (`AUTHORIZATION_ALREADY_CAPTURED`, `PREVIOUSLY_CAPTURED`) and of a second authorize (`ORDER_ALREADY_AUTHORIZED`), and
 that the void answers `204`.
 
-## Physical data model (`payment_db`, Flyway V2–V6)
+## Physical data model (`payment_db`, Flyway through V8)
 
 | Table | Purpose |
 | --- | --- |
@@ -445,6 +474,10 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
   `PAYER_ACTION_REQUIRED` with `authorize_requested_at`, and a new index on `(purpose, purpose_ref_id, created_at)`
   reads an order's first mode. For the ERD: these two columns on `payment_transaction`; the authorization reference
   replaces the planned `payment_operation` authorization field.
+- Apply the operation and escrow migrations V5–V7 (#138, #139, #143) before rolling out V8 to shared databases.
+- V8 (M2-71, D28): `payment_transaction.charge_amount_minor`, `charge_currency`, `fx_rate`, `fx_source`
+  (`PAYPAL`/`VIETCOMBANK`/`FIXED`) and `fx_quote_id`, backfilled from the amount for existing rows. A CHECK keeps an unconverted
+  attempt without a rate and a converted one with a positive rate and its source.
 
 ## Configuration
 
@@ -457,6 +490,9 @@ Differences from the ERD page "CP · Payments · Planned", to be applied with th
 | `cp.payment.callback-base-url` | `PAYMENT_CALLBACK_BASE_URL` | Defaults to `FRONTEND_BASE_URL`, whose nginx or Vite proxy forwards `/api` |
 | `cp.payment.frontend-base-url` | `FRONTEND_BASE_URL` | Target of the return redirect |
 | `cp.payment.premium-price` | | `amount: 10000`, `currency: USD`. Must match the price Membership charges (M2-35) |
+| `cp.payment.fx.fixed-rates.VND` | `FX_FIXED_VND_PER_USD` | `25400` VND per 1 USD (matches the Figma examples). Used whenever PayPal has no valid rate |
+| `cp.payment.fx.vietcombank.enabled` / `max-age` | `FX_VIETCOMBANK_ENABLED` / `FX_VIETCOMBANK_MAX_AGE` | `true` / `30m`: Vietcombank USD transfer rate between PayPal and the fixed rate; read every 5 min |
+| `cp.payment.fx.paypal-quotes` / `refresh` | `FX_PAYPAL_QUOTES` / `FX_REFRESH` | `true` / `1m`: background PayPal Currency Exchange reads, so a new attempt locks PayPal's current rate |
 | `cp.payment.capture-margin` | | `2s`: no capture POST is sent closer than this to `payBy` |
 | `cp.payment.capture-lease` | | `30s`: how long one worker owns the right to send a capture (escrow: also authorize and void) |
 | `cp.payment.escrow.enabled` | `ESCROW_ENABLED` | `false`: every checkout is pay-now (M2-41) |
@@ -488,3 +524,12 @@ second OAuth client for the provider app, and a Booking stub for the binding; it
 wire JSON and reads replies and CP-05 from the outbox. `EscrowFlowTests` (M2-41) runs with escrow on and the stub's
 Orders v2 authorize and Payments v2 authorization capture, void and show; `CaptureModePolicyTests` covers each
 escrow condition.
+
+### M2-48 release and refund
+
+V7 adds payment_transaction.escrow_refund_guard and payment_operation.release_payload. The latter contains
+the destination and must be protected as personal data. Never log it. A partial unique index permits one active
+or successful release per payment. The capture remains the payment of record. CP-05 reports the transfer separately.
+Reconciliation reuses the stored body and sender batch ID. After 30 days without a batch ID, reconcile manually
+against the platform merchant account before taking further action. The refund deadline derives from captured_at
+plus 180 days. A waiting refund raises an error log in the last 14 days. No new cron or secret is required.

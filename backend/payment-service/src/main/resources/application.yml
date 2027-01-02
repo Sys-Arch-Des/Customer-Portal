@@ -49,6 +49,20 @@ cp:
         # D23: USD 1.00, to be confirmed in the sandbox.
         minimum-amounts:
           USD: 100
+    # D28: a VND quote is charged in USD. Rates are VND per 1 USD, read in the background: PayPal's Currency
+    # Exchange API first (the sandbox has no FX contract and answers 422 CONTRACT_NOT_FOUND), then Vietcombank's
+    # USD transfer rate, then the fixed rate.
+    fx:
+      charge-currency: USD
+      paypal-quotes: ${FX_PAYPAL_QUOTES:true}
+      refresh: ${FX_REFRESH:1m}
+      fixed-rates:
+        VND: ${FX_FIXED_VND_PER_USD:25400}
+      vietcombank:
+        enabled: ${FX_VIETCOMBANK_ENABLED:true}
+        # The bank allows one read every five minutes.
+        refresh: 5m
+        max-age: ${FX_VIETCOMBANK_MAX_AGE:30m}
     # M2-41 escrow capture (ESCROW.md rules 1, 5, 6). Off: every checkout is pay-now.
     escrow:
       enabled: ${ESCROW_ENABLED:false}

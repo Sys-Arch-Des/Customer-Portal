@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { RatingInputUI } from '../../../headless/rating-input';
 import { amenities, criteriaQuery, fitsStay, roomTypes, searchError, type Criteria } from '../criteria';
-import { useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
+import { usePartnerRoom, useProviderRooms, useRoomDetail } from '../hooks/useCatalogue';
 import { useSession } from '../../../state/session/useSession';
 import { dates, describe, guests, Photo, Price, Problem } from './CatalogueLayout';
 import '../../bookings/ui/bookings.css';
@@ -144,6 +144,58 @@ export function RoomDetail({ id, criteria }: ListingProps) {
               </section>
             )}
           </div>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+export function PartnerDetail({ id, platformId, criteria }: ListingProps & { platformId: string }) {
+  const { data: room, error, retry } = usePartnerRoom(id, platformId, criteria);
+  const back = <Link className="stay-back" to={'/search?' + criteriaQuery(criteria)}>← Back to results</Link>;
+  if (!room) return <>{back}{error ? <Problem error={error} retry={retry} /> : <p role="status">Loading room…</p>}</>;
+
+  const rules = room.bookingRules;
+  const limits = [
+    ['Minimum nights', rules?.minNights], ['Maximum nights', rules?.maxNights],
+    ['Minimum advance notice (hours)', rules?.minLeadTimeHours],
+    ['Maximum advance booking (days)', rules?.maxLeadTimeDays], ['Maximum rooms', rules?.maxQuantity],
+  ].filter(([, value]) => value != null);
+  return (
+    <>
+      {back}
+      <header className="stay-intro">
+        <span>Partner property · {room.providerName}</span>
+        <h1>{room.roomName}</h1>
+        {room.description && <p>{room.description}</p>}
+      </header>
+      <div className="stay-columns">
+        <section>
+          <Gallery images={room.images ?? []} name={room.roomName} />
+          <h2>Room details</h2>
+          <p>{describe([room.roomType], roomTypes)} · Sleeps {room.capacity} per room
+            {room.sizeSqm != null && <> · {room.sizeSqm} m²</>}</p>
+          <p>{[room.address?.line, room.address?.district, room.cityName, room.country].filter(Boolean).join(', ')}</p>
+          {room.checkInTime && <p>Check-in {room.checkInTime} · {room.propertyTimeZone}</p>}
+          {room.checkOutTime && <p>Check-out {room.checkOutTime} · {room.propertyTimeZone}</p>}
+          {!!room.amenities?.length && <p>{describe(room.amenities, amenities)}</p>}
+          {!!limits.length && <>
+            <h3>Booking rules</h3>
+            <ul>{limits.map(([label, value]) => <li key={label}>{label} · {value}</li>)}</ul>
+          </>}
+        </section>
+        <aside>
+          <span>Your stay</span>
+          <h2>{room.providerName}</h2>
+          <p>{dates(criteria)}</p>
+          <p>{guests(criteria)}</p>
+          <hr />
+          {fitsStay(room, criteria) ? <>
+            <p>Estimated total for your stay</p>
+            <Price rate={room.priceHintPerNight} criteria={criteria} mode="detail" />
+            <p>{room.availableQuantity} available</p>
+          </> : <p role="status">{unavailable}</p>}
+          <p>Partner bookings are not available yet.</p>
         </aside>
       </div>
     </>

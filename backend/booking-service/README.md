@@ -62,6 +62,9 @@ and V3.1 is missing, default Flyway validation stops startup with
 `Detected resolved migration not applied to database`. Test a migration plan
 for that database before deploying Booking.
 
+Apply V4 and V5 before rolling out V6 (D28) to shared databases. V6 stores the locked
+`fx_rate` and optional PayPal `fx_quote_id` on `booking_order` for PP-04.
+
 ## HTTP-18 · quote and hold
 
 Request: `roomId`, `checkIn`, `checkOut`, `quantity`, `adults`, `children` (default 0) and an optional
@@ -98,8 +101,10 @@ Request: `quoteId`, `quoteRequestId`, `paymentProvider: PAYPAL` (contract §8.4)
 2. The quote must belong to the customer, match `quoteRequestId`, be `HELD` with at least 30 s left and have no
    order yet. Otherwise `404 QUOTE_NOT_FOUND`, `409 QUOTE_MISMATCH`, `409 QUOTE_EXPIRED` or
    `409 QUOTE_ALREADY_ORDERED`. These refusals are stored and replayed.
-3. D23: a non-USD quote returns `422 CURRENCY_NOT_SUPPORTED`, and a total below USD 1.00 returns
-   `422 AMOUNT_BELOW_MINIMUM`. In both cases Booking queues PP-10 with `ORDER_CLOSED_NO_PAYMENT`.
+3. D23: a USD total below USD 1.00 returns `422 AMOUNT_BELOW_MINIMUM` and Booking queues PP-10 with
+   `ORDER_CLOSED_NO_PAYMENT`. A VND quote goes to Payment, which charges it in USD (D28, M2-71) and applies the
+   minimum to the converted amount; Payment's `422` (`CURRENCY_NOT_SUPPORTED` for a currency it has no rate for,
+   `AMOUNT_BELOW_MINIMUM`) closes the order and releases the hold the same way (step 6).
 4. Booking commits the order in `PAYMENT_PENDING` with fulfilment route `SQUAD_PP` and the first status history
    row, then asks Payment for the first attempt (below).
 5. Payment gave no usable answer (unreachable, timeout, `5xx`, a reply Booking cannot use, or an attempt Payment
@@ -185,6 +190,8 @@ Contract §8.5–§8.7, §8.11, §8.16; PP v0.6 §4.5–§4.11; CP-MONEY-S01, M0
 2. **Submission.** The submitter reads the customer's current email from Identity
    (Kafka `rs.cp.identity.contact.request`, outside any lock; an outage waits `identity-retry`), then sends
    `booking.create.request` through the outbox keyed by `orderId` with `idempotencyKey booking-<orderId>-v1`.
+   `totalAmount` and `baseAmount` are the quote; `gatewayAmount`, `fxRate` and `fxQuoteId` are what Payment
+   captured and locked (D28: a VND quote has the USD capture and its rate, a USD quote has `null` rate and ID).
    `customerName` is `null` (CP collects no name; PP v0.6 §4.5 allows it), `baseAmount` is the quoted total.
    `paymentStatus` is Payment's status of the winner (contract §8.5 R7): `SUCCEEDED` for pay-now, `CAPTURED_HELD`
    for an escrow capture (M2-41, ESCROW.md rule 1). An order verified before V5 has no stored status and was

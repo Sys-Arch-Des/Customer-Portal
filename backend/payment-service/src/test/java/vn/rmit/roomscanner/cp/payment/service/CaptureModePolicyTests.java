@@ -96,7 +96,9 @@ class CaptureModePolicyTests {
                 Map.of("paypal", paypal),
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
-                new PaymentProperties.Price(10_000, "USD"), new PaymentProperties.Escrow(enabled, 150));
+                new PaymentProperties.Price(10_000, "USD"), new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(1),
+                        new PaymentProperties.Vietcombank(false, URI.create("http://localhost"), Duration.ofMinutes(5),
+                                Duration.ofMinutes(30), Duration.ofSeconds(1))), new PaymentProperties.Escrow(enabled, 150));
         ProviderAccountRepository accounts = new ProviderAccountRepository(null) {
             @Override
             public boolean active(Key key) {

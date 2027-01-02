@@ -60,9 +60,12 @@ class PaymentQueriesTests {
                 Map.of("paypal", paypal),
                 new PaymentProperties.PayPal(URI.create("http://localhost"), "id", "secret", "", "RoomScanner",
                         Duration.ofSeconds(1), Duration.ofSeconds(1)),
-                new PaymentProperties.Price(10_000, "USD"), new PaymentProperties.Escrow(false, 150));
+                new PaymentProperties.Price(10_000, "USD"),
+                new PaymentProperties.Fx("USD", Map.of(), false, Duration.ofMinutes(1),
+                        new PaymentProperties.Vietcombank(false, URI.create("http://localhost"), Duration.ofMinutes(5),
+                                Duration.ofMinutes(30), Duration.ofSeconds(1))), new PaymentProperties.Escrow(false, 150));
         return new PaymentQueries(new AdapterRegistry(List.of(new ConfiguredPayPal()), properties), null, null,
-                Clock.systemUTC(), properties);
+                Clock.systemUTC(), properties, null);
     }
 
     /** Only {@code provider()} and {@code configured()} matter for HTTP-28. */

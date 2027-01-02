@@ -1,5 +1,8 @@
 package vn.rmit.roomscanner.cp.search.service;
 
+import java.time.LocalDate;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 import org.springframework.http.HttpStatus;
@@ -10,14 +13,17 @@ import vn.rmit.roomscanner.cp.messaging.requestreply.RequestOutcome;
 import vn.rmit.roomscanner.cp.messaging.requestreply.RequestReplyClient;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderPage;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderRooms;
+import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.ProviderSummary;
 import vn.rmit.roomscanner.cp.search.dto.CatalogueResponses.RoomDetail;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.ProviderRoomsRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.ProviderSearchRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.RoomDetailsRequest;
 import vn.rmit.roomscanner.cp.search.dto.PartnerPayloads.SearchCriteriaPayload;
+import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Listing;
+import vn.rmit.roomscanner.cp.search.dto.PmsRooms.Ref;
 import vn.rmit.roomscanner.cp.search.dto.SearchCriteria;
 
-/** Maps HTTP-15 to PP-01, HTTP-16 to PP-02, and HTTP-17 to PP-03. */
+/** HTTP-15 combines PP-01 and PMS. HTTP-16 is local. HTTP-17 selects one source by platform. */
 @Service
 public class SearchCatalogueService {
 
@@ -25,9 +31,27 @@ public class SearchCatalogueService {
     private static final int MAX_LIMIT = 50;
 
     private final RequestReplyClient requestReplyClient;
+    private final PmsCatalogue pms;
 
-    public SearchCatalogueService(RequestReplyClient requestReplyClient) {
+    public SearchCatalogueService(RequestReplyClient requestReplyClient, PmsCatalogue pms) {
+        this.pms = pms;
         this.requestReplyClient = requestReplyClient;
+    }
+
+    public record SearchPage(List<ProviderSummary> items, String nextCursor, List<Listing> partnerRooms,
+                             String partnerNextCursor, boolean partnersUnavailable) {}
+
+    /** Fetch both on the first page. Later requests advance only sources with a remaining cursor. */
+    public CompletionStage<SearchPage> search(SearchCriteria criteria, String cursor, String partnerCursor, int limit) {
+        if (limit < 1 || limit > MAX_LIMIT) throw validation("limit must be between 1 and 50");
+        var providers = cursor == null && partnerCursor != null
+                ? CompletableFuture.completedFuture(new ProviderPage(List.of(), null))
+                : searchProviders(criteria, cursor, limit);
+        var partners = partnerCursor == null && cursor != null
+                ? CompletableFuture.completedFuture(PmsCatalogue.Matches.EMPTY)
+                : pms.search(criteria, partnerCursor, limit);
+        return providers.thenCombine(partners, (page, matches) -> new SearchPage(page.items(), page.nextCursor(),
+                matches.rooms(), matches.cursor(), matches.unavailable()));
     }
 
     public CompletionStage<ProviderPage> searchProviders(SearchCriteria criteria, String cursor, Integer limit) {
@@ -57,6 +81,11 @@ public class SearchCatalogueService {
                     }
                     return result;
                 });
+    }
+
+    public CompletionStage<Listing> getPartnerRoom(Ref room, LocalDate checkIn, LocalDate checkOut,
+                                                     int adults, int children, int rooms) {
+        return pms.get(room, checkIn, checkOut, adults, children, rooms);
     }
 
     public CompletionStage<RoomDetail> getRoom(String roomId, java.time.LocalDate checkIn,

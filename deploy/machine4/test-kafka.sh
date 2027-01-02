@@ -33,6 +33,10 @@ done
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
 "${broker[@]}" bash /machine4/provision-cp-internal.sh > /dev/null
 
+for run in 1 2; do
+  "${broker[@]}" bash /machine4/provision-pp-topics.sh > /dev/null
+done
+
 # A recreated container must still have its users, ACLs and topics.
 "${dc[@]}" up -d --force-recreate --wait --wait-timeout 120 kafka
 printf '%s\n' "$cp" "$pp" | "${broker[@]}" bash -c '
@@ -121,6 +125,21 @@ if [[ $result != *TopicAuthorizationException* ]]; then
 fi
 echo 'PASS: PP cannot read customer contact replies'
 [[ $(read_one cp rs.cp.booking.binding.response) == cp ]]
+for topic in pp.rating.events pp.profile.events; do
+  printf 'provider-1:updated\n' | timeout 40 ./kafka-console-producer.sh --bootstrap-server machine4:9094 \
+    --producer.config /dev/shm/pp.properties --sync --topic "$topic" \
+    --property parse.key=true --property key.separator=:
+  [[ $(read_one pp "$topic") == updated ]]
+  denied cp "$topic" TopicAuthorizationException
+done
+for topic in pp.search.top.request pp.search.top.response pp.booking.check.request pp.booking.check.response; do
+  write pp "$topic"
+  [[ $(read_one pp "$topic") == pp ]]
+  denied cp "$topic" TopicAuthorizationException
+done
+write pp rs.cp.event.notification
+[[ $(read_one cp rs.cp.event.notification) == pp ]]
+denied cp rs.cp.event.notification TopicAuthorizationException
 denied cp "$pp_topic" TopicAuthorizationException
 denied pp "$cp_topic" TopicAuthorizationException
 denied cp rs.cp.rating.request TopicAuthorizationException

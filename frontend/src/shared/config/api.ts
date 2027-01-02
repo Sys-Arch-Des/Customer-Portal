@@ -1,4 +1,4 @@
-/** Gateway base URL and API paths (FE-S02: configuration outside the layers). */
+// Gateway base URL and API paths (FE-S02: configuration outside the layers).
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export const API = {
@@ -26,9 +26,18 @@ export const API = {
     mine: '/api/v1/memberships/me',
     purchases: '/api/v1/memberships/purchases',
   },
+  events: '/api/v1/events',
+  event: (eventId: string) => '/api/v1/events/' + encodeURIComponent(eventId),
+  eventFavourite: (eventId: string) => '/api/v1/events/' + encodeURIComponent(eventId) + '/favourite',
+  adminEvents: '/api/v1/admin/events',
+  adminEvent: (eventId: string) => '/api/v1/admin/events/' + encodeURIComponent(eventId),
+  adminEventCities: '/api/v1/admin/events/cities',
   bookings: '/api/v1/bookings',
   booking: (orderId: string) => '/api/v1/bookings/' + encodeURIComponent(orderId),
+  notifications: '/api/v1/notifications',
+  notificationRead: (id: string) => '/api/v1/notifications/' + encodeURIComponent(id) + '/read',
   paymentProviders: '/api/v1/payments/providers',
+  exchangeRates: '/api/v1/payments/exchange-rates',
   payment: (id: string) => '/api/v1/payments/' + encodeURIComponent(id),
   bookingQuotes: '/api/v1/booking-quotes',
   bookingQuoteRelease: (quoteId: string) => `/api/v1/booking-quotes/${encodeURIComponent(quoteId)}/release`,

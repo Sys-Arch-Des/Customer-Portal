@@ -310,6 +310,10 @@ services:
       PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID:-}
       PAYPAL_CLIENT_SECRET: ${PAYPAL_CLIENT_SECRET:-}
       PAYPAL_WEBHOOK_ID: ${PAYPAL_WEBHOOK_ID:-}
+      # D28: VND per 1 USD when PayPal gives no rate (the sandbox has no FX contract).
+      FX_FIXED_VND_PER_USD: ${FX_FIXED_VND_PER_USD:-25400}
+      FX_PAYPAL_QUOTES: ${FX_PAYPAL_QUOTES:-true}
+      FX_VIETCOMBANK_ENABLED: ${FX_VIETCOMBANK_ENABLED:-true}
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:5173}
       PAYMENT_CALLBACK_BASE_URL: ${PAYMENT_CALLBACK_BASE_URL:-${FRONTEND_BASE_URL:-http://localhost:5173}}
       # M2-40: provider app credentials for RETURN_PAYOUT, one mode-600 file per account (contract §8.8).

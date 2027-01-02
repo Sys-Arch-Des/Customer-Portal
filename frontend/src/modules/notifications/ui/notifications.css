@@ -1,0 +1,57 @@
+/* Header bell, notification centre and toast. The toast also appears on pages without `.catalogue`. */
+.stay-header .nt-bell { position: relative; display: grid; place-items: center; flex: none; width: 42px; height: 42px; margin-left: auto; border-radius: 8px; }
+.stay-header .nt-bell:hover { background: #f5f5ed; }
+.stay-header .nt-bell[aria-current] { height: 42px; border: 0; }
+.nt-bell + .stay-account { margin-left: 0; }
+.nt-bell > svg { position: absolute; top: 11px; left: 7px; }
+.nt-bell > span { position: absolute; top: 2px; left: 21px; min-width: 18px; padding: 0 4px; border-radius: 9px; background: #a33326; color: white; font: 600 10px/18px Inter, sans-serif; text-align: center; }
+
+.catalogue .nt-heading { margin: 0 0 12px; font: 600 19px/24px Inter, sans-serif; }
+.nt-list { margin: 0; padding: 0; list-style: none; border-bottom: 1px solid var(--bk-rule); }
+.nt-list li { padding: 13px 0 15px; border-top: 1px solid var(--bk-rule); }
+.catalogue .nt-list h3 { margin: 0; font: 600 18px/23px Inter, sans-serif; }
+.catalogue .nt-list p { margin: 5px 0 9px; font-size: 14px; line-height: 19px; }
+.nt-status { display: flex; align-items: center; gap: 12px; font: 13px/18px Inter, sans-serif; color: var(--muted); }
+.nt-status strong { display: flex; align-items: center; gap: 9px; color: var(--ink); font-weight: 600; }
+.nt-status strong::before { width: 8px; height: 8px; border-radius: 50%; background: #795b14; content: ''; }
+.nt-list .bk-actions { margin-top: 12px; }
+.nt-loading { margin: 0; padding: 0; list-style: none; }
+.nt-stays { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.catalogue .nt-list .nt-stays li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--bk-rule); border-radius: 8px; }
+.nt-logo { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 6px; background: #f5f5ed; color: var(--muted); font: 600 18px/1 Inter, sans-serif; object-fit: cover; }
+.catalogue .nt-list .nt-stays h4 { margin: 0; font: 600 15px/20px Inter, sans-serif; overflow-wrap: anywhere; }
+.catalogue .nt-list .nt-stays p { margin: 2px 0 0; color: var(--muted); font-size: 13px; line-height: 18px; }
+.nt-price { font: 600 15px/20px Inter, sans-serif; text-align: right; white-space: nowrap; }
+.nt-price small { display: block; color: var(--muted); font: 12px/16px Inter, sans-serif; }
+.nt-loading li { padding: 21px 0 31px; border-top: 1px solid var(--bk-rule); }
+.nt-loading span { display: block; width: 38%; height: 14px; border-radius: 4px; background: #dfe0d9; }
+.nt-loading span + span { width: 70%; height: 11px; margin-top: 14px; background: #f5f5f1; }
+
+/* It floats, because it can appear on any page and must not move the content. */
+.nt-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 2; width: min(490px, calc(100vw - 32px)); }
+.nt-toast { display: flex; gap: 16px; align-items: flex-start; width: 100%; padding: 15px 16px 17px; border: 1px solid #dfe0d9; border-radius: 8px; background: white; box-shadow: 0 6px 18px rgb(0 0 0 / 12%); color: #171714; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.nt-toast::before { flex: none; width: 10px; height: 10px; margin: 6px -4px 0 0; border-radius: 50%; background: #28613d; content: ''; }
+.nt-toast--cancelled::before { background: #a33326; }
+.nt-toast > span { flex: 1; min-width: 0; }
+.nt-toast strong { display: block; font: 600 16px/22px Inter, sans-serif; }
+.nt-toast span > span { display: block; margin-top: 4px; color: #5b5a55; font: 14px/19px 'Funnel Sans', sans-serif; }
+.nt-toast svg { flex: none; margin-top: 3px; }
+.nt-toast:hover { background: #fafaf5; }
+.nt-toast[disabled] { cursor: progress; opacity: .75; }
+.nt-toast:focus-visible { outline: 2px solid #655b00; outline-offset: 3px; }
+
+/* Five links and the bell share one row until the links move to the bottom at 580px. The badge is decoration. */
+@media (min-width: 581px) and (max-width: 660px) {
+  .catalogue .stay-premium { display: none; }
+  .catalogue .stay-header > div, .catalogue .stay-header nav { gap: 6px; }
+  .catalogue .stay-header nav { font-size: 10.5px; }
+  .catalogue .stay-brand { padding-right: 6px; font-size: 14px; }
+  .catalogue .stay-header .nt-bell { width: 32px; }
+  .nt-bell > svg { left: 2px; }
+  .nt-bell > span { left: 15px; }
+  .catalogue .stay-account { padding-inline: 7px; }
+}
+@media (max-width: 580px) {
+  .catalogue .nt-list h3 { font-size: 16px; line-height: 21px; }
+  .nt-toast-region { right: 16px; bottom: 72px; }
+}

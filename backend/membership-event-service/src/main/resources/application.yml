@@ -31,6 +31,10 @@ cp:
     checkout-window: 30m
     # How long HTTP-10 waits for Payment. Later resends are harmless: they carry the same attempt key.
     checkout-timeout: 12s
+    # How often due favourites are sent to PP (PP-07a).
+    suggestion-sweep: 2s
+    # Pause between sends after PP left the first four unanswered (D1).
+    suggestion-retry: 15m
 
 eureka:
   client:
