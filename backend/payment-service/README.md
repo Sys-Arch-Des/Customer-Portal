@@ -138,8 +138,9 @@ the locked rate as a JSON number (`25400`).
 `paymentStatus` is `SUCCEEDED` for pay-now and `CAPTURED_HELD` for an escrow capture (M2-41); Booking sends it
 unchanged as PP-04 `paymentStatus` (contract §8.5 R7).
 
-The topic is CP-internal and is not on Machine 4 yet (auto-creation is off there); provision it with a CP-only ACL
-together with the Booking consumer in M2-30. A second verified success for an order is recorded with
+Provision `rs.cp.payment.events` with CP-only permissions using the
+[Machine 4 runbook](../../deploy/machine4/README.md) before starting consumers. Auto-creation is disabled.
+A second verified success for an order is recorded with
 `LATE_SUCCESS_REQUIRES_COMPENSATION`, never becomes the winner and is refunded once (M2-31, below).
 
 ### Checkout over Kafka (M2-35, M2-70)

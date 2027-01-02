@@ -110,6 +110,14 @@ the first run because older records can be deleted. Shared CP/PP topics are unaf
 Compare topics and offsets to the backup, then verify both teams' authorized operations and
 denied writes with non-business test data before recording the deployment in #32.
 
+### Coordinated switch to internal Kafka calls (#142)
+
+Verify all six pairs and CP-only permissions before the switch. Pause new checkout traffic, drain
+in-flight work and roll Booking, Payment, Identity and Notification together. Mixed versions can
+leave callers without a responder. Check both Booking and Membership checkout, contact lookup,
+quote, retry, binding and refund before reopening traffic. If verification fails, roll the four
+services back together. Keep the checkout pair for Membership and preserve committed offsets.
+
 ### PP internal topics and CP event notifications (#161)
 
 After the initial credentials and group grants are in place, run
